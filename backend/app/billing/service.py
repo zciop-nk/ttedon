@@ -1,0 +1,929 @@
+"""구독·단건 결제 상태 머신 기반 — 플랜 카탈로그(가설 티어)·결제 전이·환불·구독.
+
+원칙
+- **실제 PG는 연결되지 않았다.** 상태를 바꾸는 결제 요청은 API에서
+  ``PAYMENT_TEST_MODE=true``일 때만 통과하고, 기본(false)이면 ``501 payment_not_configured``다.
+  여기서 만드는 결제·환불은 전부 테스트 모드의 모의 기록(``real_payment: false``)이다.
+- 플랜 가격(2,900 / 3,900 / 4,900 / 9,900 / 구독 4,900·8,900)은 전부 **실험안(가설)**이며
+  카탈로그의 모든 플랜에 ``hypothesis: true``를 명시한다.
+- 결제 시도는 ``idempotency_key``로 중복을 막는다: 같은 소유자·같은 키·같은 요청은 처음 결제를
+  그대로 돌려주고(1건), 같은 키에 다른 요청이면 409 ``idempotency_conflict``.
+- 상태 전이는 ``pending → paid → (partially_refunded → refunded) | cancelled | failed``.
+  허용되지 않은 전이(환불 완료 후 다시 취소 등)는 409 ``invalid_transition``.
+- 환불은 전액·부분(남은 환불 가능액 이내)만 가능하며 중복 환불은 0건이다.
+"""
+
+from __future__ import annotations
+
+import calendar
+import secrets
+from datetime import date, datetime
+from typing import Any
+
+from app.approval.store import now
+from app.v15.common import KST
+
+# ---------------------------------------------------------------- 플랜 카탈로그 (가설)
+
+CURRENCY = "KRW"
+CATALOG_VERSION = "2026-12-22.hypothesis"
+HYPOTHESIS_NOTE = (
+    "모든 가격은 실험안(가설)이며 최종 확정·법무 검토 전이에요. "
+    "실제 PG 결제는 아직 연결되지 않았어요."
+)
+
+PLANS: list[dict[str, Any]] = [
+    {
+        "plan_id": "report_single",
+        "name": "단건 안심 리포트",
+        "kind": "one_time",
+        "price_krw": 2900,
+        "period": None,
+        "tier": "phase1_exp",
+        "hypothesis": True,
+        "includes": [
+            "블러 해제(계약서 원문 하이라이트)",
+            "양도비·위약금 계산표",
+            "회당가 비교",
+            "센터 확인 질문 5개",
+            "PDF 저장",
+        ],
+        "note": "가설 가격 · 결제 전 약관 동의 필요",
+    },
+    {
+        "plan_id": "seller_verified_link",
+        "name": "판매자 인증 링크",
+        "kind": "one_time",
+        "price_krw": 3900,
+        "period": None,
+        "tier": "phase1_exp",
+        "hypothesis": True,
+        "includes": ["떼돈 확인됨 공개 공유 링크(/r/[token])", "개인정보 자동 마스킹"],
+        "note": "가설 가격",
+    },
+    {
+        "plan_id": "transfer_package",
+        "name": "양도 패키지",
+        "kind": "one_time",
+        "price_krw": 4900,
+        "period": None,
+        "tier": "phase1_exp",
+        "hypothesis": True,
+        "includes": ["단건 리포트", "인증 링크", "명의 변경·입금 확인 체크리스트"],
+        "note": "가설 가격",
+    },
+    {
+        "plan_id": "work_package",
+        "name": "업무 패키지",
+        "kind": "one_time",
+        "price_krw": 9900,
+        "period": None,
+        "tier": "phase2_exp",
+        "hypothesis": True,
+        "includes": ["장기 업무 위임", "결과물 PDF", "성과 영수증"],
+        "note": "가설 가격",
+    },
+    {
+        "plan_id": "subscription_personal",
+        "name": "구독 — 개인",
+        "kind": "subscription",
+        "price_krw": 4900,
+        "period": "monthly",
+        "tier": "phase3_exp",
+        "hypothesis": True,
+        "includes": ["무제한 기본 관리", "고급 알림", "월간 리포트"],
+        "note": "가설 가격 · 언제든 해지, 다음 결제일까지 이용",
+    },
+    {
+        "plan_id": "subscription_family",
+        "name": "구독 — 가족",
+        "kind": "subscription",
+        "price_krw": 8900,
+        "period": "monthly",
+        "tier": "phase3_exp",
+        "hypothesis": True,
+        "max_members": 5,
+        "max_members_hypothesis": True,
+        "includes": ["가족 구성원 최대 5명(가설) 읽기 공유", "통합 최적화"],
+        "note": "가설 가격",
+    },
+]
+PLANS_BY_ID: dict[str, dict[str, Any]] = {p["plan_id"]: p for p in PLANS}
+
+REFUND_POLICY_HYPOTHESIS = {
+    "hypothesis": True,
+    "summary": [
+        "리포트가 열리기 전(결제 후 5분 내·미열람)에는 전액 환불(가설)",
+        "열람 후에는 디지털 콘텐츠 특성상 환불 제한. 단 점검 오류면 전액 환불(가설)",
+        "중복·오류 결제는 24시간 내 자동 취소(가설)",
+        "모든 약관은 PG 계약·법무 검토 후 확정",
+    ],
+    "max_days": 14,
+    "consumer_note": "14일 청약철회 예외(디지털 콘텐츠) 고지 필요(가설)",
+}
+
+# ---------------------------------------------------------------- 상태 머신
+
+PENDING = "pending"
+PAID = "paid"
+FAILED = "failed"
+CANCELLED = "cancelled"
+PARTIALLY_REFUNDED = "partially_refunded"
+REFUNDED = "refunded"
+STATUSES = (PENDING, PAID, FAILED, CANCELLED, PARTIALLY_REFUNDED, REFUNDED)
+
+ALLOWED_TRANSITIONS: dict[str, frozenset[str]] = {
+    PENDING: frozenset({PAID, FAILED, CANCELLED}),
+    PAID: frozenset({PARTIALLY_REFUNDED, REFUNDED}),
+    PARTIALLY_REFUNDED: frozenset({PARTIALLY_REFUNDED, REFUNDED}),
+    FAILED: frozenset(),
+    CANCELLED: frozenset(),
+    REFUNDED: frozenset(),
+}
+
+STATUS_LABEL = {
+    PENDING: "결제 대기",
+    PAID: "결제 완료",
+    FAILED: "결제 실패",
+    CANCELLED: "결제 취소",
+    PARTIALLY_REFUNDED: "부분 환불",
+    REFUNDED: "환불 완료",
+}
+
+COLLECTION_PAYMENT = "payment"
+COLLECTION_SUBSCRIPTION = "subscription"
+COLLECTION_IDEM = "idem"
+COLLECTION_REFUND_IDEM = "refund_idem"
+
+
+class BillingError(Exception):
+    def __init__(
+        self, status: int, code: str, detail: str, extra: dict[str, Any] | None = None
+    ) -> None:
+        super().__init__(detail)
+        self.status = status
+        self.code = code
+        self.detail = detail
+        self.extra = extra or {}
+
+
+def _iso(moment: datetime | None = None) -> str:
+    return (moment or now()).astimezone(KST).isoformat()
+
+
+def _new_id(prefix: str, nbytes: int = 9) -> str:
+    return f"{prefix}-{secrets.token_urlsafe(nbytes)}"
+
+
+def _add_one_month(day: date) -> date:
+    year = day.year + (1 if day.month == 12 else 0)
+    month = 1 if day.month == 12 else day.month + 1
+    last = calendar.monthrange(year, month)[1]
+    return date(year, month, min(day.day, last))
+
+
+def _idem_key(prefix: str, principal: str, idempotency_key: str) -> str:
+    return f"{prefix}:{principal}|{idempotency_key}"
+
+
+def _clean_idem(idempotency_key: str | None) -> str:
+    text = (idempotency_key or "").strip()
+    if not text:
+        raise BillingError(422, "idempotency_key_required", "멱등키(idempotency_key)가 필요해요")
+    if len(text) > 120:
+        raise BillingError(422, "invalid_idempotency_key", "멱등키는 120자 이하여야 해요")
+    return text
+
+
+# ---------------------------------------------------------------- 카탈로그
+
+
+def plan_catalog(*, payment_test_mode: bool) -> dict[str, Any]:
+    """플랜 카탈로그. 모든 항목이 가설(실험안)이고 실제 PG는 연결되지 않았다."""
+    return {
+        "catalog_version": CATALOG_VERSION,
+        "currency": CURRENCY,
+        "hypothesis": True,
+        "tier_status": "hypothesis",
+        "note": HYPOTHESIS_NOTE,
+        "real_pg_connected": False,
+        "payment_test_mode": bool(payment_test_mode),
+        "payment_gate": {
+            "payment_configured": bool(payment_test_mode),
+            "real_pg_connected": False,
+            "default_without_test_mode": {
+                "status": 501,
+                "error": "payment_not_configured",
+            },
+            "note": (
+                "실제 PG가 연결되지 않아 PAYMENT_TEST_MODE=false(기본)에서는 결제 시도가 "
+                "501 payment_not_configured로 거절돼요. 테스트 모드에서만 모의 결제로 "
+                "상태 전이를 검증할 수 있어요."
+            ),
+        },
+        "plans": [dict(p) for p in PLANS],
+        "plan_count": len(PLANS),
+        "refund_policy_hypothesis": REFUND_POLICY_HYPOTHESIS,
+        "prices_are_hypothesis": True,
+    }
+
+
+def _require_plan(plan_id: str) -> dict[str, Any]:
+    plan = PLANS_BY_ID.get(str(plan_id or "").strip())
+    if plan is None:
+        raise BillingError(
+            422,
+            "unknown_plan",
+            f"알 수 없는 플랜이에요: {plan_id}",
+            {"available_plans": [p["plan_id"] for p in PLANS]},
+        )
+    return plan
+
+
+# ---------------------------------------------------------------- 공개 모양
+
+
+def _public_payment(payment: dict[str, Any]) -> dict[str, Any]:
+    """응답용 결제 (소유자 내부 식별자·세션 ID는 내보내지 않는다)."""
+    status = payment.get("status")
+    amount = int(payment.get("amount_krw") or 0)
+    refunded = int(payment.get("refunded_krw") or 0)
+    refundable = max(amount - refunded, 0) if status in (PAID, PARTIALLY_REFUNDED) else 0
+    return {
+        "payment_id": payment["payment_id"],
+        "plan_id": payment["plan_id"],
+        "plan_name": payment.get("plan_name"),
+        "kind": payment.get("kind"),
+        "amount_krw": amount,
+        "currency": payment.get("currency", CURRENCY),
+        "status": status,
+        "status_label": STATUS_LABEL.get(status, status),
+        "refunded_krw": refunded,
+        "refundable_krw": refundable,
+        "refunds": list(payment.get("refunds") or []),
+        "idempotency_key": payment.get("idempotency_key"),
+        "experiment_arm": payment.get("experiment_arm"),
+        "test_mode": bool(payment.get("test_mode")),
+        "real_payment": False,
+        "pg_provider": payment.get("pg_provider"),
+        "pg_tx_id": payment.get("pg_tx_id"),
+        "failure_reason": payment.get("failure_reason"),
+        "created_at": payment.get("created_at"),
+        "updated_at": payment.get("updated_at"),
+        "paid_at": payment.get("paid_at"),
+        "failed_at": payment.get("failed_at"),
+        "cancelled_at": payment.get("cancelled_at"),
+        "refunded_at": payment.get("refunded_at"),
+        "status_history": list(payment.get("status_history") or []),
+        "hypothesis": True,
+        "note": (
+            "테스트 모드 모의 결제 기록이에요. 실제 카드 승인·청구·환불은 일어나지 않아요."
+            if payment.get("test_mode")
+            else None
+        ),
+    }
+
+
+def _public_subscription(sub: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "subscription_id": sub["subscription_id"],
+        "plan_id": sub["plan_id"],
+        "plan_name": sub.get("plan_name"),
+        "status": sub["status"],
+        "monthly_price_krw": sub.get("monthly_price_krw"),
+        "currency": sub.get("currency", CURRENCY),
+        "started_on": sub.get("started_on"),
+        "current_period_start": sub.get("current_period_start"),
+        "current_period_end": sub.get("current_period_end"),
+        "next_billing_on": sub.get("next_billing_on"),
+        "access_until": sub.get("access_until"),
+        "cancel_at_period_end": bool(sub.get("cancel_at_period_end")),
+        "cancelled_at": sub.get("cancelled_at"),
+        "payment_ids": list(sub.get("payment_ids") or []),
+        "test_mode": bool(sub.get("test_mode")),
+        "real_payment": False,
+        "hypothesis": True,
+        "created_at": sub.get("created_at"),
+        "updated_at": sub.get("updated_at"),
+    }
+
+
+def _require_payment(reg, payment_id: str) -> dict[str, Any]:
+    payment = reg.get(COLLECTION_PAYMENT, payment_id)
+    if payment is None:
+        raise BillingError(404, "payment_not_found", f"결제 기록을 찾을 수 없어요: {payment_id}")
+    return payment
+
+
+def _require_owned_payment(reg, payment_id: str, principal: str) -> dict[str, Any]:
+    payment = _require_payment(reg, payment_id)
+    if payment.get("owner_principal") != principal:
+        raise BillingError(403, "forbidden", "이 결제에 접근할 권한이 없어요")
+    return payment
+
+
+def _transition(payment: dict[str, Any], to: str, *, at: str, reason: str) -> dict[str, Any]:
+    frm = payment.get("status") or PENDING
+    allowed = ALLOWED_TRANSITIONS.get(frm, frozenset())
+    if to not in allowed:
+        raise BillingError(
+            409,
+            "invalid_transition",
+            f"'{STATUS_LABEL.get(frm, frm)}' 결제는 '{STATUS_LABEL.get(to, to)}'로 바꿀 수 없어요",
+            {"from": frm, "to": to, "allowed": sorted(allowed)},
+        )
+    payment["status"] = to
+    payment["updated_at"] = at
+    payment.setdefault("status_history", []).append(
+        {"from": frm, "to": to, "at": at, "reason": reason}
+    )
+    return payment
+
+
+def _build_payment(
+    *,
+    principal: str,
+    session_id: str,
+    plan: dict[str, Any],
+    amount_krw: int,
+    idempotency_key: str,
+    experiment_arm: str | None,
+    at: str,
+) -> dict[str, Any]:
+    return {
+        "payment_id": _new_id("pay", 12),
+        "owner_principal": principal,
+        "owner_session_id": session_id,
+        "plan_id": plan["plan_id"],
+        "plan_name": plan["name"],
+        "kind": plan["kind"],
+        "amount_krw": int(amount_krw),
+        "currency": CURRENCY,
+        "status": PENDING,
+        "idempotency_key": idempotency_key,
+        "experiment_arm": experiment_arm,
+        "test_mode": True,
+        "real_payment": False,
+        "pg_provider": "test",
+        "pg_tx_id": None,
+        "refunded_krw": 0,
+        "refunds": [],
+        "failure_reason": None,
+        "created_at": at,
+        "updated_at": at,
+        "paid_at": None,
+        "failed_at": None,
+        "cancelled_at": None,
+        "refunded_at": None,
+        "status_history": [{"from": None, "to": PENDING, "at": at, "reason": "created"}],
+    }
+
+
+# ---------------------------------------------------------------- 결제 시도·승인·실패
+
+
+def create_payment(
+    reg,
+    *,
+    principal: str,
+    session_id: str,
+    plan_id: str,
+    idempotency_key: str,
+    amount_krw: int | None = None,
+    experiment_arm: str | None = None,
+) -> tuple[dict[str, Any], bool]:
+    """결제 시도(pending) 생성. (payment, 새로 만들었는지)"""
+    key = _clean_idem(idempotency_key)
+    plan = _require_plan(plan_id)
+    expected = int(plan["price_krw"])
+    if amount_krw is not None and int(amount_krw) != expected:
+        raise BillingError(
+            422,
+            "amount_mismatch",
+            f"결제 금액이 플랜 가격과 달라요. '{plan['name']}'은(는) {expected:,}원이에요",
+            {
+                "expected_amount_krw": expected,
+                "received_amount_krw": int(amount_krw),
+                "plan_id": plan["plan_id"],
+            },
+        )
+    fingerprint = {"plan_id": plan["plan_id"], "amount_krw": expected}
+    idem_key = _idem_key("pay", principal, key)
+    with reg.lock:
+        hit = reg.get(COLLECTION_IDEM, idem_key)
+        if hit is not None:
+            if hit.get("fingerprint") != fingerprint:
+                raise BillingError(
+                    409,
+                    "idempotency_conflict",
+                    "같은 멱등키로 다른 결제 요청을 보낼 수 없어요",
+                    {"idempotency_key": key, "existing": hit.get("fingerprint")},
+                )
+            existing = reg.get(COLLECTION_PAYMENT, hit["payment_id"])
+            if existing is None:  # pragma: no cover - 저장소 손상 방어
+                raise BillingError(409, "idempotency_conflict", "멱등 기록을 찾을 수 없어요")
+            return {**_public_payment(existing), "idempotent_replay": True}, False
+        at = _iso()
+        payment = _build_payment(
+            principal=principal,
+            session_id=session_id,
+            plan=plan,
+            amount_krw=expected,
+            idempotency_key=key,
+            experiment_arm=experiment_arm,
+            at=at,
+        )
+        reg.put(COLLECTION_PAYMENT, payment["payment_id"], payment)
+        reg.put(
+            COLLECTION_IDEM,
+            idem_key,
+            {
+                "type": "payment",
+                "payment_id": payment["payment_id"],
+                "fingerprint": fingerprint,
+                "created_at": at,
+            },
+        )
+    return {**_public_payment(payment), "idempotent_replay": False}, True
+
+
+def get_payment(reg, payment_id: str, *, principal: str) -> dict[str, Any]:
+    return _public_payment(_require_owned_payment(reg, payment_id, principal))
+
+
+def list_payments(reg, *, principal: str) -> dict[str, Any]:
+    rows = reg.list_where(COLLECTION_PAYMENT, owner_principal=principal)
+    rows.sort(key=lambda p: p.get("created_at") or "")
+    payments = [_public_payment(p) for p in rows]
+    paid_rows = [p for p in rows if p.get("status") in (PAID, PARTIALLY_REFUNDED, REFUNDED)]
+    total_paid = sum(int(p["amount_krw"]) for p in paid_rows)
+    total_refunded = sum(int(p.get("refunded_krw") or 0) for p in rows)
+    return {
+        "count": len(payments),
+        "payments": payments,
+        "total_paid_krw": total_paid,
+        "total_refunded_krw": total_refunded,
+        "net_paid_krw": total_paid - total_refunded,
+        "note": "합계는 테스트 모드 모의 결제 기준이며 실제 청구액이 아니에요.",
+    }
+
+
+def approve_payment(
+    reg, payment_id: str, *, principal: str, amount_krw: int | None = None
+) -> dict[str, Any]:
+    """승인(pending → paid). 이미 승인된 결제는 같은 결과를 돌려주고 다시 청구하지 않는다."""
+    with reg.lock:
+        payment = _require_owned_payment(reg, payment_id, principal)
+        status = payment.get("status")
+        if status == PAID:
+            return {**_public_payment(payment), "idempotent_replay": True, "changed": False}
+        if status != PENDING:
+            raise BillingError(
+                409,
+                "invalid_transition",
+                f"'{STATUS_LABEL.get(status, status)}' 결제는 승인할 수 없어요",
+                {"from": status, "to": PAID, "allowed": sorted(ALLOWED_TRANSITIONS[status])},
+            )
+        if amount_krw is not None and int(amount_krw) != int(payment["amount_krw"]):
+            raise BillingError(
+                422,
+                "amount_mismatch",
+                "승인 금액이 결제 시도 금액과 달라요",
+                {
+                    "expected_amount_krw": int(payment["amount_krw"]),
+                    "received_amount_krw": int(amount_krw),
+                },
+            )
+        at = _iso()
+        _transition(payment, PAID, at=at, reason="approved_test_mode")
+        payment["paid_at"] = at
+        payment["pg_tx_id"] = f"test-tx-{payment['payment_id']}"
+        reg.put(COLLECTION_PAYMENT, payment_id, payment)
+        return {**_public_payment(payment), "idempotent_replay": False, "changed": True}
+
+
+def fail_payment(
+    reg, payment_id: str, *, principal: str, reason: str | None = None
+) -> dict[str, Any]:
+    """결제 실패 처리(pending → failed). 이미 실패면 같은 결과(멱등)."""
+    with reg.lock:
+        payment = _require_owned_payment(reg, payment_id, principal)
+        status = payment.get("status")
+        if status == FAILED:
+            return {**_public_payment(payment), "idempotent_replay": True, "changed": False}
+        if status != PENDING:
+            raise BillingError(
+                409,
+                "invalid_transition",
+                f"'{STATUS_LABEL.get(status, status)}' 결제는 실패 처리할 수 없어요",
+                {"from": status, "to": FAILED, "allowed": sorted(ALLOWED_TRANSITIONS[status])},
+            )
+        at = _iso()
+        _transition(payment, FAILED, at=at, reason=reason or "card_declined_test_mode")
+        payment["failed_at"] = at
+        payment["failure_reason"] = reason or "card_declined"
+        payment["pg_tx_id"] = None
+        reg.put(COLLECTION_PAYMENT, payment_id, payment)
+        return {**_public_payment(payment), "idempotent_replay": False, "changed": True}
+
+
+# ---------------------------------------------------------------- 취소·환불
+
+
+def _refund(
+    reg,
+    payment: dict[str, Any],
+    *,
+    amount_krw: int | None,
+    reason: str | None,
+    idempotency_key: str | None,
+    at: str,
+) -> dict[str, Any]:
+    status = payment.get("status")
+    total = int(payment["amount_krw"])
+    refunded = int(payment.get("refunded_krw") or 0)
+    remaining = total - refunded
+    if status not in (PAID, PARTIALLY_REFUNDED):
+        raise BillingError(
+            409,
+            "invalid_transition",
+            f"'{STATUS_LABEL.get(status, status)}' 결제는 환불할 수 없어요",
+            {
+                "from": status,
+                "to": REFUNDED,
+                "allowed": sorted(ALLOWED_TRANSITIONS.get(status, frozenset())),
+            },
+        )
+    if remaining <= 0:
+        raise BillingError(
+            409, "already_refunded", "이미 전액 환불된 결제예요", {"refundable_krw": 0}
+        )
+    amount = remaining if amount_krw is None else int(amount_krw)
+    if amount <= 0 or amount > remaining:
+        raise BillingError(
+            422,
+            "invalid_refund_amount",
+            f"환불 금액은 1원 이상, 남은 환불 가능액 {remaining:,}원 이하이어야 해요",
+            {"refundable_krw": remaining, "received_amount_krw": amount},
+        )
+    new_refunded = refunded + amount
+    is_full = new_refunded >= total
+    refund = {
+        "refund_id": _new_id("rfd", 9),
+        "amount_krw": amount,
+        "type": "full" if is_full else "partial",
+        "reason": reason or "user_requested",
+        "idempotency_key": idempotency_key,
+        "at": at,
+        "test_mode": True,
+        "real_refund": False,
+    }
+    payment.setdefault("refunds", []).append(refund)
+    payment["refunded_krw"] = new_refunded
+    _transition(
+        payment,
+        REFUNDED if is_full else PARTIALLY_REFUNDED,
+        at=at,
+        reason=f"refund_full:{refund['reason']}"
+        if is_full
+        else f"refund_partial:{refund['reason']}",
+    )
+    if is_full:
+        payment["refunded_at"] = at
+    return refund
+
+
+def refund_payment(
+    reg,
+    payment_id: str,
+    *,
+    principal: str,
+    amount_krw: int | None = None,
+    reason: str | None = None,
+    idempotency_key: str | None = None,
+) -> dict[str, Any]:
+    """환불(전액: amount 생략 / 부분: amount 지정). 같은 멱등키는 같은 환불 결과를 돌려준다."""
+    requested = "full" if amount_krw is None else int(amount_krw)
+    key = (idempotency_key or "").strip() or None
+    refund_idem_key = f"{payment_id}|{key}" if key else None
+    with reg.lock:
+        payment = _require_owned_payment(reg, payment_id, principal)
+        if refund_idem_key is not None:
+            hit = reg.get(COLLECTION_REFUND_IDEM, refund_idem_key)
+            if hit is not None:
+                if hit.get("requested") != requested:
+                    raise BillingError(
+                        409,
+                        "idempotency_conflict",
+                        "같은 환불 멱등키로 다른 금액을 요청할 수 없어요",
+                        {"idempotency_key": key, "existing": hit.get("requested")},
+                    )
+                return {
+                    **_public_payment(payment),
+                    "idempotent_replay": True,
+                    "changed": False,
+                    "last_refund": next(
+                        (
+                            r
+                            for r in payment.get("refunds", [])
+                            if r.get("refund_id") == hit.get("refund_id")
+                        ),
+                        None,
+                    ),
+                }
+        at = _iso()
+        refund = _refund(
+            reg,
+            payment,
+            amount_krw=amount_krw,
+            reason=reason,
+            idempotency_key=key,
+            at=at,
+        )
+        reg.put(COLLECTION_PAYMENT, payment_id, payment)
+        if refund_idem_key is not None:
+            reg.put(
+                COLLECTION_REFUND_IDEM,
+                refund_idem_key,
+                {
+                    "payment_id": payment_id,
+                    "requested": requested,
+                    "resolved_amount_krw": refund["amount_krw"],
+                    "refund_id": refund["refund_id"],
+                    "at": at,
+                },
+            )
+        return {
+            **_public_payment(payment),
+            "idempotent_replay": False,
+            "changed": True,
+            "last_refund": refund,
+        }
+
+
+def cancel_payment(
+    reg,
+    payment_id: str,
+    *,
+    principal: str,
+    reason: str | None = None,
+    idempotency_key: str | None = None,
+) -> dict[str, Any]:
+    """결제 취소.
+
+    - pending → cancelled (청구 전이면 그냥 취소)
+    - paid → 전액 환불(refunded). 결제 직후 취소는 전액 환불이다.
+    - 이미 cancelled/refunded → 같은 결과(멱등, 다시 환불하지 않음)
+    """
+    with reg.lock:
+        payment = _require_owned_payment(reg, payment_id, principal)
+        status = payment.get("status")
+        if status in (CANCELLED, REFUNDED):
+            return {**_public_payment(payment), "idempotent_replay": True, "changed": False}
+        if status == FAILED:
+            raise BillingError(
+                409,
+                "invalid_transition",
+                "'결제 실패' 결제는 취소할 수 없어요",
+                {"from": status, "to": CANCELLED, "allowed": []},
+            )
+        if status == PARTIALLY_REFUNDED:
+            raise BillingError(
+                409,
+                "invalid_transition",
+                "이미 부분 환불된 결제예요. 남은 금액은 환불(refund)로 처리해 주세요",
+                {"from": status, "to": CANCELLED, "allowed": sorted(ALLOWED_TRANSITIONS[status])},
+            )
+        at = _iso()
+        refund = None
+        if status == PENDING:
+            _transition(payment, CANCELLED, at=at, reason=reason or "cancelled_before_charge")
+            payment["cancelled_at"] = at
+        else:  # PAID → 전액 환불
+            refund = _refund(
+                reg,
+                payment,
+                amount_krw=None,
+                reason=reason or "cancelled_after_payment",
+                idempotency_key=(idempotency_key or "").strip() or None,
+                at=at,
+            )
+            payment["cancelled_at"] = at
+        reg.put(COLLECTION_PAYMENT, payment_id, payment)
+        return {
+            **_public_payment(payment),
+            "idempotent_replay": False,
+            "changed": True,
+            "full_refund": refund is not None,
+            "last_refund": refund,
+        }
+
+
+def payment_receipt(reg, payment_id: str, *, principal: str) -> dict[str, Any]:
+    payment = _require_owned_payment(reg, payment_id, principal)
+    pub = _public_payment(payment)
+    return {
+        "document_no": f"PAY-{payment['payment_id']}",
+        "kind": "payment_receipt",
+        "issued_at": _iso(),
+        "payment_id": payment["payment_id"],
+        "plan_id": payment["plan_id"],
+        "plan_name": payment.get("plan_name"),
+        "amount_krw": pub["amount_krw"],
+        "currency": pub["currency"],
+        "status": pub["status"],
+        "status_label": pub["status_label"],
+        "refunded_krw": pub["refunded_krw"],
+        "refundable_krw": pub["refundable_krw"],
+        "refunds": pub["refunds"],
+        "paid_at": pub["paid_at"],
+        "created_at": pub["created_at"],
+        "test_mode": True,
+        "real_payment": False,
+        "hypothesis": True,
+        "note": "테스트 모드 모의 결제 기록이에요. 실제 카드 승인·청구·환불은 일어나지 않아요.",
+    }
+
+
+# ---------------------------------------------------------------- 구독
+
+
+def _require_owned_subscription(reg, subscription_id: str, principal: str) -> dict[str, Any]:
+    sub = reg.get(COLLECTION_SUBSCRIPTION, subscription_id)
+    if sub is None:
+        raise BillingError(
+            404, "subscription_not_found", f"구독을 찾을 수 없어요: {subscription_id}"
+        )
+    if sub.get("owner_principal") != principal:
+        raise BillingError(403, "forbidden", "이 구독에 접근할 권한이 없어요")
+    return sub
+
+
+def create_subscription(
+    reg, *, principal: str, session_id: str, plan_id: str, idempotency_key: str
+) -> tuple[dict[str, Any], bool]:
+    """구독 시작(테스트 모드). 같은 멱등키는 처음 구독을 그대로 돌려주고, 중복 결제를 막는다."""
+    key = _clean_idem(idempotency_key)
+    plan = _require_plan(plan_id)
+    if plan["kind"] != "subscription":
+        raise BillingError(
+            422,
+            "not_a_subscription_plan",
+            f"'{plan['name']}'은(는) 구독 플랜이 아니에요",
+            {"subscription_plans": [p["plan_id"] for p in PLANS if p["kind"] == "subscription"]},
+        )
+    fingerprint = {"plan_id": plan["plan_id"], "kind": "subscription"}
+    idem_key = _idem_key("sub", principal, key)
+    with reg.lock:
+        hit = reg.get(COLLECTION_IDEM, idem_key)
+        if hit is not None:
+            if hit.get("fingerprint") != fingerprint:
+                raise BillingError(
+                    409,
+                    "idempotency_conflict",
+                    "같은 멱등키로 다른 구독 요청을 보낼 수 없어요",
+                    {"idempotency_key": key, "existing": hit.get("fingerprint")},
+                )
+            existing = reg.get(COLLECTION_SUBSCRIPTION, hit["subscription_id"])
+            if existing is None:  # pragma: no cover
+                raise BillingError(409, "idempotency_conflict", "멱등 기록을 찾을 수 없어요")
+            payment = reg.get(COLLECTION_PAYMENT, hit.get("payment_id"))
+            return (
+                {
+                    **_public_subscription(existing),
+                    "payment": _public_payment(payment) if payment else None,
+                    "idempotent_replay": True,
+                },
+                False,
+            )
+        for active in reg.list_where(COLLECTION_SUBSCRIPTION, owner_principal=principal):
+            if active.get("status") == "active" and active.get("plan_id") == plan["plan_id"]:
+                raise BillingError(
+                    409,
+                    "subscription_already_active",
+                    "이미 같은 플랜을 구독 중이에요. 다음 결제일 전에 중복 결제할 수 없어요",
+                    {
+                        "subscription_id": active["subscription_id"],
+                        "next_billing_on": active.get("next_billing_on"),
+                    },
+                )
+        at = _iso()
+        today = now().astimezone(KST).date()
+        period_end = _add_one_month(today)
+        payment = _build_payment(
+            principal=principal,
+            session_id=session_id,
+            plan=plan,
+            amount_krw=int(plan["price_krw"]),
+            idempotency_key=key,
+            experiment_arm=None,
+            at=at,
+        )
+        _transition(payment, PAID, at=at, reason="subscription_start_test_mode")
+        payment["paid_at"] = at
+        payment["pg_tx_id"] = f"test-tx-{payment['payment_id']}"
+        reg.put(COLLECTION_PAYMENT, payment["payment_id"], payment)
+        subscription = {
+            "subscription_id": _new_id("sub", 12),
+            "owner_principal": principal,
+            "owner_session_id": session_id,
+            "plan_id": plan["plan_id"],
+            "plan_name": plan["name"],
+            "status": "active",
+            "monthly_price_krw": int(plan["price_krw"]),
+            "currency": CURRENCY,
+            "started_on": today.isoformat(),
+            "current_period_start": today.isoformat(),
+            "current_period_end": period_end.isoformat(),
+            "next_billing_on": period_end.isoformat(),
+            "access_until": period_end.isoformat(),
+            "cancel_at_period_end": False,
+            "cancelled_at": None,
+            "payment_ids": [payment["payment_id"]],
+            "test_mode": True,
+            "created_at": at,
+            "updated_at": at,
+        }
+        reg.put(COLLECTION_SUBSCRIPTION, subscription["subscription_id"], subscription)
+        reg.put(
+            COLLECTION_IDEM,
+            idem_key,
+            {
+                "type": "subscription",
+                "subscription_id": subscription["subscription_id"],
+                "payment_id": payment["payment_id"],
+                "fingerprint": fingerprint,
+                "created_at": at,
+            },
+        )
+    return (
+        {
+            **_public_subscription(subscription),
+            "payment": _public_payment(payment),
+            "idempotent_replay": False,
+        },
+        True,
+    )
+
+
+def list_subscriptions(reg, *, principal: str) -> dict[str, Any]:
+    rows = reg.list_where(COLLECTION_SUBSCRIPTION, owner_principal=principal)
+    rows.sort(key=lambda s: s.get("created_at") or "")
+    subs = [_public_subscription(s) for s in rows]
+    return {"count": len(subs), "subscriptions": subs}
+
+
+def cancel_subscription(reg, subscription_id: str, *, principal: str) -> dict[str, Any]:
+    """구독 해지: 다음 결제일(current_period_end)까지 이용, 이후 청구 중단(next_billing_on=None)."""
+    with reg.lock:
+        sub = _require_owned_subscription(reg, subscription_id, principal)
+        if sub.get("status") == "cancelled":
+            return {**_public_subscription(sub), "idempotent_replay": True, "changed": False}
+        if sub.get("status") != "active":
+            raise BillingError(
+                409,
+                "invalid_transition",
+                f"'{sub.get('status')}' 구독은 해지할 수 없어요",
+                {"from": sub.get("status"), "to": "cancelled"},
+            )
+        at = _iso()
+        access_until = sub.get("current_period_end")
+        sub["status"] = "cancelled"
+        sub["cancelled_at"] = at
+        sub["cancel_at_period_end"] = True
+        sub["access_until"] = access_until
+        sub["next_billing_on"] = None  # 다음 갱신 청구 없음
+        sub["updated_at"] = at
+        reg.put(COLLECTION_SUBSCRIPTION, subscription_id, sub)
+        return {
+            **_public_subscription(sub),
+            "idempotent_replay": False,
+            "changed": True,
+            "renewals_after_cancel": 0,
+            "note": (
+                f"{access_until}까지는 결제한 기간을 그대로 이용할 수 있고, "
+                "이후 자동 갱신은 없어요."
+            ),
+        }
+
+
+__all__ = [
+    "ALLOWED_TRANSITIONS",
+    "BillingError",
+    "CATALOG_VERSION",
+    "PLANS",
+    "PLANS_BY_ID",
+    "STATUSES",
+    "approve_payment",
+    "cancel_payment",
+    "cancel_subscription",
+    "create_payment",
+    "create_subscription",
+    "fail_payment",
+    "get_payment",
+    "list_payments",
+    "list_subscriptions",
+    "payment_receipt",
+    "plan_catalog",
+    "refund_payment",
+]

@@ -8,6 +8,7 @@ from app.agents.main_agent import make_main_model
 from app.api import (
     approvals,
     auth,
+    billing,
     bizstatus,
     briefings,
     cases,
@@ -15,6 +16,7 @@ from app.api import (
     connectors,
     cooldowns,
     event_log,
+    family,
     goals,
     internal,
     law,
@@ -31,6 +33,7 @@ from app.api import (
     profile,
     publicdata,
     push,
+    receipt,
     refunds,
     session,
     share_loan,
@@ -42,12 +45,14 @@ from app.api import (
 )
 from app.auth import make_kakao_provider, make_provider
 from app.award import api as award_api
+from app.billing.store import BillingRegistry
 from app.bizstatus import get_provider as make_status_provider
 from app.check.store import CheckRegistry
 from app.config import get_settings
 from app.connectors.google import make_workspace_provider
 from app.connectors.tokens import ConnectorKeyMissing
 from app.events.event_log import EventLogRegistry
+from app.family.store import FamilyRegistry
 from app.graph.classify import make_classifier
 from app.graph.drafting import make_writer
 from app.graph.evidence import EvidenceFinder
@@ -110,6 +115,9 @@ app.state.check_registry = CheckRegistry(getattr(app.state.sessions, "pool", Non
 _pool = getattr(app.state.sessions, "pool", None)
 app.state.share_registry = LoanShareRegistry(_pool)
 app.state.event_log_registry = EventLogRegistry(_pool)
+# Phase 5: 가족 이용권 공유·결제 상태 머신 저장소(계정 간 레코드, 같은 pool에 영속)
+app.state.family_registry = FamilyRegistry(_pool)
+app.state.billing_registry = BillingRegistry(_pool)
 app.state.session_limiter = SessionCreateLimiter(
     settings.session_create_limit, settings.session_create_window_s
 )
@@ -183,6 +191,9 @@ for r in (
     usage.router,
     share_loan.router,
     event_log.router,
+    family.router,
+    receipt.router,
+    billing.router,
 ):
     app.include_router(r)
 
