@@ -146,7 +146,7 @@ def test_env_example_has_no_real_looking_secrets():
 def test_env_example_loads_with_settings_defaults(monkeypatch):
     values = dotenv_values(ENV_EXAMPLE, encoding="utf-8-sig")
     assert values["VOICE_PROVIDER"] == "auto"
-    assert values["LANGSMITH_PROJECT"] == "ttedon-v2"  # 212d47e 개인 서비스 환경 템플릿(기본 브랜치)
+    assert values["LANGSMITH_PROJECT"] == "ttedon-v2"  # 212d47e 개인 템플릿 값
     assert values["OPENAI_MODEL"] == "gpt-6-luna"
     assert values["CORS_ORIGINS"] == '["http://localhost:3000"]'
     assert values["ALLOW_INCOMPLETE_APPROVAL"] == "false"
