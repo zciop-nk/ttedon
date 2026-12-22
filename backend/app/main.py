@@ -43,6 +43,7 @@ from app.api import (
 from app.auth import make_kakao_provider, make_provider
 from app.award import api as award_api
 from app.bizstatus import get_provider as make_status_provider
+from app.check.limiter import CheckAnalyzeRateLimiter
 from app.check.store import CheckRegistry
 from app.config import get_settings
 from app.connectors.google import make_workspace_provider
@@ -106,6 +107,8 @@ app.add_middleware(
 app.state.sessions = make_registry(settings)
 # 비회원 안심 점검 기록·공유 토큰 저장소(세션과 별개). DATABASE_URL이 있으면 Postgres에 영속
 app.state.check_registry = CheckRegistry(getattr(app.state.sessions, "pool", None))
+# 비회원 점검(/api/check/analyze) 남용 방지 레이트리밋 — 세션/IP당 분당·시간당 결정형
+app.state.check_analyze_limiter = CheckAnalyzeRateLimiter()
 # UI-06 차용 상대방 공유 링크 · UI-12 장기 업무 이벤트 로그 저장소(같은 pool 사용)
 _pool = getattr(app.state.sessions, "pool", None)
 app.state.share_registry = LoanShareRegistry(_pool)

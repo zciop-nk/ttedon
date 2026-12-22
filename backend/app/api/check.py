@@ -1,6 +1,7 @@
 """비회원 안심 점검(/api/check) · 공유 리포트(/api/r/{token}) API.
 
 - POST /api/check/analyze          계약서 텍스트·조항·업로드(OCR) → 무료 미리보기 + check_id
+                                   (세션/IP당 분당·시간당 레이트리밋 — 넘으면 429 rate_limited)
 - GET  /api/check/{check_id}       미리보기 또는 잠금해제(paid) 상태
 - POST /api/check/{check_id}/unlock 실제 PG 미연결: 기본 501 payment_not_configured.
                                    PAYMENT_TEST_MODE=true에서만 모의 해제
@@ -23,12 +24,15 @@ from pydantic import BaseModel, ConfigDict, ValidationError
 
 from app.approval.store import now
 from app.check import service as check_service
+from app.check.limiter import CheckAnalyzeRateLimiter, RateLimitDecision
 from app.check.store import CheckRegistry
 from app.config import get_settings
 from app.p0b import ocr_guard
 from app.passes import image_prep, ocr
-from app.session import COOKIE
+from app.session import COOKIE, token_hash
 from app.usage.service_budget import ServiceBudgetExceeded, usage_hook
+
+from .session import client_key
 
 router = APIRouter(prefix="/api", tags=["check"])
 
@@ -89,6 +93,40 @@ def _can_access(request: Request, record: dict[str, Any]) -> bool:
         return True
     user = _current_user(request)
     return bool(user is not None and user.user_id == owner)
+
+
+def _analyze_limiter(request: Request) -> CheckAnalyzeRateLimiter:
+    limiter = getattr(request.app.state, "check_analyze_limiter", None)
+    if limiter is None:
+        limiter = CheckAnalyzeRateLimiter()
+        request.app.state.check_analyze_limiter = limiter
+    return limiter
+
+
+def _analyze_rate_keys(request: Request) -> list[str]:
+    """세션(쿠키가 있으면) · IP(항상) 두 기준 모두로 센다."""
+    keys = [f"ip:{client_key(request)}"]
+    sid = request.cookies.get(COOKIE)
+    if sid:
+        keys.append(f"session:{token_hash(sid)[:32]}")
+    return keys
+
+
+def _rate_limited_response(decision: RateLimitDecision, settings: Any) -> JSONResponse:
+    return JSONResponse(
+        {
+            "error": "rate_limited",
+            "detail": "점검 요청이 너무 많아요. 잠시 뒤 다시 시도해 주세요",
+            "retry_after_s": decision.retry_after_s,
+            "window": decision.window,
+            "limits": {
+                "per_min": int(settings.check_analyze_rate_limit_per_min),
+                "per_hour": int(settings.check_analyze_rate_limit_per_hour),
+            },
+        },
+        status_code=429,
+        headers={"Retry-After": str(decision.retry_after_s)},
+    )
 
 
 def _get_record(
@@ -183,6 +221,14 @@ async def _analyze_upload(request: Request) -> dict[str, Any] | JSONResponse:
 
 @router.post("/check/analyze", status_code=201)
 async def analyze_check(request: Request):
+    settings = get_settings()
+    decision = _analyze_limiter(request).allow(
+        _analyze_rate_keys(request),
+        per_min=int(settings.check_analyze_rate_limit_per_min),
+        per_hour=int(settings.check_analyze_rate_limit_per_hour),
+    )
+    if not decision.allowed:
+        return _rate_limited_response(decision, settings)
     content_type = (request.headers.get("content-type") or "").lower()
     if content_type.startswith("multipart/form-data"):
         try:

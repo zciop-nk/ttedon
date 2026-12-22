@@ -233,9 +233,12 @@ def get_public_share(
 
 def _stale_or_raise(share: dict[str, Any], loan: Any) -> None:
     snap = share.get("snapshot") or {}
+    # 0은 유효한 버전(상환 이력 0건)이다 — or -1이면 0이 falsy로 -1이 되어 즉시 stale (H22-LN-11)
+    snap_terms = snap.get("terms_version")
+    snap_repayment = snap.get("repayment_version")
     if (
-        int(snap.get("terms_version") or -1) != loan.terms_version
-        or int(snap.get("repayment_version") or -1) != loan.repayment_version
+        int(snap_terms if snap_terms is not None else -1) != loan.terms_version
+        or int(snap_repayment if snap_repayment is not None else -1) != loan.repayment_version
         or str(snap.get("snapshot_hash") or "") != loan_service.snapshot_hash(loan)
     ):
         raise ShareError(

@@ -832,8 +832,62 @@ def claim_check(record: dict[str, Any], user_id: str) -> dict[str, Any]:
     return record
 
 
+def _share_free_item(item: dict[str, Any]) -> dict[str, Any]:
+    """미결제 공유 리포트의 무료 1항목: 요약(headline·summary)만 열고 근거·상세는 숨긴다."""
+    return {
+        "id": item.get("id"),
+        "label": item.get("label"),
+        "level": item.get("level"),
+        "status": item.get("status"),
+        "verification": item.get("verification"),
+        "locked": False,
+        "blurred": False,
+        "headline": item.get("headline"),
+        "summary": item.get("summary"),
+        "evidence": [],
+        "details": {},
+        "basis_note": item.get("basis_note"),
+    }
+
+
+def _share_locked_item(item: dict[str, Any]) -> dict[str, Any]:
+    """잠긴 항목은 summary·details·evidence를 절대 싣지 않는다(fail-closed)."""
+    return {
+        "id": item.get("id"),
+        "label": item.get("label"),
+        "level": item.get("level"),
+        "status": item.get("status"),
+        "verification": item.get("verification"),
+        "locked": True,
+        "blurred": True,
+        "headline": "잠금 해제 후 확인할 수 있어요",
+        "summary": None,
+        "evidence": [],
+        "details": None,
+        "basis_note": None,
+    }
+
+
+def _apply_share_lock(items: list[dict[str, Any]], *, paid: bool) -> list[dict[str, Any]]:
+    """미결제 공유 리포트는 무료 요약 1항목만 열고 나머지는 잠근다. 유료면 전체 공개."""
+    out: list[dict[str, Any]] = []
+    for i, it in enumerate(items):
+        if paid:
+            out.append({**it, "locked": False, "blurred": False})
+        elif i == 0:
+            out.append(_share_free_item(it))
+        else:
+            out.append(_share_locked_item(it))
+    return out
+
+
 def build_share_report(record: dict[str, Any]) -> dict[str, Any]:
-    """공개 /r/[token]용 마스킹된 점검서 스냅샷. 모든 문자열에 공개 마스킹을 다시 건다."""
+    """공개 /r/[token]용 마스킹된 점검서 스냅샷.
+
+    모든 문자열에 공개 마스킹을 다시 건다. 미결제 기록은 잠긴 항목의
+    summary·details·evidence를 싣지 않는다(유료 잠금 우회 차단 · fail-closed).
+    """
+    paid = bool(record.get("paid"))
     source = {
         "check_id": record["check_id"],
         "created_at": record.get("created_at"),
@@ -844,26 +898,30 @@ def build_share_report(record: dict[str, Any]) -> dict[str, Any]:
     }
     masked = mask_public_payload(source)
     residual = _residual_pii(masked)
+    items = _apply_share_lock(masked.get("items") or [], paid=paid)
     if residual:
-        # 방어선: 패턴이 남으면 원문 발췌를 버리고 요약만 공개한다
-        masked["items"] = [
+        # 방어선: 패턴이 남으면 원문 발췌를 버리고 요약만 공개한다(잠금은 그대로 유지)
+        items = [
             {
-                "id": it.get("id"),
-                "label": it.get("label"),
-                "level": it.get("level"),
-                "status": it.get("status"),
-                "verification": it.get("verification"),
+                **it,
                 "headline": mask_public_text(str(it.get("headline") or "")),
-                "summary": mask_public_text(str(it.get("summary") or "")),
+                "summary": (
+                    mask_public_text(str(it.get("summary")))
+                    if it.get("summary") is not None
+                    else None
+                ),
                 "evidence": [],
-                "details": {},
+                "details": None if it.get("locked") else {},
                 "basis_note": it.get("basis_note"),
             }
-            for it in masked.get("items") or []
+            for it in items
         ]
         masked["privacy"] = {"masked": True, "residual_pii_removed": True}
     else:
         masked["privacy"] = {"masked": True, "residual_pii_removed": False}
+    masked["items"] = items
+    masked["paid"] = paid
+    masked["locked_count"] = sum(1 for it in items if it.get("locked"))
     masked["public"] = True
     masked["title"] = "떼돈 안심 체크 확인서"
     return masked
@@ -917,7 +975,15 @@ def get_share_view(registry, token: str, *, now: datetime | None = None) -> dict
     updated = registry.increment_share_views(token)
     if updated is None:
         raise CheckError(404, "share_not_found", "공유 점검서를 찾을 수 없어요")
-    out = copy.deepcopy(updated.get("report") or {})
+    report = updated.get("report") or {}
+    # 읽을 때도 fail-closed: 점검 기록이 있으면 현재 paid 상태로 다시 만들고,
+    # 기록이 없으면 저장된 값(없으면 미결제)으로만 보여 준다
+    record = registry.get_check(str(updated.get("check_id") or ""))
+    if record is not None:
+        report = build_share_report(record)
+    paid = bool(report.get("paid"))
+    out = copy.deepcopy(report)
+    items = _apply_share_lock(out.get("items") or [], paid=paid)
     out.update(
         {
             "token": token,
@@ -925,6 +991,9 @@ def get_share_view(registry, token: str, *, now: datetime | None = None) -> dict
             "created_at": updated.get("created_at"),
             "expires_at": updated.get("expires_at"),
             "public": True,
+            "paid": paid,
+            "items": items,
+            "locked_count": sum(1 for it in items if it.get("locked")),
         }
     )
     return out

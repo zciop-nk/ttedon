@@ -124,6 +124,10 @@ class Settings(BaseSettings):
     max_sessions: int = 500  # 꽉 차면 새 세션을 거절(503). 쓰는 세션은 밀어내지 않음
     session_create_limit: int = 10  # 같은 IP에서 session_create_window_s 동안 만들 수 있는 수
     session_create_window_s: int = 600
+    # 비회원 안심 점검(/api/check/analyze) 남용 방지 — 세션/IP당 분당·시간당 슬라이딩 창.
+    # 넘으면 429 rate_limited. 환경변수 CHECK_ANALYZE_RATE_LIMIT_PER_MIN/HOUR로 조절한다
+    check_analyze_rate_limit_per_min: int = Field(default=20, ge=1, le=10_000)
+    check_analyze_rate_limit_per_hour: int = Field(default=120, ge=1, le=100_000)
     # 앞단 프록시 수(최대 몇 칸까지 X-Forwarded-For를 거슬러 볼지). 0 = 직접 노출(접속 IP 사용)
     trusted_proxy_hops: int = Field(default=0, ge=0, le=5)
     # 믿는 프록시 주소 대역 (예: ["10.0.0.0/8"]). 접속한 쪽이 이 대역일 때만 헤더를 보고,
