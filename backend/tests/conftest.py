@@ -74,3 +74,16 @@ def _no_real_model():
     yield
     for key, value in zip(keys, before, strict=True):
         setattr(st, key, value)
+
+
+@pytest.fixture(autouse=True)
+def _reset_check_analyze_limiter():
+    """프로세스 전역 /api/check/analyze 레이트리밋 카운터가 테스트 사이에 쌓이지 않게 한다.
+
+    제품 동작은 워커 프로세스당 슬라이딩 윈도(기본 20/분) 그대로이고, 테스트만 매 테스트
+    시작을 빈 한도로 격리한다(한 테스트 안에서 연속 호출 신호는 그대로 검증된다).
+    """
+    before = getattr(app.state, "check_analyze_limiter", None)
+    app.state.check_analyze_limiter = None
+    yield
+    app.state.check_analyze_limiter = before

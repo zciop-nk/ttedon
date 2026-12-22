@@ -88,7 +88,9 @@ def test_env_example_covers_every_settings_field():
     text = ENV_EXAMPLE.read_text(encoding="utf-8")
     _, every = _assignment_keys(text)
     assert _settings_env_names() <= every, sorted(_settings_env_names() - every)
-    assert len(Settings.model_fields) == 103  # 새 필드를 넣으면 .env.example·이 숫자도 같이 갱신
+    assert len(Settings.model_fields) == 105  # 새 필드를 넣으면 .env.example·이 숫자도 같이 갱신
+    # 5056cc5(101) + Track BCD 2(GUEST_CHECK_TTL_S·BILLING_WEBHOOK_SECRET)
+    # + 평가 2.2 핫픽스 2(CHECK_ANALYZE_RATE_LIMIT_PER_MIN/HOUR)
 
 
 def test_env_example_covers_os_environ_keys_and_aliases():
@@ -144,7 +146,7 @@ def test_env_example_has_no_real_looking_secrets():
 def test_env_example_loads_with_settings_defaults(monkeypatch):
     values = dotenv_values(ENV_EXAMPLE, encoding="utf-8-sig")
     assert values["VOICE_PROVIDER"] == "auto"
-    assert values["LANGSMITH_PROJECT"] == "langsmith-kch"
+    assert values["LANGSMITH_PROJECT"] == "ttedon-v2"  # 212d47e 개인 서비스 환경 템플릿(기본 브랜치)
     assert values["OPENAI_MODEL"] == "gpt-6-luna"
     assert values["CORS_ORIGINS"] == '["http://localhost:3000"]'
     assert values["ALLOW_INCOMPLETE_APPROVAL"] == "false"
@@ -155,7 +157,7 @@ def test_env_example_loads_with_settings_defaults(monkeypatch):
         monkeypatch.delenv(key, raising=False)
     s = Settings(_env_file=ENV_EXAMPLE)
     assert s.voice_provider == "auto"
-    assert s.langsmith_project == "langsmith-kch"
+    assert s.langsmith_project == "ttedon-v2"
     assert s.openai_model == "gpt-6-luna"
     assert s.cors_origins == ["http://localhost:3000"]
     assert s.allow_incomplete_approval is False

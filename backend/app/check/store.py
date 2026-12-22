@@ -99,6 +99,16 @@ class CheckRegistry:
     def get_share(self, token: str) -> dict[str, Any] | None:
         return self._get(COLLECTION_SHARE, token)
 
+    def list_shares(self) -> list[dict[str, Any]]:
+        if self.pool is None:
+            with self.lock:
+                return [copy.deepcopy(v) for v in self._data[COLLECTION_SHARE].values()]
+        with self.pool.connection() as conn:
+            rows = conn.execute(
+                "SELECT body FROM public_checks WHERE collection = %s", (COLLECTION_SHARE,)
+            ).fetchall()
+        return [copy.deepcopy(dict(r[0])) for r in rows]
+
     def increment_share_views(self, token: str) -> dict[str, Any] | None:
         with self.lock:
             cur = self._get(COLLECTION_SHARE, token)
@@ -247,6 +257,19 @@ class GuestCheckCache:
             rec = copy.deepcopy(entry["record"])
             self._data.pop(check_id, None)
             return "ok", rec
+
+    def peek(self, check_id: str) -> dict[str, Any] | None:
+        """소유 토큰 검사 없이 서버 내부용(공유 리포트 paid 재평가)으로 현재 레코드를 본다.
+
+        외부 응답에 직접 싣지 않는다. 만료된 레코드는 None.
+        """
+        with self.lock:
+            entry = self._data.get(check_id)
+            if entry is None:
+                return None
+            if self.clock() >= entry["expires_at"]:
+                return None
+            return copy.deepcopy(entry["record"])
 
     def exists(self, check_id: str) -> bool:
         with self.lock:
