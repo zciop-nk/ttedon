@@ -6,6 +6,7 @@
 - 422 invalid_terms · invalid_preference · invalid_repayment · invalid_response · no_change
 """
 
+import json
 from datetime import date
 from typing import Literal
 
@@ -13,8 +14,11 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 
+from app.events.event_log import EventLogRegistry
 from app.loans import explain
 from app.loans import service as svc
+from app.schemas import ProgressStep
+from app.session import COOKIE, token_hash
 
 from .deps import Store
 
@@ -107,6 +111,103 @@ def _run(fn, *args, **kwargs):
         return _err(e)
 
 
+def _event_registry(request: Request) -> EventLogRegistry:
+    """Track C 영속 이벤트 로그(UI-12 기반). 세션 저장소와 같은 pool을 쓴다."""
+    reg = getattr(request.app.state, "event_log_registry", None)
+    if reg is None:
+        pool = getattr(getattr(request.app.state, "sessions", None), "pool", None)
+        reg = EventLogRegistry(pool)
+        request.app.state.event_log_registry = reg
+    return reg
+
+
+def _event_scope(request: Request) -> str:
+    """이벤트 로그 scope — 데이터 세션 ID(다른 세션과 격리). event_log API와 같은 규칙."""
+    sessions = getattr(request.app.state, "sessions", None)
+    cookie = request.cookies.get(COOKIE)
+    if sessions is not None and hasattr(sessions, "session_id_for_cookie"):
+        sid = sessions.session_id_for_cookie(cookie)
+        if sid:
+            return sid
+    if cookie:
+        return f"cookie-{token_hash(cookie)[:16]}"
+    return "default"
+
+
+def _loan_case_stream_id(case_id: str) -> str:
+    """차용 사건 진행 이벤트 스트림 ID — 공유 링크 스트림(`loan:{loan_id}`)과 섞지 않는다."""
+    return f"loan-case:{case_id}"
+
+
+def _mirror_balance_done(request: Request, store, result) -> None:
+    """UI-12 balance.done을 Track C EventLogRegistry에도 남긴다(재시작·Last-Event-ID 재연결).
+
+    기존 store.emit(메모리 진행 이벤트)은 그대로 두고, 실제로 남은 balance.done만
+    사건별 스트림(`loan-case:{case_id}`)에 멱등 키로 복제한다.
+    영속 로그 기록 실패가 상환·취소 응답을 막지 않는다.
+    """
+    if not isinstance(result, dict):
+        return
+    case = (result.get("case") or {}).get("case") or {}
+    case_id, loan_id = case.get("case_id"), case.get("loan_id")
+    if not case_id or not loan_id:
+        return
+    events = store.events_of(case_id)
+    if not events:
+        return
+    try:
+        registry = _event_registry(request)
+        scope = _event_scope(request)
+    except Exception:  # noqa: BLE001 — 이벤트 로그를 열지 못해도 응답은 그대로
+        return
+    for idx, ev in enumerate(events):
+        if ev.step is not ProgressStep.BALANCE_DONE:
+            continue
+        try:
+            registry.append_event(
+                scope_id=scope,
+                stream_id=_loan_case_stream_id(case_id),
+                event_type=ev.step.value,
+                data=ev.model_dump(mode="json"),
+                idempotency_key=f"balance-done:{case_id}:{idx}",
+            )
+        except Exception:  # noqa: BLE001 — 이벤트 기록 실패가 상환 기록을 막지 않는다
+            pass
+
+
+def _parse_last_event_id(request: Request, after: int) -> int:
+    """SSE 재연결 위치 — Last-Event-ID 헤더(우선) 또는 `after` 쿼리. 음수·비정수는 400."""
+    header = request.headers.get("last-event-id")
+    if header is None:
+        if after < 0:
+            raise HTTPException(400, "after는 0 이상이어야 해요")
+        return int(after)
+    try:
+        value = int(header.strip())
+    except ValueError as e:
+        raise HTTPException(400, "Last-Event-ID가 올바르지 않아요") from e
+    if value < 0:
+        raise HTTPException(400, "Last-Event-ID가 올바르지 않아요")
+    return value
+
+
+def _persisted_balance_events(request: Request, case_id: str, after_id: int) -> list[dict] | None:
+    """EventLogRegistry에 저장된 이 사건의 balance.done 이벤트. 로그를 못 읽으면 None(폴백)."""
+    try:
+        registry = _event_registry(request)
+        rows = registry.list_events(
+            _event_scope(request), _loan_case_stream_id(case_id), after_event_id=after_id
+        )
+    except Exception:  # noqa: BLE001 — 영속 로그를 못 읽으면 기존 메모리 이벤트로 폴백
+        return None
+    return [
+        ev
+        for ev in rows
+        if ev.get("event_type") == ProgressStep.BALANCE_DONE.value
+        and (ev.get("data") or {}).get("case_id") == case_id
+    ]
+
+
 @router.post("/loans", status_code=201)
 def create_loan(body: LoanIn, store: Store):
     """약속 등록. 원금·상환일·이자 근거·송금 여부가 다 있어야 진행 중(active)이 된다 (S10)."""
@@ -160,13 +261,17 @@ def submit_message(loan_id: str, body: MessageIn, store: Store):
 
 
 @router.post("/loans/{loan_id}/repayments")
-def add_repayment(loan_id: str, body: RepaymentIn, store: Store):
-    return _run(svc.add_repayment, store, loan_id, body.model_dump())
+def add_repayment(loan_id: str, body: RepaymentIn, request: Request, store: Store):
+    result = _run(svc.add_repayment, store, loan_id, body.model_dump())
+    _mirror_balance_done(request, store, result)
+    return result
 
 
 @router.post("/loans/{loan_id}/repayments/{repayment_id}/revoke")
-def revoke_repayment(loan_id: str, repayment_id: str, store: Store):
-    return _run(svc.revoke_repayment, store, loan_id, repayment_id)
+def revoke_repayment(loan_id: str, repayment_id: str, request: Request, store: Store):
+    result = _run(svc.revoke_repayment, store, loan_id, repayment_id)
+    _mirror_balance_done(request, store, result)
+    return result
 
 
 @router.post("/loans/{loan_id}/confirmations")
@@ -181,15 +286,31 @@ def loan_cases(store: Store, loan_id: str | None = None):
 
 
 @router.get("/loan-cases/{case_id}/stream")
-def loan_case_stream(case_id: str, store: Store) -> StreamingResponse:
-    """차용 상환·취소로 잔액을 실제로 계산한 단계(SSE). 지나간 단계를 보내고 닫는다 (UI-12)."""
+def loan_case_stream(
+    case_id: str, request: Request, store: Store, after: int = 0
+) -> StreamingResponse:
+    """차용 상환·취소로 잔액을 실제로 계산한 단계(SSE). 지나간 단계를 보내고 닫는다 (UI-12).
+
+    Track C EventLogRegistry에 기록된 balance.done은 `id: <event_id>`와 함께 보내고,
+    `Last-Event-ID` 헤더(또는 `after`) 이후 이벤트만 이어 보내 재연결 때 중복·누락을 막는다.
+    영속 로그에 이 사건이 없거나 못 읽으면 기존처럼 세션 저장소의 메모리 진행 이벤트를 보낸다.
+    """
     hit = store.get_doc(svc.CASE, case_id)
     events = store.events_of(case_id)
     if hit is None and not events:
         raise HTTPException(404, f"차용 사건 없음: {case_id}")
+    after_id = _parse_last_event_id(request, after)
+    persisted = _persisted_balance_events(request, case_id, after_id)
 
     def gen():
         yield "retry: 2000\n\n"
+        if persisted:
+            for ev in persisted:
+                payload = json.dumps(ev["data"], ensure_ascii=False, separators=(",", ":"))
+                yield f"id: {ev['event_id']}\nevent: {ev['event_type']}\ndata: {payload}\n\n"
+            return
+        if persisted is not None or after_id:
+            return  # 영속 로그에 더 없음(또는 재연결 위치 이후 없음) → 다시 보내지 않는다
         for ev in events:
             yield f"event: {ev.step.value}\ndata: {ev.model_dump_json()}\n\n"
 
