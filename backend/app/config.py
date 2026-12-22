@@ -205,6 +205,11 @@ class Settings(BaseSettings):
     voice_allow_paid_fallback: bool = False
     # /api/check/{id}/unlock 테스트·모의 전용 게이트. 기본 false → 501 payment_not_configured
     payment_test_mode: bool = False
+    # 비회원 안심 점검(/api/check) 임시 보관 TTL(초). 비회원 점검은 영속 저장하지 않고
+    # 이 시간 동안만 프로세스 메모리에 두며(소유 브라우저 쿠키에 묶음), 지나면 만료(410)로 삭제한다
+    guest_check_ttl_s: int = Field(default=1800, ge=30, le=86400)
+    # PG 결제 Webhook 서명 검증 비밀값(HMAC-SHA256). 비우면 Webhook을 받지 않는다(fail-closed)
+    billing_webhook_secret: str = ""
     # GET /api/usage/summary 관리자 전체 집계용 X-Admin-Token 값. 비우면 관리자 조회 비활성
     usage_admin_token: str = ""
     pending_confirmation_ttl_s: int = 600  # 확인 카드 유효 시간(10분)

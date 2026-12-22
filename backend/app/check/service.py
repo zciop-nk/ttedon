@@ -263,12 +263,47 @@ def _item(
     details: dict[str, Any] | None = None,
     status: str | None = None,
 ) -> dict[str, Any]:
+    """확인된 판정과 HOLD(조항 미발견·추정)를 상태로 분리한다.
+
+    - 확인(confirmed) → status: risk | caution | ok
+    - 추정(estimated) → status: hold + 구체적 사유(hold_reason·hold_reasons) + 전이 정보
+      (근거를 확인하면 risk/caution/ok로 전이할 수 있다는 것만 말하고, 자동으로 바꾸지 않는다)
+    """
+    is_hold = verification == "estimated"
+    if is_hold:
+        hold_reason = {
+            "code": "clause_not_found",
+            "label": "계약서 문구에서 근거 조항을 찾지 못했어요",
+            "detail": (
+                "추정으로 표시했고 단정하지 않아요. 계약서 원문이나 센터 확인으로 "
+                "근거가 확인되면 판정을 바꿀 수 있어요"
+            ),
+            "requires": ["contract_clause_or_center_confirmation"],
+            "on_confirmed_to": ["risk", "caution", "ok"],
+        }
+        hold_reasons = [hold_reason]
+        status = status or "hold"
+        transition = {
+            "state": "hold",
+            "trigger": "clause_confirmed",
+            "to": ["risk", "caution", "ok"],
+            "automatic": False,
+        }
+    else:
+        hold_reason = None
+        hold_reasons = []
+        status = status or ("risk" if level == "red" else "caution" if level == "amber" else "ok")
+        transition = None
     return {
         "id": item_id,
         "label": label,
         "level": level,
-        "status": status or ("risk" if level == "red" else "caution" if level == "amber" else "ok"),
+        "status": status,
         "verification": verification,
+        "hold": is_hold,
+        "hold_reason": hold_reason,
+        "hold_reasons": hold_reasons,
+        "status_transition": transition,
         "headline": headline,
         "summary": summary,
         "evidence": evidence or [],
@@ -279,6 +314,50 @@ def _item(
             else "문구가 없어 추정 — 센터·원문 확인 필요"
         ),
     }
+
+
+def transition_hold(
+    item: dict[str, Any],
+    *,
+    to_status: str,
+    level: str | None = None,
+    reason: str | None = None,
+) -> dict[str, Any]:
+    """HOLD 항목을 근거 확인 후 판정으로 전이한다(hold → risk/caution/ok).
+
+    HOLD가 아닌 항목은 전이할 수 없고(409 invalid_transition), 해제된 항목을 다시 바꾸지도 못한다.
+    원본은 건드리지 않고 사본을 돌려준다.
+    """
+    if item.get("status") != "hold" or not item.get("hold"):
+        raise CheckError(
+            409,
+            "invalid_transition",
+            "HOLD 상태인 항목만 근거 확인 후 판정으로 바꿀 수 있어요",
+        )
+    if to_status not in ("risk", "caution", "ok"):
+        raise CheckError(
+            422,
+            "invalid_transition_target",
+            "전이 대상은 risk·caution·ok 중 하나여야 해요",
+        )
+    resolved_level = level or {"risk": "red", "caution": "amber", "ok": "green"}[to_status]
+    if resolved_level not in ("red", "amber", "green"):
+        raise CheckError(422, "invalid_level", "level은 red·amber·green 중 하나여야 해요")
+    out = copy.deepcopy(item)
+    out["hold"] = False
+    out["status"] = to_status
+    out["level"] = resolved_level
+    out["verification"] = "confirmed"
+    out["hold_reason"] = None
+    out["hold_reasons"] = []
+    out["status_transition"] = {
+        "from": "hold",
+        "to": to_status,
+        "trigger": "clause_confirmed",
+        "reason": reason or "clause_confirmed",
+    }
+    out["basis_note"] = "계약서 문구에서 확인"
+    return out
 
 
 def _price_hint(hints: dict[str, Any]) -> int | None:
@@ -677,6 +756,8 @@ def _summary(items: list[dict[str, Any]]) -> dict[str, Any]:
         "green_count": counts["green"],
         "confirmed_count": sum(1 for it in items if it["verification"] == "confirmed"),
         "estimated_count": sum(1 for it in items if it["verification"] == "estimated"),
+        "hold_count": sum(1 for it in items if it.get("status") == "hold"),
+        "hold": any(it.get("status") == "hold" for it in items),
     }
 
 
@@ -714,7 +795,7 @@ def analyze_contract(
     input_digest = hashlib.sha256(
         "\n".join(str(c.get("text") or "") for c in raw_clauses).encode("utf-8")
     ).hexdigest()
-    return {
+    record = {
         "check_id": f"chk-{secrets.token_urlsafe(12)}",
         "created_at": now.isoformat(),
         "as_of": as_of_d.isoformat(),
@@ -732,6 +813,15 @@ def analyze_contract(
         "claimed_at": None,
         "disclaimer": CHECK_DISCLAIMER,
     }
+    # 마스킹 검증 실패 → fail-closed: 저장·응답(발급)을 하지 않는다
+    residual = _residual_pii(record)
+    if residual:
+        raise CheckError(
+            422,
+            "masking_failed",
+            "개인정보 마스킹을 확인하지 못해 점검 결과를 저장·응답하지 않았어요",
+        )
+    return record
 
 
 # ---------------------------------------------------------------- 응답·해제·공유
@@ -744,6 +834,10 @@ def _locked_copy(item: dict[str, Any]) -> dict[str, Any]:
         "level": item["level"],
         "status": item["status"],
         "verification": item["verification"],
+        "hold": bool(item.get("hold")),
+        "hold_reason": copy.deepcopy(item.get("hold_reason")),
+        "hold_reasons": copy.deepcopy(item.get("hold_reasons") or []),
+        "status_transition": copy.deepcopy(item.get("status_transition")),
         "locked": True,
         "blurred": True,
         "headline": "잠금 해제 후 확인할 수 있어요",
@@ -754,10 +848,21 @@ def _locked_copy(item: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def public_view(record: dict[str, Any], *, reveal_all: bool | None = None) -> dict[str, Any]:
-    """무료 미리보기 또는 잠금해제 전체 보기. 잠긴 항목은 근거·상세를 싣지 않는다."""
-    paid = bool(record.get("paid"))
-    reveal = paid if reveal_all is None else bool(reveal_all)
+def public_view(
+    record: dict[str, Any],
+    *,
+    reveal_all: bool | None = None,
+    paid_active: bool | None = None,
+    access: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """무료 미리보기 또는 잠금해제 전체 보기. 잠긴 항목은 근거·상세를 싣지 않는다.
+
+    paid_active=False면 결제 권한이 취소·환불된 것으로 보고 미리보기로 돌린다.
+    이때도 무료 안전 정보(요약·공개 항목 1건·면책 문구)는 그대로 유지된다.
+    """
+    recorded_paid = bool(record.get("paid"))
+    paid = recorded_paid if paid_active is None else bool(paid_active and recorded_paid)
+    reveal = paid if reveal_all is None else bool(reveal_all and paid)
     items = [copy.deepcopy(it) for it in record.get("items") or []]
     if reveal:
         view_items = [{**it, "locked": False, "blurred": False} for it in items]
@@ -770,6 +875,11 @@ def public_view(record: dict[str, Any], *, reveal_all: bool | None = None) -> di
             else:
                 view_items.append(_locked_copy(it))
         locked_count = max(len(items) - 1, 0)
+    access_info = access or {
+        "paid": paid,
+        "revoked": False,
+        "free_safety_info": True,
+    }
     return {
         "check_id": record["check_id"],
         "created_at": record.get("created_at"),
@@ -783,6 +893,12 @@ def public_view(record: dict[str, Any], *, reveal_all: bool | None = None) -> di
         "privacy": copy.deepcopy(record.get("privacy") or {}),
         "ocr": copy.deepcopy(record.get("ocr") or {}),
         "disclaimer": record.get("disclaimer") or CHECK_DISCLAIMER,
+        "storage": record.get("storage"),
+        "expires_at": record.get("expires_at"),
+        "ttl_s": record.get("ttl_s"),
+        "payment_id": record.get("payment_id"),
+        "payment": copy.deepcopy(record.get("payment")),
+        "access": access_info,
         "unlock": {
             "price_krw": REPORT_PRICE_KRW,
             "available": not paid,
@@ -833,7 +949,11 @@ def claim_check(record: dict[str, Any], user_id: str) -> dict[str, Any]:
 
 
 def build_share_report(record: dict[str, Any]) -> dict[str, Any]:
-    """공개 /r/[token]용 마스킹된 점검서 스냅샷. 모든 문자열에 공개 마스킹을 다시 건다."""
+    """공개 /r/[token]용 마스킹된 점검서 스냅샷. 모든 문자열에 공개 마스킹을 다시 건다.
+
+    fail-closed: 마스킹 뒤에도 개인정보 패턴이 남으면 발췌를 발려서 내보내지 않고 예외로 막는다
+    (공유 링크·토큰을 발급하지 않는다).
+    """
     source = {
         "check_id": record["check_id"],
         "created_at": record.get("created_at"),
@@ -845,25 +965,12 @@ def build_share_report(record: dict[str, Any]) -> dict[str, Any]:
     masked = mask_public_payload(source)
     residual = _residual_pii(masked)
     if residual:
-        # 방어선: 패턴이 남으면 원문 발췌를 버리고 요약만 공개한다
-        masked["items"] = [
-            {
-                "id": it.get("id"),
-                "label": it.get("label"),
-                "level": it.get("level"),
-                "status": it.get("status"),
-                "verification": it.get("verification"),
-                "headline": mask_public_text(str(it.get("headline") or "")),
-                "summary": mask_public_text(str(it.get("summary") or "")),
-                "evidence": [],
-                "details": {},
-                "basis_note": it.get("basis_note"),
-            }
-            for it in masked.get("items") or []
-        ]
-        masked["privacy"] = {"masked": True, "residual_pii_removed": True}
-    else:
-        masked["privacy"] = {"masked": True, "residual_pii_removed": False}
+        raise CheckError(
+            422,
+            "masking_failed",
+            "개인정보 마스킹을 확인하지 못해 공유 링크를 발급하지 않았어요",
+        )
+    masked["privacy"] = {"masked": True, "residual_pii_removed": False, "fail_closed": True}
     masked["public"] = True
     masked["title"] = "떼돈 안심 체크 확인서"
     return masked
@@ -950,5 +1057,6 @@ __all__ = [
     "mask_public_payload",
     "mask_public_text",
     "public_view",
+    "transition_hold",
     "unlock_check",
 ]

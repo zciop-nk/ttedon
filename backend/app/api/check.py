@@ -3,17 +3,26 @@
 - POST /api/check/analyze          계약서 텍스트·조항·업로드(OCR) → 무료 미리보기 + check_id
 - GET  /api/check/{check_id}       미리보기 또는 잠금해제(paid) 상태
 - POST /api/check/{check_id}/unlock 실제 PG 미연결: 기본 501 payment_not_configured.
-                                   PAYMENT_TEST_MODE=true에서만 모의 해제
-- POST /api/check/{check_id}/share  마스킹된 공개 점검서 토큰 /r/{token}
+                                   PAYMENT_TEST_MODE=true에서만 모의 해제.
+                                   payment_id를 주면 그 결제 권한에 묶는다
+- POST /api/check/{check_id}/share  마스킹된 공개 점검서 토큰 /r/{token} (잔여 PII면 fail-closed)
 - GET  /api/r/{token}              공개 점검서 조회(만료 30일·조회수 증가)
-- POST /api/check/{check_id}/claim 로그인 후 본인 계정으로 이관
+- POST /api/check/{check_id}/claim 로그인 후 본인 계정으로 이관(게스트 임시 레코드 실제 삭제)
 - GET  /api/check/{check_id}/report.pdf 잠금해제 리포트 PDF(monthly_pdf 도우미 재사용)
+
+P0 저장 정책
+- 비회원 점검은 **기본으로 영속 저장하지 않는다**: 프로세스 메모리의 TTL 임시 캐시(GuestCheckCache)
+  에만 두고, 소유 브라우저에 발급한 HttpOnly 쿠키(``kch_check``)의 해시에 묶는다.
+  다른 클라이언트가 check_id만 알아도 조회할 수 없고, TTL이 지나면 410 check_expired다.
+- 로그인한 사용자의 점검은 그 계정 세션 저장소의 ``check_report`` 문서로 저장한다.
+- 승계(claim)하면 계정 저장소로 옮기고 게스트 임시 레코드는 실제로 삭제한다(중복 승계 멱등).
 
 원문 전체는 응답·저장하지 않는다. 업로드는 기존 OCR 파서(app.state.pass_parser)를 재사용한다.
 """
 
 from __future__ import annotations
 
+import secrets
 from datetime import date
 from typing import Any
 
@@ -22,8 +31,9 @@ from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, ConfigDict, ValidationError
 
 from app.approval.store import now
+from app.billing import service as billing_service
 from app.check import service as check_service
-from app.check.store import CheckRegistry
+from app.check.store import GUEST_ACCESS_COOKIE, CheckRegistry, GuestCheckCache
 from app.config import get_settings
 from app.p0b import ocr_guard
 from app.passes import image_prep, ocr
@@ -31,6 +41,9 @@ from app.session import COOKIE
 from app.usage.service_budget import ServiceBudgetExceeded, usage_hook
 
 router = APIRouter(prefix="/api", tags=["check"])
+
+CHECK_REPORT_KIND = "check_report"
+REPORT_PLANS = frozenset({"report_single", "transfer_package"})
 
 
 class CheckClauseIn(BaseModel):
@@ -48,17 +61,32 @@ class CheckAnalyzeIn(BaseModel):
     as_of: date | None = None
 
 
+class CheckUnlockIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    payment_id: str | None = None
+
+
 def _err(status: int, code: str, detail: str, **extra: Any) -> JSONResponse:
     return JSONResponse({"error": code, "detail": detail, **extra}, status_code=status)
 
 
 def _registry(request: Request) -> CheckRegistry:
+    """공유 토큰 저장소(영속). 비회원 기본 점검 레코드는 여기에 넣지 않는다."""
     reg = getattr(request.app.state, "check_registry", None)
     if reg is None:
         pool = getattr(getattr(request.app.state, "sessions", None), "pool", None)
         reg = CheckRegistry(pool)
         request.app.state.check_registry = reg
     return reg
+
+
+def _guest_cache(request: Request) -> GuestCheckCache:
+    """비회원 점검 임시 캐시(TTL·메모리 전용)."""
+    cache = getattr(request.app.state, "guest_check_cache", None)
+    if cache is None:
+        cache = GuestCheckCache(ttl_s=int(getattr(get_settings(), "guest_check_ttl_s", 1800)))
+        request.app.state.guest_check_cache = cache
+    return cache
 
 
 def _form_bool(value: Any, default: bool = False) -> bool:
@@ -83,21 +111,128 @@ def _current_user(request: Request):
         return None
 
 
-def _can_access(request: Request, record: dict[str, Any]) -> bool:
-    owner = record.get("claimed_by")
-    if not owner:
-        return True
-    user = _current_user(request)
-    return bool(user is not None and user.user_id == owner)
+def _check_token(request: Request) -> str | None:
+    return request.cookies.get(GUEST_ACCESS_COOKIE)
 
 
-def _get_record(
+def _new_check_token(request: Request) -> tuple[str, bool]:
+    """(접근 토큰, 새로 발급했는지). 이미 쿠키가 있으면 그대로 쓴다."""
+    cur = _check_token(request)
+    if cur and len(cur) >= 20:
+        return cur, False
+    return secrets.token_urlsafe(24), True
+
+
+def _set_check_cookie(response: JSONResponse, token: str) -> None:
+    s = get_settings()
+    response.set_cookie(
+        GUEST_ACCESS_COOKIE,
+        token,
+        max_age=int(getattr(s, "guest_check_ttl_s", 1800)),
+        httponly=True,
+        samesite=s.session_cookie_samesite,
+        secure=s.session_cookie_secure,
+        path="/",
+    )
+
+
+def _account_record(request: Request, check_id: str) -> dict[str, Any] | None:
+    store = _optional_store(request)
+    if store is None:
+        return None
+    try:
+        hit = store.get_doc(CHECK_REPORT_KIND, check_id)
+    except Exception:  # noqa: BLE001
+        return None
+    if hit is None:
+        return None
+    return dict(hit[1])
+
+
+def _resolve_record(
     request: Request, check_id: str
 ) -> tuple[dict[str, Any] | None, JSONResponse | None]:
-    record = _registry(request).get_check(check_id)
-    if record is None or not _can_access(request, record):
-        return None, _err(404, "check_not_found", "점검 기록을 찾을 수 없어요")
-    return record, None
+    """계정 저장본 우선 → 비회원 임시 캐시(소유 브라우저 쿠키 필요)."""
+    rec = _account_record(request, check_id)
+    if rec is not None:
+        return rec, None
+    status, rec = _guest_cache(request).get(check_id, _check_token(request))
+    if status == "ok" and rec is not None:
+        return rec, None
+    if status == "expired":
+        return None, _err(
+            410,
+            "check_expired",
+            "비회원 점검 임시 보관 시간이 지났어요. 다시 점검해 주세요",
+        )
+    return None, _err(404, "check_not_found", "점검 기록을 찾을 수 없어요")
+
+
+def _billing_registry(request: Request):
+    reg = getattr(request.app.state, "billing_registry", None)
+    if reg is None:
+        return None
+    return reg
+
+
+def _principal(request: Request) -> str | None:
+    from app.api.billing import _who
+
+    principal, _sid = _who(request)
+    return principal
+
+
+def _paid_access(request: Request, record: dict[str, Any]) -> tuple[bool, dict[str, Any]]:
+    """기록의 유료 권한을 지금 기준으로 판정한다.
+
+    - payment_id에 묶인 기록은 그 결제가 유효(paid/partially_refunded)해야만 유료 열람을 허용한다.
+      취소·환불되면 권한을 회수하되 무료 안전 정보(요약·공개 항목 1건·면책)는 그대로 남긴다.
+    - payment_id가 없는 기록은 기존 테스트 모드 해제(paid=True)를 그대로 따른다.
+    """
+    if not record.get("paid"):
+        return False, {"paid": False, "revoked": False, "free_safety_info": True}
+    payment_id = record.get("payment_id")
+    if not payment_id:
+        return True, {
+            "paid": True,
+            "revoked": False,
+            "free_safety_info": True,
+            "source": "test_mode_mock",
+        }
+    reg = _billing_registry(request)
+    principal = record.get("payment_principal") or _principal(request)
+    if reg is None or principal is None:
+        return True, {"paid": True, "revoked": False, "free_safety_info": True}
+    try:
+        ent = billing_service.entitlement_status(reg, principal=principal, payment_id=payment_id)
+    except Exception:  # noqa: BLE001 — 권한 확인 실패는 fail-closed
+        return False, {
+            "paid": False,
+            "revoked": True,
+            "reason": "entitlement_check_failed",
+            "free_safety_info": True,
+        }
+    if ent.get("has_access"):
+        return True, {
+            "paid": True,
+            "revoked": False,
+            "free_safety_info": True,
+            "payment_id": payment_id,
+            "payment_status": ent.get("status"),
+        }
+    return False, {
+        "paid": False,
+        "revoked": True,
+        "reason": ent.get("reason"),
+        "payment_id": payment_id,
+        "payment_status": ent.get("status"),
+        "free_safety_info": True,
+    }
+
+
+def _account_view(request: Request, record: dict[str, Any], **kw: Any) -> dict[str, Any]:
+    paid_active, access = _paid_access(request, record)
+    return check_service.public_view(record, paid_active=paid_active, access=access, **kw)
 
 
 async def _analyze_upload(request: Request) -> dict[str, Any] | JSONResponse:
@@ -160,7 +295,7 @@ async def _analyze_upload(request: Request) -> dict[str, Any] | JSONResponse:
         "warnings": list(parsed.warnings),
         "external": bool(meta.get("external")),
         "paid": bool(meta.get("paid") or paid),
-        "filename": filename,
+        "filename": check_service.mask_public_text(filename),
         "content_type": content_type,
         "quality": quality,
     }
@@ -179,6 +314,27 @@ async def _analyze_upload(request: Request) -> dict[str, Any] | JSONResponse:
         fields=parsed.fields,
         ocr_meta=ocr_meta,
     )
+
+
+def _finalize_new_check(request: Request, record: dict[str, Any]) -> JSONResponse:
+    """새 점검을 저장 위치에 놓는다.
+
+    - 로그인 사용자: 계정 세션 저장소 문서(check_report)에 저장
+    - 비회원: TTL 임시 캐시에만 두고(영속 저장 안 함) 소유 브라우저 쿠키를 발급한다
+    """
+    user = _current_user(request)
+    store = _optional_store(request)
+    if user is not None and store is not None:
+        record = {**record, "storage": "account"}
+        with store.lock:
+            store.put_doc(CHECK_REPORT_KIND, record["check_id"], record)
+        return JSONResponse(_account_view(request, record), status_code=201)
+    token, issued = _new_check_token(request)
+    cached = _guest_cache(request).put(record, token)
+    response = JSONResponse(check_service.public_view(cached), status_code=201)
+    if issued:
+        _set_check_cookie(response, token)
+    return response
 
 
 @router.post("/check/analyze", status_code=201)
@@ -212,21 +368,88 @@ async def analyze_check(request: Request):
             )
         except check_service.CheckError as e:
             return _err(e.status, e.code, e.detail)
-    _registry(request).save_check(record)
-    return JSONResponse(check_service.public_view(record), status_code=201)
+    return _finalize_new_check(request, record)
 
 
 @router.get("/check/{check_id}")
 def get_check(check_id: str, request: Request):
-    record, error = _get_record(request, check_id)
+    record, error = _resolve_record(request, check_id)
     if error is not None:
         return error
-    return check_service.public_view(record)
+    return _account_view(request, record)
+
+
+def _mutate_record(
+    request: Request, check_id: str, fn
+) -> tuple[dict[str, Any] | None, JSONResponse | None]:
+    """계정 저장본이면 문서를 갱신하고, 비회원 임시 캐시면 캐시 항목을 갱신한다."""
+    account = _account_record(request, check_id)
+    if account is not None:
+        store = _optional_store(request)
+        updated = fn(account)
+        if store is not None:
+            with store.lock:
+                store.put_doc(CHECK_REPORT_KIND, check_id, updated)
+        return updated, None
+    status, rec = _guest_cache(request).update(check_id, _check_token(request), fn)
+    if status == "ok" and rec is not None:
+        return rec, None
+    if status == "expired":
+        return None, _err(
+            410,
+            "check_expired",
+            "비회원 점검 임시 보관 시간이 지났어요. 다시 점검해 주세요",
+        )
+    return None, _err(404, "check_not_found", "점검 기록을 찾을 수 없어요")
+
+
+def _mark_payment_unlocked(
+    request: Request, record: dict[str, Any], payment_id: str
+) -> dict[str, Any] | JSONResponse:
+    """payment_id(2,900원 점검서 결제 등)에 유료 열람 권한을 묶는다."""
+    principal = _principal(request)
+    reg = _billing_registry(request)
+    if principal is None or reg is None:
+        return _err(401, "session_required", "결제 권한을 확인할 세션이 필요해요")
+    try:
+        ent = billing_service.entitlement_status(reg, principal=principal, payment_id=payment_id)
+    except billing_service.BillingError as e:
+        if e.status == 403:
+            return _err(403, "forbidden", "이 결제에 접근할 권한이 없어요")
+        return _err(404, "payment_not_found", "결제 기록을 찾을 수 없어요")
+    if ent.get("plan_id") not in REPORT_PLANS:
+        return _err(
+            422,
+            "plan_not_eligible",
+            "이 플랜은 점검서 잠금 해제에 쓸 수 없어요",
+            plan_id=ent.get("plan_id"),
+            eligible_plans=sorted(REPORT_PLANS),
+        )
+    if not ent.get("has_access"):
+        return _err(
+            402,
+            "payment_required",
+            "유효한 결제가 확인되지 않아 잠금을 해제할 수 없어요",
+            payment_status=ent.get("status"),
+            reason=ent.get("reason"),
+        )
+    updated = check_service.unlock_check(record, payment_test_mode=True)
+    updated["payment_id"] = payment_id
+    updated["payment_principal"] = principal  # 승계 뒤에도 결제 소유자가 유지되게
+    updated["payment"] = {
+        "provider": "billing_test_mode",
+        "mode": "mock",
+        "amount_krw": ent.get("amount_krw", check_service.REPORT_PRICE_KRW),
+        "payment_id": payment_id,
+        "paid_at": ent.get("paid_at") or updated.get("unlocked_at"),
+    }
+    updated["paid_by_payment"] = True
+    return updated
 
 
 @router.post("/check/{check_id}/unlock")
-def unlock_check(check_id: str, request: Request):
-    record, error = _get_record(request, check_id)
+def unlock_check(check_id: str, request: Request, body: CheckUnlockIn | None = None):
+    record, error = _resolve_record(request, check_id)
     if error is not None:
         return error
     settings = get_settings()
@@ -236,18 +459,35 @@ def unlock_check(check_id: str, request: Request):
             "payment_not_configured",
             "실제 결제가 아직 연결되지 않았어요. 지금은 잠금 해제를 처리하지 않습니다.",
         )
-    updated = _registry(request).update_check(
-        check_id,
-        lambda rec: check_service.unlock_check(rec, payment_test_mode=True),
-    )
-    if updated is None:
-        return _err(404, "check_not_found", "점검 기록을 찾을 수 없어요")
-    return check_service.public_view(updated, reveal_all=True)
+    req = body or CheckUnlockIn()
+    payment_id = req.payment_id
+
+    def apply(rec: dict[str, Any]) -> dict[str, Any]:
+        if payment_id:
+            linked = _mark_payment_unlocked(request, rec, payment_id)
+            if isinstance(linked, JSONResponse):
+                raise _UnlockAbort(linked)
+            return linked
+        return check_service.unlock_check(rec, payment_test_mode=True)
+
+    try:
+        updated, err = _mutate_record(request, check_id, apply)
+    except _UnlockAbort as abort:
+        return abort.response
+    if err is not None:
+        return err
+    return _account_view(request, updated, reveal_all=True)
+
+
+class _UnlockAbort(Exception):
+    def __init__(self, response: JSONResponse) -> None:
+        super().__init__("unlock aborted")
+        self.response = response
 
 
 @router.post("/check/{check_id}/share")
 def share_check(check_id: str, request: Request):
-    record, error = _get_record(request, check_id)
+    record, error = _resolve_record(request, check_id)
     if error is not None:
         return error
     try:
@@ -273,33 +513,68 @@ def claim_check(check_id: str, request: Request):
     store = request.app.state.sessions.get(sid)
     if store is None:
         return _err(401, "login_required", "로그인 세션을 찾을 수 없어요")
-    record, error = _get_record(request, check_id)
-    if error is not None:
-        return error
-    try:
-        updated = _registry(request).update_check(
-            check_id, lambda rec: check_service.claim_check(rec, user.user_id)
+    # 이미 이 계정에 승계돼 있으면 같은 결과(중복 승계 멱등)
+    existing = _account_record(request, check_id)
+    if existing is not None:
+        if existing.get("claimed_by") == user.user_id:
+            return {
+                "check_id": check_id,
+                "claimed": True,
+                "already_claimed": True,
+                "user_id": user.user_id,
+                "saved_to_account": True,
+                "check": _account_view(request, existing),
+            }
+        return _err(404, "check_not_found", "점검 기록을 찾을 수 없어요")
+    # 승계는 check_id를 1회용 승계 토큰으로 쓰는 로그인 사용자도 허용한다(로그인 확인 뒤)
+    status, rec = _guest_cache(request).pop_for_claim(check_id)
+    if status == "expired":
+        return _err(
+            410,
+            "check_expired",
+            "비회원 점검 임시 보관 시간이 지났어요. 다시 점검해 주세요",
         )
+    if status != "ok" or rec is None:
+        return _err(404, "check_not_found", "점검 기록을 찾을 수 없어요")
+    try:
+        updated = check_service.claim_check(rec, user.user_id)
     except check_service.CheckError as e:
         return _err(e.status, e.code, e.detail)
-    if updated is None:
-        return _err(404, "check_not_found", "점검 기록을 찾을 수 없어요")
+    residual = check_service._residual_pii(updated)
+    if residual:
+        return _err(
+            422,
+            "masking_failed",
+            "개인정보 마스킹을 확인하지 못해 계정으로 옮기지 않았어요",
+        )
+    updated["storage"] = "account"
+    updated["claim_id"] = f"claim-{check_id}"  # 중복 승계 방지용 결정형 키
+    updated["claimed_from_guest"] = True
+    updated.pop("expires_at", None)
+    updated.pop("ttl_s", None)
     with store.lock:
-        store.put_doc("check_report", check_id, updated)
+        cur = store.get_doc(CHECK_REPORT_KIND, check_id)
+        if cur is None:
+            store.put_doc(CHECK_REPORT_KIND, check_id, updated, expected_version=0)
+        else:  # 동시 승계: 이미 들어간 것을 정본으로 한다
+            updated = dict(cur[1])
     return {
         "check_id": check_id,
         "claimed": True,
+        "already_claimed": False,
         "user_id": user.user_id,
         "saved_to_account": True,
-        "check": check_service.public_view(updated),
+        "guest_record_deleted": True,
+        "check": _account_view(request, updated),
     }
 
 
 def _pdf_response(check_id: str, request: Request):
-    record, error = _get_record(request, check_id)
+    record, error = _resolve_record(request, check_id)
     if error is not None:
         return error
-    if not record.get("paid"):
+    paid_active, _access = _paid_access(request, record)
+    if not (record.get("paid") and paid_active):
         return _err(402, "payment_required", "잠금해제한 점검만 PDF로 받을 수 있어요")
     try:
         from app.reports.monthly_pdf import render_check_report_pdf
