@@ -12,15 +12,18 @@ import { v15 } from "@/lib/api";
 import { BRAND } from "@/lib/brand";
 
 const TABS = [
-  { href: "/", icon: "msg", label: "대화" },
-  { href: "/passes", icon: "promise", label: "내 약속" },
+  { href: "/", icon: "home", label: "홈" },
+  { href: "/twin", icon: "wallet", label: "내 돈" },
+  { href: "/check", icon: "shield", label: "떼돈" },
+  { href: "/market", icon: "stamp", label: "장터" },
   { href: "/goals", icon: "flag", label: "맡긴 일" },
-  { href: "/refunds", icon: "cal", label: "환불 달력" },
-  { href: "/me", icon: "user", label: "나의 떼돈" },
 ] as const;
 /** 메뉴에 없는 화면도 어느 메뉴에 속하는지 표시해요. */
-const tabOf = (p: string) => /^\/(passes|loans|register|notices)/.test(p) ? "/passes" : /^\/goals/.test(p) ? "/goals" : /^\/refunds/.test(p) ? "/refunds"
-  : /^\/(me|settings|memory|records|results|notifications)/.test(p) ? "/me" : p === "/" || /^\/(agent|guide)/.test(p) ? "/" : "";
+const tabOf = (p: string) => p === "/" || /^\/(agent|guide)/.test(p) ? "/"
+  : /^\/(twin|passes|loans|register|notices|refunds)/.test(p) ? "/twin"
+  : /^\/(check|r)/.test(p) ? "/check"
+  : /^\/market/.test(p) ? "/market"
+  : /^\/goals/.test(p) ? "/goals" : "";
 
 /** 인터넷이 끊기면 바로 알려요. 적던 내용은 화면에 그대로 있어요. */
 const watchNet = (f: () => void) => { window.addEventListener("online", f); window.addEventListener("offline", f); return () => { window.removeEventListener("online", f); window.removeEventListener("offline", f); }; };

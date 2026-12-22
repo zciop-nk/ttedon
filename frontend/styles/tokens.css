@@ -14,7 +14,7 @@
 :root {
   /* ── 1) v1.5 원본 토큰 ─────────────────────────────── */
   /* 면 */
-  --bg: #f5f6f1; /* 앱 바탕 (세이지) */
+  --bg: #F7F8F4; /* 앱 바탕 (세이지 · 2.0 A안 확정) */
   --bg-2: #ecefe6;
   --card: #ffffff;
   --line-2: #eef1ea;
@@ -27,7 +27,7 @@
   --forest-950: #0a2a1b;
   --forest-900: #0d3824;
   --forest-800: #11472d;
-  --forest-700: #165a37;
+  --forest-700: #174C40; /* 2.0 A안 확정 */
   --forest-600: #1d7444;
   --forest-500: #2a8c51;
   /* 라임 (캐릭터·강조점) */
@@ -81,7 +81,7 @@
   --tabbar-h: 68px; /* 모바일 하단 탭 높이 */
   --brand-strong: var(--forest-800); /* 주 버튼 hover */
   --on-brand: #ffffff;
-  --ink: #151f18;
+  --ink: #172522; /* 2.0 A안 확정 */
   --ink-sub: var(--ink-3);
   --ink-mute: var(--ink-4);
   --line: #e3e7dd;
