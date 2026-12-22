@@ -25,7 +25,7 @@ import re
 from dataclasses import asdict, dataclass
 from typing import Any
 
-from .index import RuleIndex, tokenize
+from .index import RuleIndex, tokenize, tokenize_query
 
 POLICY_VERSION = "rag-evidence-gate-v1"
 
@@ -45,6 +45,16 @@ OUT_OF_SCOPE: dict[str, re.Pattern[str]] = {
         r"근육|유산소|자세\s*교정"
     ),
     "form_preference": re.compile(r"양식|서식|템플릿|(?:한글|워드)\s*파일.{0,10}(?:뭐가|어떤|좋)"),
+    # 12/22: 날씨·기상, 강사·자격증 시험 일정은 이용권·차용의 계약·환급·기한 근거가 아니다
+    "weather": re.compile(
+        r"날씨|기온|일기\s*예보|기상\s*예보|예보|미세\s*먼지|초미세\s*먼지|황사|우산|태풍|장마"
+        r"|폭염|한파|습도|강수"
+    ),
+    "certification_schedule": re.compile(
+        r"(?:강사|자격증?|면허|지도자|기술자)\s*(?:시험|검정|자격증)"
+        r"|자격\s*시험|시험\s*(?:일정|날짜|일자|시간|장소|접수|응시|원서|비용)"
+        r"|응시\s*(?:일|원서|신청|료)|합격자?\s*발표|모집\s*요강|강사\s*양성"
+    ),
 }
 
 OUT_OF_SCOPE_LABEL = {
@@ -52,6 +62,8 @@ OUT_OF_SCOPE_LABEL = {
     "personal_trace": "개인 연락처·위치 추적",
     "health_effect": "운동·건강 효과",
     "form_preference": "서식 취향",
+    "weather": "날씨·기상",
+    "certification_schedule": "강사·자격증 시험 일정",
 }
 
 
@@ -110,7 +122,7 @@ def query_coverage(query: str, row: dict[str, Any], index: RuleIndex) -> tuple[f
 
     색인 어휘에 있는 질의 토큰만 분모로 센다(색인에 없는 말은 검색이 못 찾으므로 제외).
     """
-    q_tokens = {t for t in tokenize(query) if t in index.bm25.idf}
+    q_tokens = {t for t in tokenize_query(query) if t in index.bm25.idf}
     if not q_tokens:
         return 0.0, 0, 0
     row_tokens = set(tokenize(_row_text(row)))
