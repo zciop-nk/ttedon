@@ -194,6 +194,19 @@ class Settings(BaseSettings):
     service_daily_llm_calls: int = Field(default=2000, ge=0)
     service_daily_llm_tokens: int = Field(default=2_000_000, ge=0)
     service_daily_voice_calls: int = Field(default=500, ge=0)
+    # 유료 Vision OCR·임베딩 호출의 서비스 전체 하루 한도 (0=끔)
+    service_daily_ocr_calls: int = Field(default=200, ge=0)
+    service_daily_embedding_calls: int = Field(default=2000, ge=0)
+    # 새 세션에 데모 이용권(pass-a~d)을 자동으로 넣을지. 기존 테스트 호환을 위해 기본 true.
+    # PRODUCTION_MODE=true이거나 false이면 새 세션에 데모 시드를 넣지 않는다
+    seed_demo_fixtures: bool = True
+    # VOICE_PROVIDER=auto에서 유료 OpenAI 음성 provider 자동 선택 허용 여부.
+    # 기본 false: 유료 자동 전환 금지(로컬·서버가 없으면 stub, 운영 API는 503)
+    voice_allow_paid_fallback: bool = False
+    # /api/check/{id}/unlock 테스트·모의 전용 게이트. 기본 false → 501 payment_not_configured
+    payment_test_mode: bool = False
+    # GET /api/usage/summary 관리자 전체 집계용 X-Admin-Token 값. 비우면 관리자 조회 비활성
+    usage_admin_token: str = ""
     pending_confirmation_ttl_s: int = 600  # 확인 카드 유효 시간(10분)
 
     # 외부 데이터 연결 (Wave 4 / 08)
@@ -211,6 +224,11 @@ class Settings(BaseSettings):
     vapid_subject: str = "mailto:admin@example.com"
 
     production_mode: bool = False
+
+    @property
+    def demo_fixtures_enabled(self) -> bool:
+        """새 세션에 데모 이용권(pass-a~d)을 넣을지. 운영에서는 설정과 무관하게 차단."""
+        return bool(self.seed_demo_fixtures and not self.production_mode)
 
     def validate_deployment(self) -> None:
         """Fail before starting hosted OAuth or persisting tokens with a local key."""
@@ -263,6 +281,8 @@ class Settings(BaseSettings):
             raise RuntimeError("KAKAO_LOGIN_ENABLED needs KAKAO_REST_API_KEY")
         if self.allow_incomplete_approval:
             raise RuntimeError("ALLOW_INCOMPLETE_APPROVAL must be false in production")
+        if self.payment_test_mode:
+            raise RuntimeError("PAYMENT_TEST_MODE must be false in production")
         # SCHEDULER_ENABLED=true인데 내부 tick 토큰이 없으면 누구나 전체 tick을 부를 수 있다
         if self.scheduler_enabled and len(self.internal_tick_token.strip()) < 16:
             raise RuntimeError("INTERNAL_TICK_TOKEN (16+ chars) required when scheduler is enabled")

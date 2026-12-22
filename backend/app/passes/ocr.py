@@ -542,6 +542,10 @@ class OpenAIVisionParser(DocumentParser):
             return json.loads(resp.read().decode("utf-8"))
 
     def _call(self, messages: list[dict]) -> dict:
+        # 유료 Vision 호출: 네트워크에 닿기 전에 서비스 전체 하루 한도(ocr_calls)를 확인·차감
+        from app.usage.service_budget import usage_hook
+
+        usage_hook(None, "ocr_calls")
         data = self._request_json(
             self.endpoint,
             {

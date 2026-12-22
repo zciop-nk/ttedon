@@ -29,7 +29,7 @@ from app.schemas import (
     VoiceBriefingResponse,
     VoiceTranscription,
 )
-from app.usage.service_budget import ServiceBudgetExceeded
+from app.usage.service_budget import ServiceBudgetExceeded, record_user_usage
 from app.voice import assistant, audio, briefing, streaming, vad
 from app.voice import preferences as prefs
 from app.voice.capabilities import voice_capabilities
@@ -168,6 +168,7 @@ async def transcribe(request: Request, store: Store, file: Annotated[UploadFile,
         raise  # 서비스 전체 한도는 502가 아니라 429 (main.py 핸들러)
     except Exception:  # noqa: BLE001 — VoiceProviderError 포함 provider 오류는 502
         return voice_error("stt_failed", "음성을 글자로 바꾸지 못했어요", status_code=502)
+    record_user_usage(store, "voice_calls", 1)
     return VoiceTranscription(
         transcript=result.transcript,
         duration_s=round(float(result.duration_s), 2),
@@ -239,6 +240,7 @@ def voice_briefing(request: Request, store: Store, body: VoiceBriefingRequest | 
             raise
         except Exception:  # noqa: BLE001 — VoiceProviderError 포함
             return voice_error("tts_failed", "음성을 만들지 못했어요", status_code=502)
+        record_user_usage(store, "voice_calls", 1)
     if body.response_format == "audio":
         assert speech is not None  # 위에서 막았다
         return Response(
@@ -534,6 +536,7 @@ async def transcribe_partial(request: Request, store: Store, file: Annotated[Upl
         raise
     except Exception:  # noqa: BLE001
         return voice_error("stt_failed", "음성을 글자로 바꾸지 못했어요", status_code=502)
+    record_user_usage(store, "voice_calls", 1)
     return {
         "transcript": result.transcript,
         "provider": result.provider,

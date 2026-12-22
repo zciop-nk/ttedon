@@ -11,12 +11,15 @@ from app.api import (
     bizstatus,
     briefings,
     cases,
+    check,
     connectors,
     cooldowns,
+    event_log,
     goals,
     internal,
     law,
     loans,
+    market,
     memory,
     notices,
     notifications,
@@ -30,16 +33,21 @@ from app.api import (
     push,
     refunds,
     session,
+    share_loan,
     stream,
+    twin,
+    usage,
     v15,
     voice,
 )
 from app.auth import make_kakao_provider, make_provider
 from app.award import api as award_api
 from app.bizstatus import get_provider as make_status_provider
+from app.check.store import CheckRegistry
 from app.config import get_settings
 from app.connectors.google import make_workspace_provider
 from app.connectors.tokens import ConnectorKeyMissing
+from app.events.event_log import EventLogRegistry
 from app.graph.classify import make_classifier
 from app.graph.drafting import make_writer
 from app.graph.evidence import EvidenceFinder
@@ -47,6 +55,7 @@ from app.graph.personal_step import make_personal_model
 from app.passes.ocr import make_parser
 from app.scheduler.runner import install as install_scheduler
 from app.session import SessionCreateLimiter, make_registry
+from app.share.store import LoanShareRegistry
 from app.voice.provider import make_voice_provider
 
 settings = get_settings()
@@ -95,6 +104,12 @@ app.add_middleware(
 
 # DATABASE_URL이 있으면 Postgres 세션·저장소(재시작해도 남음), 없으면 메모리 (app/session.py)
 app.state.sessions = make_registry(settings)
+# 비회원 안심 점검 기록·공유 토큰 저장소(세션과 별개). DATABASE_URL이 있으면 Postgres에 영속
+app.state.check_registry = CheckRegistry(getattr(app.state.sessions, "pool", None))
+# UI-06 차용 상대방 공유 링크 · UI-12 장기 업무 이벤트 로그 저장소(같은 pool 사용)
+_pool = getattr(app.state.sessions, "pool", None)
+app.state.share_registry = LoanShareRegistry(_pool)
+app.state.event_log_registry = EventLogRegistry(_pool)
 app.state.session_limiter = SessionCreateLimiter(
     settings.session_create_limit, settings.session_create_window_s
 )
@@ -162,6 +177,12 @@ for r in (
     publicdata.router,
     award_api.router,
     v15.router,
+    check.router,
+    twin.router,
+    market.router,
+    usage.router,
+    share_loan.router,
+    event_log.router,
 ):
     app.include_router(r)
 
