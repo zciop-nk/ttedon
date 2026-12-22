@@ -191,14 +191,56 @@ def _find_date(text: str, labels: str) -> str | None:
     return _date_from_match(m) if m else None
 
 
-def _money(text: str, labels: str) -> int | None:
-    m = re.search(rf"(?:{labels})\s*[:：]?\s*([\d,]+(?:\.\d+)?)\s*(만\s*)?원?", text)
-    if not m:
-        return None
-    num = float(m.group(1).replace(",", ""))
-    if m.group(2):
+# 금액 라벨 하나를 (접두어, 핵심 라벨, 숫자)로 읽는다 — '총 결제 금액'과 '결제 금액'은 다른 역할
+_MONEY_LABEL = re.compile(
+    r"(?P<prefix>총\s*|계약\s*|실\s*|실제\s*)?"
+    r"(?P<core>결제\s*금액|결제금액|계약\s*금액|계약금액|납부\s*금액|승인\s*금액|결제액|총액|가격)"
+    r"\s*[:：]?\s*(?P<num>[\d,]+(?:\.\d+)?)\s*(?P<man>만\s*)?원?"
+)
+_TOTAL_CORES = {"계약금액", "총액", "가격"}  # 계약·총액 라벨 (공백은 뺀 모양으로 비교)
+_PAID_CORES = ("결제", "납부", "승인")  # 실결제·납부 라벨
+
+
+def _parse_amount(m: re.Match[str]) -> int:
+    num = float(m.group("num").replace(",", ""))
+    if m.group("man"):
         num *= 10000
     return int(round(num))
+
+
+def _money_roles(text: str) -> tuple[int | None, int | None]:
+    """(계약·총액, 실결제·납부액). 같은 문서에 '총 결제 금액'과 '결제 금액'이 함께 있으면
+    총액은 계약 금액으로, 접두어 없는 '결제 금액'은 실제 결제한 금액으로 나눈다 (12/22).
+
+    - 계약·총액: '계약 금액'·'총액'·'가격', 또는 '총 결제 금액'. 없으면 일반 '결제 금액' 하나.
+    - 실결제: '실(제) 결제 금액' 우선, 그다음 접두어 없는 '결제/납부/승인 금액'.
+    """
+    labels = [
+        (
+            m.start(),
+            (m.group("prefix") or "").strip(),
+            re.sub(r"\s+", "", m.group("core")),
+            _parse_amount(m),
+        )
+        for m in _MONEY_LABEL.finditer(text)
+    ]
+    total: int | None = None
+    for _, prefix, core, value in labels:
+        if core in _TOTAL_CORES or (prefix in ("총", "계약") and core.startswith("결제")):
+            total = value if total is None else total
+    paid: int | None = None
+    for _, prefix, core, value in labels:
+        if prefix in ("실", "실제") and core.startswith("결제"):
+            paid = value if paid is None else paid
+    if paid is None:
+        for _, prefix, core, value in labels:
+            if not prefix and core.startswith(_PAID_CORES):
+                paid = value if paid is None else paid
+    if total is None:
+        for _, prefix, core, value in labels:
+            if not prefix and core in ("결제금액",):
+                total = value if total is None else total
+    return total, paid
 
 
 def extract_fields(text: str) -> tuple[dict[str, Any], list[str]]:
@@ -236,7 +278,7 @@ def extract_fields(text: str) -> tuple[dict[str, Any], list[str]]:
     elif m := re.search(r"(\d+)\s*회\s*(?:이용권|수강권|회원권|권)", t):
         contract["total_sessions"] = int(m.group(1))
 
-    price = _money(t, r"(?:총\s*)?(?:결제\s*금액|계약\s*금액|결제금액|계약금액|가격|총액)")
+    price, amount = _money_roles(t)
     if price is not None:
         contract["price"] = price
     contract["signed_on"] = _find_date(
@@ -254,9 +296,6 @@ def extract_fields(text: str) -> tuple[dict[str, Any], list[str]]:
         payment["method"] = "bank_transfer"
     elif re.search(r"현금\s*납부|현금\s*결제|현금", t):
         payment["method"] = "cash"
-    amount = _money(
-        t, r"(?:결제\s*금액|실\s*결제\s*금액|납부\s*금액|결제\s*금액|결제액|승인\s*금액)"
-    )
     if amount is not None:
         payment["amount"] = amount
     payment["paid_on"] = _find_date(t, r"결제\s*일(?:자)?|납부\s*일(?:자)?|승인\s*일(?:자)?")

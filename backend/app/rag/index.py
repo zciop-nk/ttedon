@@ -45,6 +45,17 @@ def tokenize(text: str) -> list[str]:
     return tokens
 
 
+# 검색 질의에서만 빼는 기능어 — 형태소로는 남지만 색인 변별력이 낮거나 뜻이 갈리는 말 (12/22)
+# 만: '50만원'의 금액 단위 조각, 안: '안에'와 부정 '안'이 섞임,
+# 때: 시점 의존명사, 받·되: '받다·되다' 경동사. 색인(tokenize)은 그대로 두고 질의에서만 뺀다.
+QUERY_STOPWORDS = frozenset({"만", "안", "때", "받", "되"})
+
+
+def tokenize_query(text: str) -> list[str]:
+    """검색 질의용 토큰. 색인 형태소에서 QUERY_STOPWORDS만 뺀다."""
+    return [t for t in tokenize(text) if t not in QUERY_STOPWORDS]
+
+
 class BM25Index:
     """Okapi BM25 (k1=1.5, b=0.75). 문서 수가 수백 개라 순수 파이썬으로 충분하다."""
 
@@ -62,7 +73,7 @@ class BM25Index:
 
     def scores(self, query: str, allowed: set[str] | None = None) -> list[tuple[str, float]]:
         """점수가 0보다 큰 문서만, 높은 순."""
-        q = tokenize(query)
+        q = tokenize_query(query)
         out = []
         for i, cid in enumerate(self.ids):
             if allowed is not None and cid not in allowed:
