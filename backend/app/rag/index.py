@@ -167,11 +167,17 @@ class MeteredEmbeddings:
         self.usage.last_tokens = n
 
     def embed_documents(self, texts: list[str]) -> list[list[float]]:
+        from app.usage.service_budget import usage_hook
+
+        usage_hook(None, "embedding_calls")
         out = self.inner.embed_documents(texts)
         self._meter(texts)
         return out
 
     def embed_query(self, text: str) -> list[float]:
+        from app.usage.service_budget import usage_hook
+
+        usage_hook(None, "embedding_calls")
         out = self.inner.embed_query(text)
         self._meter([text])
         return out

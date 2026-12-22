@@ -75,6 +75,12 @@ def voice_capabilities(provider: Any, settings: Any) -> dict[str, Any]:
         plan = ["browser", "text"]
     return {
         "provider": state,
+        "paid_fallback_allowed": bool(getattr(settings, "voice_allow_paid_fallback", False)),
+        "paid_fallback_note": (
+            "유료 OpenAI 음성 자동 전환 허용(VOICE_ALLOW_PAID_FALLBACK=true)"
+            if getattr(settings, "voice_allow_paid_fallback", False)
+            else "유료 OpenAI 음성 자동 전환 금지(VOICE_PROVIDER=openai 명시 시에만)"
+        ),
         "fallback_plan": plan,
         "fallback_order": list(FALLBACK_ORDER),
         "audio_recovery_chain": list(AUDIO_RECOVERY_CHAIN),

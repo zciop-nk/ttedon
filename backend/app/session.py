@@ -85,12 +85,14 @@ class SessionRegistry:
         max_sessions: int,
         fresh_ttl_s: float = 600,
         clock: Callable[[], float] = time.monotonic,
+        seed_fixtures: bool = True,
     ) -> None:
         self.fixtures_dir = fixtures_dir
         self.ttl_s = ttl_s
         self.fresh_ttl_s = min(fresh_ttl_s, ttl_s)
         self.max_sessions = max_sessions
         self.clock = clock
+        self.seed_fixtures = bool(seed_fixtures)
         self.lock = threading.RLock()
         self._sessions: dict[str, _Entry] = {}
         self._users: dict[str, User] = {}
@@ -131,7 +133,8 @@ class SessionRegistry:
             session_id = secrets.token_urlsafe(32)
             store = InMemoryStore()
             self._sessions[session_id] = _Entry(store, self.clock())
-        store.load_passes(self.fixtures_dir)
+        if self.seed_fixtures:
+            store.load_passes(self.fixtures_dir)
         return session_id, store
 
     def get(self, session_id: str | None) -> InMemoryStore | None:
@@ -147,6 +150,27 @@ class SessionRegistry:
             entry.last_seen, entry.used = self.clock(), True
             if login is not None:
                 login.last_seen = entry.last_seen
+            return entry.store
+
+    def session_id_for_cookie(self, cookie: str | None) -> str | None:
+        """서버 내부용: 쿠키(게스트 ID 또는 로그인 토큰)가 가리키는 데이터 세션 ID."""
+        if not cookie:
+            return None
+        with self.lock:
+            self._expire()
+            hit = self._resolve_locked(cookie)
+            return hit[0] if hit is not None else None
+
+    def store_for_session_id(self, session_id: str | None) -> InMemoryStore | None:
+        """서버 내부용(공유 링크 응답 등): 쿠키 없이 데이터 세션 ID로 저장소를 얻는다."""
+        if not session_id:
+            return None
+        with self.lock:
+            self._expire()
+            entry = self._sessions.get(session_id)
+            if entry is None or entry.store.closed:
+                return None
+            entry.last_seen, entry.used = self.clock(), True
             return entry.store
 
     def drop(self, session_id: str | None) -> bool:
@@ -168,6 +192,14 @@ class SessionRegistry:
         with self.lock:
             self._expire()
             return [(sid, e.store) for sid, e in self._sessions.items() if not e.store.closed]
+
+    def list_usage_stores(self) -> list[tuple[str, str | None, InMemoryStore]]:
+        """관리자 사용량 집계용: 살아 있는 세션의 (session_id, user_id, 저장소) 목록."""
+        with self.lock:
+            self._expire()
+            return [
+                (sid, e.user_id, e.store) for sid, e in self._sessions.items() if not e.store.closed
+            ]
 
     def _expire(self) -> None:
         now = self.clock()
@@ -331,6 +363,7 @@ class PgSessionRegistry:
         max_sessions: int,
         fresh_ttl_s: float = 600,
         clock: Callable[[], float] = time.time,
+        seed_fixtures: bool = True,
     ) -> None:
         self.pool = pool
         self.fixtures_dir = fixtures_dir
@@ -338,6 +371,7 @@ class PgSessionRegistry:
         self.fresh_ttl_s = min(fresh_ttl_s, ttl_s)
         self.max_sessions = max_sessions
         self.clock = clock
+        self.seed_fixtures = bool(seed_fixtures)
         self.lock = threading.RLock()
         self._stores: dict[str, PgStore] = {}
 
@@ -359,8 +393,37 @@ class PgSessionRegistry:
                     (session_id, t, t),
                 )
             store = self._stores[session_id] = PgStore(self.pool, session_id)
-        store.load_passes(self.fixtures_dir)
+        if self.seed_fixtures:
+            store.load_passes(self.fixtures_dir)
         return session_id, store
+
+    def session_id_for_cookie(self, cookie: str | None) -> str | None:
+        """서버 내부용: 쿠키(게스트 ID 또는 로그인 토큰)가 가리키는 데이터 세션 ID."""
+        if not cookie:
+            return None
+        with self.pool.connection() as conn:
+            hit = self._resolve(conn, cookie, self.clock())
+        return hit[0] if hit is not None else None
+
+    def store_for_session_id(self, session_id: str | None) -> "PgStore | None":
+        """서버 내부용(공유 링크 응답 등): 쿠키 없이 데이터 세션 ID로 저장소를 얻는다."""
+        if not session_id:
+            return None
+        with self.pool.connection() as conn:
+            row = conn.execute(
+                "SELECT 1 FROM sessions WHERE session_id = %s", (session_id,)
+            ).fetchone()
+            if row is None:
+                return None
+            conn.execute(
+                "UPDATE sessions SET last_seen = %s, used = true WHERE session_id = %s",
+                (self.clock(), session_id),
+            )
+        with self.lock:
+            store = self._stores.get(session_id)
+            if store is None:
+                store = self._stores[session_id] = PgStore(self.pool, session_id)
+            return store
 
     def get(self, session_id: str | None) -> "PgStore | None":
         """있고 만료 전이면 저장소를 돌려주고 사용 시각을 갱신한다."""
@@ -470,6 +533,22 @@ class PgSessionRegistry:
                     store = self._stores[sid] = PgStore(self.pool, sid)
                 if not store.closed:
                     out.append((sid, store))
+        return out
+
+    def list_usage_stores(self) -> list[tuple[str, str | None, "PgStore"]]:
+        """관리자 사용량 집계용: Postgres 세션의 (session_id, user_id, 저장소) 목록."""
+        with self.pool.connection() as conn:
+            rows = conn.execute(
+                "SELECT session_id, user_id FROM sessions ORDER BY created_at"
+            ).fetchall()
+        out: list[tuple[str, str | None, PgStore]] = []
+        with self.lock:
+            for sid, uid in rows:
+                store = self._stores.get(sid)
+                if store is None:
+                    store = self._stores[sid] = PgStore(self.pool, sid)
+                if not store.closed:
+                    out.append((sid, uid, store))
         return out
 
     # --- 계정 (OAuth 로그인) ---
@@ -683,6 +762,8 @@ def make_registry(settings: "Settings") -> SessionRegistry | PgSessionRegistry:
         "ttl_s": settings.session_ttl_s,
         "max_sessions": settings.max_sessions,
         "fresh_ttl_s": settings.session_fresh_ttl_s,
+        # SEED_DEMO_FIXTURES=false 또는 PRODUCTION_MODE=true면 새 세션에 pass-a~d를 넣지 않는다
+        "seed_fixtures": settings.demo_fixtures_enabled,
     }
     if not settings.database_url:
         return SessionRegistry(**kw)

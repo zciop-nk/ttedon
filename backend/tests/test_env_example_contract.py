@@ -88,7 +88,7 @@ def test_env_example_covers_every_settings_field():
     text = ENV_EXAMPLE.read_text(encoding="utf-8")
     _, every = _assignment_keys(text)
     assert _settings_env_names() <= every, sorted(_settings_env_names() - every)
-    assert len(Settings.model_fields) == 95  # 새 필드를 넣으면 .env.example·이 숫자도 같이 갱신
+    assert len(Settings.model_fields) == 101  # 새 필드를 넣으면 .env.example·이 숫자도 같이 갱신
 
 
 def test_env_example_covers_os_environ_keys_and_aliases():

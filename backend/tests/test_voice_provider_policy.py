@@ -40,9 +40,15 @@ def test_auto_uses_local_settings_for_model_and_device(monkeypatch):
 
 def test_auto_falls_back_to_openai_then_stub_when_local_missing(monkeypatch):
     monkeypatch.setattr(vp, "_local_available", lambda: False)
+    # 기본 VOICE_ALLOW_PAID_FALLBACK=false → auto는 키가 있어도 유료 OpenAI를 자동 선택하지 않는다
     with_key = make_voice_provider(_settings(openai_api_key="sk-test-key"))
-    assert isinstance(with_key, OpenAIVoiceProvider)
+    assert isinstance(with_key, StubVoiceProvider)
     assert isinstance(make_voice_provider(_settings(openai_api_key="")), StubVoiceProvider)
+    # 명시적으로 허용한 경우에만 예전 local→OpenAI→stub 정책을 쓴다
+    opted_in = make_voice_provider(
+        _settings(openai_api_key="sk-test-key", voice_allow_paid_fallback=True)
+    )
+    assert isinstance(opted_in, OpenAIVoiceProvider)
 
 
 def test_explicit_choices_are_not_changed(monkeypatch):

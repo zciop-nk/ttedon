@@ -169,10 +169,16 @@ def test_auto_with_voice_server_url_is_remote_then_local_then_stub_and_never_ope
     assert p2.chain == ["remote", "stub"]
 
 
-def test_auto_without_voice_server_url_keeps_previous_local_openai_stub_policy(monkeypatch):
+def test_auto_without_voice_server_url_prevents_paid_fallback_by_default(monkeypatch):
     monkeypatch.setattr(vp, "_local_available", lambda: False)
+    # 기본값은 유료 자동 전환 금지 → 키가 있어도 stub
     p = make_voice_provider(_settings(openai_api_key="sk-test-key", voice_server_url=""))
-    assert isinstance(p, OpenAIVoiceProvider)
+    assert isinstance(p, StubVoiceProvider)
+    # 명시적으로 허용하면 기존 OpenAI 폴백
+    opted = make_voice_provider(
+        _settings(openai_api_key="sk-test-key", voice_server_url="", voice_allow_paid_fallback=True)
+    )
+    assert isinstance(opted, OpenAIVoiceProvider)
     monkeypatch.setattr(vp, "_local_available", lambda: True)
     assert isinstance(make_voice_provider(_settings(voice_server_url="")), LocalVoiceProvider)
 
