@@ -14,7 +14,7 @@ import { MoneyProgress } from "@/components/td/progress";
 import { dLabel, daysUntil, won } from "@/components/td/promise-card";
 import { Chip, Dec, Face, Kv } from "@/components/td/ui";
 import { Button, Sheet } from "@/components/ui";
-import { errorMessage, v15, type LoanView } from "@/lib/api";
+import { API_BASE, errorMessage, v15, type LoanView } from "@/lib/api";
 import { formatDate } from "@/lib/copy";
 import { loanProgress } from "@/lib/money-progress";
 import { TONES } from "@/lib/settings";
@@ -33,6 +33,7 @@ export function LoanDetail({ id }: { id: string }) {
   const [target, setTarget] = useState<LoanView["loan"]["repayments"][number] | null>(null);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState("");
+  const [balanceNote, setBalanceNote] = useState("");
   const lock = useRef(false);
   useEffect(() => {
     const abort = new AbortController();
@@ -42,10 +43,28 @@ export function LoanDetail({ id }: { id: string }) {
   // 실패하면 적은 값은 그대로 두고 이유만 보여 줘요.
   async function run(fn: () => Promise<unknown>, ok: string, clear = false) {
     if (lock.current) return;
-    lock.current = true; setBusy(true); setError(""); setMsg("");
+    lock.current = true; setBusy(true); setError(""); setMsg(""); setBalanceNote("");
     try { await fn(); setMsg(ok); setSheet(null); if (clear) setForm({ amount: "", on: kst(), evidence: "" }); setReload((n) => n + 1); }
     catch (e) { setError(errorMessage(e)); }
     finally { lock.current = false; setBusy(false); }
+  }
+  // 상환·취소로 잔액을 실제로 계산하면 서버가 SSE balance.done을 보내요 (UI-12).
+  // 받은 뒤 화면에 계산 결과를 함께 알려 줘요. 스트림을 열지 못해도 기록은 이미 저장됐어요.
+  function watchBalance(caseId?: string) {
+    if (!caseId || typeof EventSource === "undefined") return;
+    try {
+      const es = new EventSource(`${API_BASE}/api/loan-cases/${encodeURIComponent(caseId)}/stream`, { withCredentials: true });
+      const stop = () => es.close();
+      es.addEventListener("balance.done", (ev) => {
+        stop();
+        try {
+          const data = JSON.parse((ev as MessageEvent).data) as { detail?: string };
+          if (data.detail) setBalanceNote(data.detail);
+        } catch { /* detail이 없어도 계산 완료는 받았어요 */ }
+      });
+      es.onerror = stop;
+      window.setTimeout(stop, 8000);
+    } catch { /* 스트림 실패는 무시하고 잔액은 다시 받아 와요 */ }
   }
   const L = v?.loan, lent = L?.role !== "borrower";
   const shell = (body: React.ReactNode, cta?: React.ReactNode) => <ProductShell current="/loans" back="/passes" title={L ? `${L.counterparty_ref}에게 ${lent ? "빌려준" : "빌린"} 돈` : "빌려준 돈"} cta={cta}>{body}</ProductShell>;
@@ -90,7 +109,7 @@ export function LoanDetail({ id }: { id: string }) {
       <b>{c.case.summary}</b><span>{new Date(c.case.created_at).toLocaleString("ko-KR", { timeZone: "Asia/Seoul", dateStyle: "medium", timeStyle: "short" })} · <Dec d={c.case.decision} />{c.meta.invalidated ? " · 이후 무효" : ""}</span></div></li>)}</ul></Fold></div>;
   const sheets = <div className="sj">
     <Sheet open={sheet === "input" || sheet === "review"} title={sheet === "review" ? "이대로 저장할까요?" : lent ? "받은 돈 기록하기" : "갚은 돈 기록하기"} onClose={() => { if (!busy) setSheet(null); }}
-      footer={sheet === "review" ? <><Button variant="outline" disabled={busy} onClick={() => setSheet("input")}>고치기</Button><Button disabled={busy} onClick={() => run(() => v15.repay(L.loan_id, { amount, on: form.on, evidence_ref: form.evidence.trim() }), `${won(amount)}을 기록했어요.`, true)}>{busy ? "저장 중…" : "저장"}</Button></>
+      footer={sheet === "review" ? <><Button variant="outline" disabled={busy} onClick={() => setSheet("input")}>고치기</Button><Button disabled={busy} onClick={() => run(async () => { const saved = await v15.repay(L.loan_id, { amount, on: form.on, evidence_ref: form.evidence.trim() }); watchBalance(saved.case?.case?.case_id); return saved; }, `${won(amount)}을 기록했어요.`, true)}>{busy ? "저장 중…" : "저장"}</Button></>
         : <Button className="sj-btn--block" disabled={!valid} onClick={() => { setError(""); setSheet("review"); }}>검토하고 저장</Button>}>
       <div className="td">{sheet === "review" ? <>
         <Kv k={lent ? "받은 금액" : "갚은 금액"} v={won(amount)} /><Kv k={lent ? "받은 날" : "갚은 날"} v={form.on && formatDate(form.on)} /><Kv k="증빙 위치" v={form.evidence} />
@@ -103,7 +122,7 @@ export function LoanDetail({ id }: { id: string }) {
         {err}</div>
     </Sheet>
     <Sheet open={sheet === "revoke"} title="이 기록을 취소할까요?" onClose={() => { if (!busy) setSheet(null); }}
-      footer={<><Button variant="outline" disabled={busy} onClick={() => setSheet(null)}>그대로 두기</Button><Button disabled={busy || !target} onClick={() => target && run(() => v15.revokeRepayment(L.loan_id, target.repayment_id), "기록을 취소하고 남은 금액을 다시 계산했어요.")}>{busy ? "취소 중…" : "기록 취소하기"}</Button></>}>
+      footer={<><Button variant="outline" disabled={busy} onClick={() => setSheet(null)}>그대로 두기</Button><Button disabled={busy || !target} onClick={() => target && run(async () => { const saved = await v15.revokeRepayment(L.loan_id, target.repayment_id); watchBalance(saved.case?.case?.case_id); return saved; }, "기록을 취소하고 남은 금액을 다시 계산했어요.")}>{busy ? "취소 중…" : "기록 취소하기"}</Button></>}>
       <div className="td">{target && <><Kv k={formatDate(target.on)} v={won(target.amount)} small={target.evidence_ref} /><p className="sub mt-8">남은 금액에 다시 더해요. {done ? "완료 표시도 풀려요. " : ""}취소했다는 이력은 남아요.</p></>}{err}</div>
     </Sheet>
   </div>;
@@ -114,6 +133,7 @@ export function LoanDetail({ id }: { id: string }) {
     <div className="center"><h2 className="h-xl mt-16">{lent ? "제 돈이 제자리에." : "약속을 지켰어요."}</h2><p className="p dim">{L.counterparty_ref}에게 {lent ? "빌려준" : "빌린"} {won(L.principal)}, 양쪽이 확인했어요.</p></div>
     <div className="mt-20"><MoneyProgress p={p} label="상환" got={got} base="원금" compact /></div>
     {msg && <p className="guard mt-16" role="status">{msg}</p>}
+    {balanceNote && <p className="sub mt-8" role="status">남은 금액을 다시 계산했어요. {balanceNote}</p>}
     <div className="mt-20"><Kv k="알림" v="더 보내지 않아요" /></div>
     {records}{history}{sheets}
   </>, <Link className="btn sec" href="/records">처리 기록 보기</Link>);
@@ -122,6 +142,7 @@ export function LoanDetail({ id }: { id: string }) {
     <div className="mt-8"><Chip tone={wait ? "amber" : d != null && d <= 7 ? "coral" : "forest"}>{wait ? "양쪽 확인 전" : d != null && d < 0 ? "예정일 지남" : p.state === "partial" ? `일부 ${got}` : "약속한 날 전"}</Chip></div>
     <div className="mt-12"><MoneyProgress p={p} label={lent ? "아직 받을 돈" : "아직 갚을 돈"} got={got} base="원금" /></div>
     {msg && <p className="guard mt-16" role="status">{msg}</p>}
+    {balanceNote && <p className="sub mt-8" role="status">남은 금액을 다시 계산했어요. {balanceNote}</p>}
     {!sheet && err}
     {wait && <section className="today" aria-label="양쪽 확인"><h3 style={{ marginTop: 0 }}>양쪽이 확인하면 끝나요.</h3>
       <p>{mine ? `내 확인은 끝났어요. ${josa(L.counterparty_ref, "이", "가")} 맞다고 하면 눌러 주세요. 상대 확인도 내가 전해 들은 내용으로 기록돼요.` : `${won(L.principal)}을 모두 ${lent ? "받은" : "갚은"} 게 맞는지 먼저 확인해 주세요.`}</p></section>}

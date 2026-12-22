@@ -15,12 +15,50 @@ def list_passes(store: Store) -> list[Pass]:
     return store.list_passes()
 
 
+def _card_views(cases: list[Case]) -> list[Case]:
+    """정정·새 사실로 갱신된 카드는 기존 카드 한 장으로 합쳐 보여 준다 (S03 · S08-B-new).
+
+    저장된 사건은 감사·추적을 위해 모두 남기고, 목록 응답에서만 대체된 카드를 숨긴 뒤
+    기존 카드(case_id)에 최신 개정 내용을 담아 돌려준다. 최신 개정 사건 자체는
+    GET /api/cases/{id}로 그대로 읽고, 목록의 latest_case_id로 가리킨다.
+    """
+    by_id = {c.case_id: c for c in cases}
+    latest: dict[str, Case] = {}
+    for c in cases:  # store.list_cases는 최신이 먼저라 처음 만난 대체 사건이 최신
+        if c.card_update and c.supersedes_case_id in by_id and c.supersedes_case_id not in latest:
+            latest[c.supersedes_case_id] = c
+    replaced = {c.case_id for c in latest.values()}
+    out: list[Case] = []
+    for c in cases:
+        if c.case_id in replaced:
+            continue
+        cur, seen = c, {c.case_id}
+        while cur.case_id in latest and latest[cur.case_id].case_id not in seen:
+            cur = latest[cur.case_id]
+            seen.add(cur.case_id)
+        if cur is c:
+            out.append(c)
+            continue
+        out.append(
+            cur.model_copy(
+                update={
+                    "case_id": c.case_id,
+                    "created_at": c.created_at,
+                    "supersedes_case_id": c.supersedes_case_id,
+                    "latest_case_id": cur.case_id,
+                }
+            )
+        )
+    return out
+
+
 @router.get("/cases", response_model=list[Case])
 def list_cases(store: Store, pass_id: str | None = None) -> list[Case]:
     """판단이 끝난 사건 목록 (최근 것이 먼저). 처리 중인 사건은 GET /api/cases/{id}가 202."""
     from app.p0b import preferences_ext
 
-    return [preferences_ext.filter_case(store, c) for c in store.list_cases(pass_id)]
+    cases = _card_views(store.list_cases(pass_id))
+    return [preferences_ext.filter_case(store, c) for c in cases]
 
 
 @router.get(
@@ -170,9 +208,32 @@ def source_claims(pass_id: str, store: Store):
     return {"pass_id": pass_id, "claims": claims, "conflicts": conflicts}
 
 
+def _record_source_kind(store, record: Record) -> str | None:
+    """이 기록이 나온 사건의 출처: manual(직접 입력) · replay(예제 재생) · internal(자동 점검)."""
+    cid = record.case_id
+    if not cid:
+        return None
+    if cid.startswith("loancase-"):
+        hit = store.get_doc("loan_case", cid)
+        meta = (hit[1].get("meta") or {}) if hit else {}
+        if not meta:
+            return None
+        if meta.get("replay_id"):
+            return "replay"
+        return "manual" if meta.get("kind") == "message" else "internal"
+    case = store.get_case(cid)
+    if case is None:
+        return None
+    notice = store.get_notice(case.notice_id)
+    if notice is None:
+        return None
+    return "manual" if str(notice.channel) == "manual" else "internal"
+
+
 @router.get("/records", response_model=list[Record])
 def records(store: Store, case_id: str | None = None):
-    return store.list_records(case_id)
+    rows = store.list_records(case_id)
+    return [r.model_copy(update={"source_kind": _record_source_kind(store, r)}) for r in rows]
 
 
 @router.get("/outbox", response_model=list[OutboxItem])

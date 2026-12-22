@@ -262,7 +262,12 @@ def _finish(
 
 
 def _common(st: State) -> dict[str, Any]:
-    return {"classification": st["cls"], "supersedes_case_id": st.get("superseded")}
+    return {
+        "classification": st["cls"],
+        "supersedes_case_id": st.get("superseded"),
+        # 유효한 정정은 기존 카드를 새로 만들지 않고 갱신한다 (S03)
+        "card_update": bool(st.get("correction")) and bool(st.get("superseded")),
+    }
 
 
 def _seen(store, pass_id: str, h: str) -> bool:
@@ -412,6 +417,10 @@ def _refund_update(d: Deps, st: State, n: Notice) -> State | None:
             classification=st["cls"],
             routes=[Route.BUSINESS],
             checklist=["원문에서 접수 창구와 마감일을 확인해 주세요"],
+            # 새 카드를 따로 만들지 않고 기존 종료 카드를 갱신한다 (S08-B-new · action_card_update)
+            supersedes_case_id=case.case_id,
+            card_update=True,
+            money=case.money,
         )
 
 
@@ -525,8 +534,8 @@ async def order(st: State, config: RunnableConfig) -> State:
             store.set_relevant_notice(pass_id, notice_id)
             superseded = _invalidate_pending(store, pass_id, notice_id)
             if superseded is None and n.corrects_notice_id:
-                corrected = store.case_for_notice(pass_id, n.corrects_notice_id)
-                superseded = corrected.case_id if corrected else None
+                # 원본 사건이 저장되기 전에 정정이 먼저 처리돼도 접수 기록에서 대상을 찾는다
+                superseded = store.prior_notice_case_id(pass_id, n.corrects_notice_id, notice_id)
     if uncertain:
         return _finish(
             d,
@@ -539,6 +548,7 @@ async def order(st: State, config: RunnableConfig) -> State:
             ],
             classification=cls,
             supersedes_case_id=superseded,
+            card_update=bool(correction) and bool(superseded),
         )
     return {"superseded": superseded, "correction": correction}
 

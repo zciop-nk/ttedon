@@ -73,9 +73,13 @@ CREATE TABLE IF NOT EXISTS notices (
     {_S},
     notice_id text NOT NULL,
     seq bigserial,
+    pass_id text,
+    case_id text,
     body jsonb NOT NULL,
     PRIMARY KEY (session_id, notice_id)
 );
+ALTER TABLE notices ADD COLUMN IF NOT EXISTS pass_id text;
+ALTER TABLE notices ADD COLUMN IF NOT EXISTS case_id text;
 CREATE TABLE IF NOT EXISTS notice_dedup (
     {_S},
     pass_id text NOT NULL,
@@ -210,7 +214,7 @@ def merge_sessions(pool: ConnectionPool, src_session_id: str, dst_session_id: st
         for table, cols, conflict, ordered in (
             (
                 "notices",
-                "notice_id, body",
+                "notice_id, body, pass_id, case_id",
                 "(session_id, notice_id)",
                 True,
             ),
@@ -704,6 +708,30 @@ class PgStore:
         )
         return Case.model_validate(row[0]) if row else None
 
+    def prior_notice_case_id(
+        self, pass_id: str, target: str, current: str | None = None
+    ) -> str | None:
+        """정정 대상 공지가 같은 이용권에 먼저 접수됐으면 그 사건 ID (S03 상태 전이)."""
+        if current is None:
+            row = self._one(
+                "SELECT case_id FROM notices"
+                " WHERE session_id = %s AND notice_id = %s AND pass_id = %s",
+                target,
+                pass_id,
+            )
+            return row[0] if row and row[0] else None
+        row = self._one(
+            "SELECT t.case_id FROM notices t"
+            " JOIN notices c ON c.session_id = t.session_id"
+            " WHERE t.session_id = %s AND t.notice_id = %s AND c.notice_id = %s"
+            " AND t.pass_id = %s AND c.pass_id = %s AND t.seq < c.seq",
+            target,
+            current,
+            pass_id,
+            pass_id,
+        )
+        return row[0] if row and row[0] else None
+
     def running_for_pass(self, pass_id: str) -> bool:
         row = self._one(
             "SELECT EXISTS (SELECT 1 FROM runs"
@@ -717,8 +745,11 @@ class PgStore:
         """공지를 접수 순서(seq)와 함께 저장하고 처리 중 사건 ID를 만든다."""
         case_id = new_id("case")
         self._write(
-            "INSERT INTO notices (session_id, notice_id, body) VALUES (%s, %s, %s)",
+            "INSERT INTO notices (session_id, notice_id, pass_id, case_id, body)"
+            " VALUES (%s, %s, %s, %s, %s)",
             notice.notice_id,
+            pass_id,
+            case_id,
             _j(notice),
         )
         self._write(

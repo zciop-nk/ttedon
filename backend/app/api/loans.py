@@ -9,8 +9,8 @@
 from datetime import date
 from typing import Literal
 
-from fastapi import APIRouter, Request
-from fastapi.responses import JSONResponse
+from fastapi import APIRouter, HTTPException, Request
+from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 
 from app.loans import explain
@@ -178,6 +178,23 @@ def confirm(loan_id: str, body: ConfirmIn, store: Store):
 @router.get("/loan-cases")
 def loan_cases(store: Store, loan_id: str | None = None):
     return svc.list_cases(store, loan_id)
+
+
+@router.get("/loan-cases/{case_id}/stream")
+def loan_case_stream(case_id: str, store: Store) -> StreamingResponse:
+    """차용 상환·취소로 잔액을 실제로 계산한 단계(SSE). 지나간 단계를 보내고 닫는다 (UI-12)."""
+    hit = store.get_doc(svc.CASE, case_id)
+    events = store.events_of(case_id)
+    if hit is None and not events:
+        raise HTTPException(404, f"차용 사건 없음: {case_id}")
+
+    def gen():
+        yield "retry: 2000\n\n"
+        for ev in events:
+            yield f"event: {ev.step.value}\ndata: {ev.model_dump_json()}\n\n"
+
+    headers = {"Cache-Control": "no-cache", "X-Accel-Buffering": "no"}
+    return StreamingResponse(gen(), media_type="text/event-stream", headers=headers)
 
 
 @router.post("/loan-cases/{case_id}/explain")

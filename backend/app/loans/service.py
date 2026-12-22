@@ -25,7 +25,7 @@ from app.events.deadline import (
     replay_key_prefix,
     trigger_offsets,
 )
-from app.schemas import Decision, RecordKind
+from app.schemas import Decision, ProgressStep, RecordKind
 from app.schemas.case import DraftStatus
 from app.schemas.loan import (
     ActorRole,
@@ -195,6 +195,13 @@ def repayment_progress(loan: LoanAgreement) -> dict[str, Any]:
     }
 
 
+def _declined_cycle(store, loan: LoanAgreement) -> bool:
+    """이번 기한 주기(약속·기한·조건 버전)를 '이번엔 안 보내기'로 거절했나 (UI-01)."""
+    if loan.due_on is None:
+        return False
+    return _cycle(loan) in _state(store, loan.loan_id)["declined"]
+
+
 def view(store, loan: LoanAgreement) -> dict:
     pref = get_pref(store, loan.loan_id)
     return {
@@ -206,6 +213,8 @@ def view(store, loan: LoanAgreement) -> dict:
             "hash": snapshot_hash(loan),
         },
         "preference": _pref_view(pref),
+        # 이번 기한 주기를 거절했으면 홈 활성 카드에서 빠진다 (기록·선호는 그대로)
+        "deadline_declined": _declined_cycle(store, loan),
     }
 
 
@@ -992,6 +1001,16 @@ def _repayment_plan(store, loan: LoanAgreement, previously_completed: bool) -> P
     )
 
 
+def _emit_balance_done(store, result: dict) -> None:
+    """잔액을 실제로 다시 계산했을 때만 SSE balance.done을 남긴다 (UI-12)."""
+    case_id = ((result.get("case") or {}).get("case") or {}).get("case_id")
+    if not case_id:
+        return
+    bal = result.get("balance")
+    detail = f"남은 금액 {bal:,}원" if isinstance(bal, int) else ""
+    store.emit(case_id, ProgressStep.BALANCE_DONE, detail)
+
+
 def _apply_repayment_plan(store, loan: LoanAgreement, plan: Plan, kind: str) -> dict:
     if plan.reason == "fully_repaid":
         loan = loan.model_copy(update={"status": LoanStatus.COMPLETED})
@@ -1049,7 +1068,9 @@ def add_repayment(store, loan_id: str, req: dict) -> dict:
             }
         )
         plan = _repayment_plan(store, loan, previously_completed=False)
-        return _apply_repayment_plan(store, loan, plan, "repayment")
+        result = _apply_repayment_plan(store, loan, plan, "repayment")
+        _emit_balance_done(store, result)
+        return result
 
 
 def _amount_conflict(store, loan: LoanAgreement, req: dict, p: int, i: int) -> dict:
@@ -1121,7 +1142,9 @@ def revoke_repayment(store, loan_id: str, repayment_id: str) -> dict:
                 ("취소된 증빙을 다시 확인해 주세요.",),
                 invalidate_previous=True,
             )
-        return _apply_repayment_plan(store, loan, plan, "repayment")
+        result = _apply_repayment_plan(store, loan, plan, "repayment")
+        _emit_balance_done(store, result)
+        return result
 
 
 def confirm(store, loan_id: str, req: dict) -> dict:

@@ -42,6 +42,14 @@ export async function activeCases(records: Log[], read: (id: string) => Promise<
   return (await activeCasesWithFailures(records, read, drafts)).cases;
 }
 
+export const SOURCE_BADGE: Record<string, string> = {
+  manual: "직접 입력",
+  replay: "재생한 소식",
+  internal: "자동 점검",
+};
+/** 출처 배지 문구 (UI-09). 내부 enum 값은 화면에 내보내지 않아요. */
+export const sourceBadge = (kind?: string | null) => (kind && SOURCE_BADGE[kind]) || null;
+
 const labels: Record<Log["kind"], string> = {
   notice_received: "소식을 받았어요", approved: "요청서를 승인했어요", rejected: "요청서를 거절했어요",
   edited: "새 버전으로 저장했어요", invalidated: "이전 요청서는 더 이상 사용할 수 없어요",
