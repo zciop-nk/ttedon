@@ -10,6 +10,7 @@
         "rules.search",
         "verify.done",
         "draft.ready",
+        "balance.done",
         "case.done",
         "case.error"
       ],

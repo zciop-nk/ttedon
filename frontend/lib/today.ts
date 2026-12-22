@@ -59,6 +59,8 @@ export function todayItems(x: { active: Case[]; passes: Pass[]; loans: LoanView[
   for (const v of x.loans) {
     const L = v.loan, gap = dayGap(L.due_on, x.today), href = `/loans/${enc(L.loan_id)}`;
     if (L.status === "completed" || L.status === "cancelled" || gap == null || gap > 7) continue;
+    // 이번 기한 주기를 '이번엔 안 보내기'로 거절했으면 홈 활성 카드에서 뺐어요 (기록·선호는 그대로, UI-01)
+    if (v.deadline_declined) continue;
     const lent = L.role === "lender";
     out.push(gap < 0
       ? { key: href, bucket: 0, rank: 999, due: L.due_on, tone: "coral", chip: "예정일 지남", title: `${L.counterparty_ref} 상환일이 지났어요.`,

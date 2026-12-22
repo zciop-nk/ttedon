@@ -59,7 +59,12 @@ export function CaseScreen({ id }: { id: string }) {
         setData(value);
         api.drafts(id, abort.signal).then(setDrafts).catch((e) => { if (!abort.signal.aborted) setError(errorMessage(e)); });
         // 정정 공지로 새 사건이 생겼다면 옛 사건에서 먼저 알려요 (승인은 서버가 409 stale로도 막아요).
-        v15.cases(abort.signal).then((all) => { const next = all.find((c) => c.supersedes_case_id === id); if (next) setLatestCase(next.case_id); }).catch(() => {});
+        // 목록은 갱신된 카드를 기존 case_id로 합쳐 보여 주고 latest_case_id로 최신 개정 사건을 가리킨다.
+        v15.cases(abort.signal).then((all) => {
+          const mine = all.find((c) => c.case_id === id && c.latest_case_id);
+          const next = mine?.latest_case_id ? { case_id: mine.latest_case_id } : all.find((c) => c.supersedes_case_id === id);
+          if (next) setLatestCase(next.case_id);
+        }).catch(() => {});
       },
       onError: setError, onFallback: () => setFallback(true), onSlow: () => setSlow(true), startedAt: caseStartedAt(id),
     });
