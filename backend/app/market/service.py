@@ -1,10 +1,17 @@
 """양도·양수 장터(세션 저장소 격리) · 역방향 매칭 · 지역 시세 기반.
 
 - 매물·양수 희망은 모두 세션 저장소 문서로만 저장한다 → 다른 사용자의 세션에서는 보이지 않는다.
+- **기본 비공개(draft)**: 등록만으로는 공개·매칭되지 않는다. 명시적 공개 동의(publish) 후
+  active가 되고, 매칭은 매물·양수 희망 양쪽 모두 active(동의)일 때만 성립한다.
+  동의 전 매칭 정보·개인정보는 내보내지 않는다.
 - 매칭은 업종·지역·잔여 횟수·예산·만료일의 결정형 점수(100점)로 계산한다(LLM 없음).
+  매칭이 성립하면 양쪽에 알림을 만들되 결정형 idempotency key(알림 ID)로 중복을 막는다.
 - 시세는 실제 등록 표본에서만 중앙값·범위를 계산하고, 표본이 0건이면
   숫자를 지어내지 않고 ``status="insufficient_data"``를 반환한다.
+  희망가(asking)·정가(original)·실거래가(actual)를 구분하고, 희망가만 단가·통계에 합산한다.
+- 회당·월당 단가와 계산 근거(price_basis)를 함께 내려 준다.
 - 연락처·정확한 주소 필드는 받지 않으며(스키마 extra=forbid), 설명 문구는 자동 마스킹한다.
+  마스킹 검증에 실패하면 등록하지 않는다(fail-closed).
 """
 
 from __future__ import annotations
@@ -22,6 +29,13 @@ from app.v15.common import as_date, now_kst
 
 LISTING = "market_listing"
 WANTED = "market_wanted"
+MATCH_NOTIFICATION = "market_match"
+MATCH_NOTIFICATION_CODE = "MARKET_MATCH"
+STATUS_DRAFT = "draft"
+STATUS_ACTIVE = "active"
+STATUS_CLOSED = "closed"
+STATUSES = (STATUS_DRAFT, STATUS_ACTIVE, STATUS_CLOSED)
+STATUS_PATTERN = "^(draft|active|closed)$"
 
 
 class MarketError(Exception):
@@ -50,13 +64,30 @@ class ListingIn(BaseModel):
         default=None, ge=0, validation_alias=AliasChoices("price", "asking_price")
     )
     original_price: int | None = Field(default=None, ge=0)
+    # 정가(original_price)·희망가(price/asking_price)와 구분되는 실거래가(거래 성사 가격)
+    actual_price: int | None = Field(
+        default=None,
+        ge=0,
+        validation_alias=AliasChoices(
+            "actual_price", "actual_transaction_price", "actual_price_krw", "sold_price"
+        ),
+    )
     expires_on: date | None = None
     transfer_fee: int | None = Field(default=None, ge=0)
     transfer_fee_known: bool = False
     check_id: str | None = Field(default=None, max_length=120)
     share_token: str | None = Field(default=None, max_length=200)
     description: str | None = Field(default=None, max_length=1000)
-    status: str = Field(default="active", pattern="^(active|closed)$")
+    status: str = Field(default=STATUS_DRAFT, pattern=STATUS_PATTERN)
+    # 명시적 공개 동의 — true일 때만 active(공개·매칭 가능)가 된다
+    publish_consent: bool = Field(
+        default=False,
+        validation_alias=AliasChoices("publish_consent", "consent_to_publish", "consent"),
+    )
+    consent_to_match: bool = Field(
+        default=False,
+        validation_alias=AliasChoices("consent_to_match", "match_consent"),
+    )
 
 
 class WantedIn(BaseModel):
@@ -82,9 +113,15 @@ class WantedIn(BaseModel):
         validation_alias=AliasChoices("min_remaining_sessions", "min_sessions"),
     )
     max_price_per_session: int | None = Field(default=None, ge=0)
+    max_price_per_month: int | None = Field(default=None, ge=0)
     min_days_left: int | None = Field(default=None, ge=0)
     description: str | None = Field(default=None, max_length=1000)
-    status: str = Field(default="active", pattern="^(active|closed)$")
+    status: str = Field(default=STATUS_ACTIVE, pattern=STATUS_PATTERN)
+    # 양수 희망은 목록에 보이되, 매칭은 명시적 매칭 동의(match_consent) 후에만 성립한다
+    match_consent: bool = Field(
+        default=False,
+        validation_alias=AliasChoices("match_consent", "consent_to_match", "consent"),
+    )
 
 
 def _rot(x: Decimal) -> int:
@@ -105,12 +142,37 @@ def _price_per_session(price: int | None, sessions: int | None) -> int | None:
     return _rot(Decimal(price) / Decimal(sessions))
 
 
+def _months_left(days_left: int | None) -> Decimal | None:
+    """남은 날짜를 30일 = 1개월로 환산한다(계산에는 원래 정밀도를 쓴다). 계산할 수 없으면 None."""
+    if days_left is None or days_left <= 0:
+        return None
+    return Decimal(days_left) / Decimal(30)
+
+
+def _price_per_month(price: int | None, days_left: int | None) -> int | None:
+    """월당 단가 = 희망가 / (남은 일수 / 30). 남은 일수가 없거나 지났으면 None(지어내지 않는다)."""
+    months = _months_left(days_left)
+    if price is None or months is None or months <= 0:
+        return None
+    return _rot(Decimal(price) / months)
+
+
 def _mask_description(text: str | None) -> str | None:
     if text is None:
         return None
     from app.check.service import mask_public_text
 
-    return mask_public_text(str(text))[:1000]
+    masked = mask_public_text(str(text))[:1000]
+    # 마스킹 뒤에도 개인정보 패턴이 남으면 발행하지 않는다 (fail-closed)
+    from app.p0b import ocr_guard
+
+    if ocr_guard.scan_pii(masked):
+        raise MarketError(
+            422,
+            "masking_failed",
+            "설명 문구의 개인정보 마스킹을 확인하지 못해 등록하지 않았어요",
+        )
+    return masked
 
 
 def _check_snapshot(
@@ -118,13 +180,15 @@ def _check_snapshot(
     check_id: str | None,
     share_token: str | None,
     check_registry: Any,
+    guest_cache: Any = None,
+    check_access_token: str | None = None,
 ) -> dict[str, Any] | None:
     if not check_id and not share_token:
         return None
-    if check_registry is None:
+    if check_registry is None and guest_cache is None:
         raise MarketError(422, "check_not_available", "안심 점검 저장소를 사용할 수 없어요")
     if share_token:
-        share = check_registry.get_share(share_token)
+        share = check_registry.get_share(share_token) if check_registry is not None else None
         if share is None:
             raise MarketError(
                 422, "share_not_found", "연결할 안심 점검서 공유 토큰을 찾을 수 없어요"
@@ -143,7 +207,10 @@ def _check_snapshot(
             "summary": copy.deepcopy(report.get("summary") or {}),
             "masked": True,
         }
-    record = check_registry.get_check(str(check_id))
+    record = check_registry.get_check(str(check_id)) if check_registry is not None else None
+    if record is None and guest_cache is not None:
+        status, guest_rec = guest_cache.get(str(check_id), check_access_token)
+        record = guest_rec if status == "ok" else None
     if record is None:
         raise MarketError(422, "check_not_found", "연결할 안심 점검 기록을 찾을 수 없어요")
     return {
@@ -159,6 +226,8 @@ def _listing_view(row: dict[str, Any], as_of: date, *, detail: bool = True) -> d
     expires_on = as_date(row.get("expires_on"))
     days_left = (expires_on - as_of).days if expires_on else None
     per = _price_per_session(row.get("price"), row.get("remaining_sessions"))
+    months_left = _months_left(days_left)
+    per_month = _price_per_month(row.get("price"), days_left)
     flags: list[dict[str, str]] = []
     if days_left is not None and days_left < 0:
         flags.append({"code": "expired", "label": "유효기간이 지났어요"})
@@ -168,10 +237,16 @@ def _listing_view(row: dict[str, Any], as_of: date, *, detail: bool = True) -> d
         flags.append({"code": "no_remaining", "label": "남은 횟수가 없어요"})
     if not row.get("transfer_fee_known"):
         flags.append({"code": "fee_unknown", "label": "양도 수수료 확인 필요"})
+    if row.get("status", STATUS_DRAFT) != STATUS_ACTIVE:
+        flags.append({"code": "not_public", "label": "공개 동의 전 비공개"})
     out = {
         "listing_id": row["listing_id"],
         "kind": "listing",
-        "status": row.get("status") or "active",
+        "status": row.get("status") or STATUS_DRAFT,
+        "is_public": (row.get("status") == STATUS_ACTIVE) and bool(row.get("publish_consent")),
+        "publish_consent": bool(row.get("publish_consent")),
+        "consent_given_at": row.get("consent_given_at"),
+        "published_at": row.get("published_at"),
         "industry": row.get("industry"),
         "region": row.get("region"),
         "district": row.get("district"),
@@ -183,7 +258,25 @@ def _listing_view(row: dict[str, Any], as_of: date, *, detail: bool = True) -> d
         "price": row.get("price"),
         "asking_price": row.get("price"),
         "original_price": row.get("original_price"),
+        "actual_price": row.get("actual_price"),
+        "price_fields": {
+            "asking_price": row.get("price"),
+            "original_price": row.get("original_price"),
+            "actual_price": row.get("actual_price"),
+        },
         "price_per_session": per,
+        "price_per_month": per_month,
+        "months_left": float(months_left) if months_left is not None else None,
+        "price_basis": {
+            "price_field": "asking_price",
+            "price_krw": row.get("price"),
+            "remaining_sessions": row.get("remaining_sessions"),
+            "days_left": days_left,
+            "months_left": float(months_left) if months_left is not None else None,
+            "formula_per_session": "asking_price / remaining_sessions",
+            "formula_per_month": "asking_price / (days_left / 30)",
+            "as_of": as_of.isoformat(),
+        },
         "expires_on": row.get("expires_on"),
         "days_left": days_left,
         "transfer_fee": row.get("transfer_fee") if row.get("transfer_fee_known") else None,
@@ -203,7 +296,11 @@ def _wanted_view(row: dict[str, Any]) -> dict[str, Any]:
     return {
         "wanted_id": row["wanted_id"],
         "kind": "wanted",
-        "status": row.get("status") or "active",
+        "status": row.get("status") or STATUS_ACTIVE,
+        "is_public": row.get("status") == STATUS_ACTIVE,
+        "match_consent": bool(row.get("match_consent")),
+        "consent_given_at": row.get("consent_given_at"),
+        "published_at": row.get("published_at"),
         "industry": row.get("industry"),
         "region": row.get("region"),
         "district": row.get("district"),
@@ -212,6 +309,7 @@ def _wanted_view(row: dict[str, Any]) -> dict[str, Any]:
         "budget": row.get("max_budget"),
         "min_remaining_sessions": row.get("min_remaining_sessions"),
         "max_price_per_session": row.get("max_price_per_session"),
+        "max_price_per_month": row.get("max_price_per_month"),
         "min_days_left": row.get("min_days_left"),
         "created_at": row.get("created_at"),
         "updated_at": row.get("updated_at"),
@@ -224,6 +322,8 @@ def create_listing(
     payload: dict[str, Any],
     *,
     check_registry: Any = None,
+    guest_cache: Any = None,
+    check_access_token: str | None = None,
     as_of: date | None = None,
 ) -> dict[str, Any]:
     try:
@@ -232,9 +332,26 @@ def create_listing(
         raise MarketError(422, "invalid_listing", f"매물 정보가 올바르지 않아요: {e}") from e
     now = now_kst()
     lid = new_id("lst")
+    consent = bool(body.publish_consent or body.consent_to_match)
+    if body.status == STATUS_ACTIVE and not consent:
+        raise MarketError(
+            422,
+            "consent_required",
+            "매물을 공개(active)하려면 명시적 공개 동의(publish_consent=true)가 필요해요",
+        )
+    if body.status == STATUS_CLOSED:
+        status = STATUS_CLOSED
+    elif consent:
+        status = STATUS_ACTIVE
+    else:
+        status = STATUS_DRAFT
     row = {
         "listing_id": lid,
-        "status": body.status,
+        "status": status,
+        "publish_consent": consent,
+        "consent_to_match": bool(body.consent_to_match or consent),
+        "consent_given_at": now.isoformat() if consent else None,
+        "published_at": now.isoformat() if status == STATUS_ACTIVE else None,
         "industry": body.industry.strip(),
         "region": body.region.strip(),
         "district": (body.district or "").strip() or None,
@@ -245,6 +362,7 @@ def create_listing(
         "total_sessions": body.total_sessions,
         "price": body.price,
         "original_price": body.original_price,
+        "actual_price": body.actual_price,
         "expires_on": body.expires_on.isoformat() if body.expires_on else None,
         "transfer_fee": body.transfer_fee,
         "transfer_fee_known": bool(body.transfer_fee_known),
@@ -253,25 +371,45 @@ def create_listing(
             check_id=body.check_id,
             share_token=body.share_token,
             check_registry=check_registry,
+            guest_cache=guest_cache,
+            check_access_token=check_access_token,
         ),
         "created_at": now.isoformat(),
         "updated_at": now.isoformat(),
     }
     with store.lock:
         store.put_doc(LISTING, lid, row)
-    return _listing_view(row, as_of or now.date())
+    if status == STATUS_ACTIVE:
+        _emit_match_notifications(store, as_of=as_of or now.date())
+    view = _listing_view(row, as_of or now.date())
+    view["next_step"] = (
+        "공개 완료"
+        if status == STATUS_ACTIVE
+        else "POST /api/market/listings/{id}/publish 동의 후 공개"
+    )
+    return view
 
 
-def create_wanted(store, payload: dict[str, Any]) -> dict[str, Any]:
+def create_wanted(store, payload: dict[str, Any], *, as_of: date | None = None) -> dict[str, Any]:
     try:
         body = WantedIn.model_validate(payload)
     except Exception as e:  # noqa: BLE001
         raise MarketError(422, "invalid_wanted", f"양수 희망 정보가 올바르지 않아요: {e}") from e
     now = now_kst()
     wid = new_id("wnt")
+    consent = bool(body.match_consent)
+    if body.status == STATUS_CLOSED:
+        status = STATUS_CLOSED
+    elif body.status == STATUS_DRAFT:
+        status = STATUS_DRAFT
+    else:
+        status = STATUS_ACTIVE
     row = {
         "wanted_id": wid,
-        "status": body.status,
+        "status": status,
+        "match_consent": consent,
+        "consent_given_at": now.isoformat() if consent else None,
+        "published_at": now.isoformat() if status == STATUS_ACTIVE else None,
         "industry": body.industry.strip(),
         "region": body.region.strip(),
         "district": (body.district or "").strip() or None,
@@ -279,6 +417,7 @@ def create_wanted(store, payload: dict[str, Any]) -> dict[str, Any]:
         "max_budget": body.max_budget,
         "min_remaining_sessions": body.min_remaining_sessions,
         "max_price_per_session": body.max_price_per_session,
+        "max_price_per_month": body.max_price_per_month,
         "min_days_left": body.min_days_left,
         "description_masked": _mask_description(body.description),
         "created_at": now.isoformat(),
@@ -286,7 +425,81 @@ def create_wanted(store, payload: dict[str, Any]) -> dict[str, Any]:
     }
     with store.lock:
         store.put_doc(WANTED, wid, row)
-    return _wanted_view(row)
+    if status == STATUS_ACTIVE:
+        _emit_match_notifications(store, as_of=as_of or now.date())
+    view = _wanted_view(row)
+    view["next_step"] = (
+        "매칭 동의 완료"
+        if consent
+        else "POST /api/market/wanted/{id}/publish 로 매칭 동의 후 매칭 가능"
+    )
+    return view
+
+
+# ---------------------------------------------------------------- 명시적 공개 동의(draft → active)
+
+
+def _find_doc(store, collection: str, key: str, key_name: str) -> dict[str, Any]:
+    for doc_id, _v, body in store.list_docs(collection):
+        if body.get(key_name) == key or doc_id == key:
+            return dict(body)
+    raise MarketError(404, f"{key_name.replace('_id', '')}_not_found", "매물 정보를 찾을 수 없어요")
+
+
+def publish_listing(
+    store, listing_id: str, *, consent: bool, as_of: date | None = None
+) -> dict[str, Any]:
+    """매물 공개 동의 → active. consent가 명시적 True가 아니면 거부한다."""
+    if consent is not True:
+        raise MarketError(
+            422,
+            "consent_required",
+            "공개하려면 명시적 동의(consent=true)가 필요해요",
+        )
+    row = _find_doc(store, LISTING, listing_id, "listing_id")
+    if row.get("status") == STATUS_CLOSED:
+        raise MarketError(409, "listing_closed", "이미 닫힌 매물은 공개할 수 없어요")
+    now = now_kst()
+    row["publish_consent"] = True
+    row["consent_to_match"] = True
+    row["consent_given_at"] = now.isoformat()
+    row["status"] = STATUS_ACTIVE
+    row["published_at"] = now.isoformat()
+    row["updated_at"] = now.isoformat()
+    with store.lock:
+        store.put_doc(LISTING, row["listing_id"], row)
+    notified = _emit_match_notifications(store, as_of=as_of or now.date())
+    view = _listing_view(row, as_of or now.date())
+    view["published"] = True
+    view["match_notifications"] = notified
+    return view
+
+
+def publish_wanted(
+    store, wanted_id: str, *, consent: bool, as_of: date | None = None
+) -> dict[str, Any]:
+    if consent is not True:
+        raise MarketError(
+            422,
+            "consent_required",
+            "매칭에 동의하려면 명시적 동의(consent=true)가 필요해요",
+        )
+    row = _find_doc(store, WANTED, wanted_id, "wanted_id")
+    if row.get("status") == STATUS_CLOSED:
+        raise MarketError(409, "wanted_closed", "이미 닫힌 희망은 공개할 수 없어요")
+    now = now_kst()
+    row["match_consent"] = True
+    row["consent_given_at"] = now.isoformat()
+    row["status"] = STATUS_ACTIVE
+    row["published_at"] = now.isoformat()
+    row["updated_at"] = now.isoformat()
+    with store.lock:
+        store.put_doc(WANTED, row["wanted_id"], row)
+    notified = _emit_match_notifications(store, as_of=as_of or now.date())
+    view = _wanted_view(row)
+    view["published"] = True
+    view["match_notifications"] = notified
+    return view
 
 
 def list_listings(
@@ -304,11 +517,14 @@ def list_listings(
     as_of: date | None = None,
 ) -> dict[str, Any]:
     as_of_d = as_date(as_of) or now_kst().date()
+    status_filter = None if status in (None, "all") else status
     rows = [body for _id, _v, body in store.list_docs(LISTING)]
     out: list[dict[str, Any]] = []
     for row in rows:
-        if status is not None and (row.get("status") or "active") != status:
+        if status_filter is not None and (row.get("status") or STATUS_DRAFT) != status_filter:
             continue
+        if status_filter == STATUS_ACTIVE and not row.get("publish_consent"):
+            continue  # 동의 없는 active는 공개하지 않는다
         if industry is not None and _norm(row.get("industry")) != _norm(industry):
             continue
         if region is not None and _norm(region) not in _norm(row.get("region")):
@@ -360,8 +576,9 @@ def list_wanted(
 ) -> dict[str, Any]:
     rows = [body for _id, _v, body in store.list_docs(WANTED)]
     out: list[dict[str, Any]] = []
+    status_filter = None if status in (None, "all") else status
     for row in rows:
-        if status is not None and (row.get("status") or "active") != status:
+        if status_filter is not None and (row.get("status") or STATUS_ACTIVE) != status_filter:
             continue
         if industry is not None and _norm(row.get("industry")) != _norm(industry):
             continue
@@ -464,6 +681,71 @@ def match_score(
     }
 
 
+def _consented_listings(store) -> list[dict[str, Any]]:
+    return [
+        b
+        for _i, _v, b in store.list_docs(LISTING)
+        if b.get("status") == STATUS_ACTIVE
+        and b.get("publish_consent")
+        and (b.get("consent_to_match", True))
+    ]
+
+
+def _consented_wanted(store) -> list[dict[str, Any]]:
+    return [
+        b
+        for _i, _v, b in store.list_docs(WANTED)
+        if b.get("status") == STATUS_ACTIVE and b.get("match_consent")
+    ]
+
+
+def _emit_match_notifications(store, *, as_of: date | None = None) -> dict[str, Any]:
+    """성립한 매칭(양쪽 동의 완료)에 대해 결정형 ID로 알림을 만든다(중복 방지 멱등키).
+
+    notification_id = ``ntf-market-match-{listing_id}-{wanted_id}`` — 같은 쌍은 몇 번을 돌려도 1건.
+    알림 본문에는 상대방 개인정보·연락처·설명을 넣지 않는다(업종·지역·조건·점수만).
+    """
+    from app.notifications import store as nstore
+
+    as_of_d = as_of or now_kst().date()
+    created = 0
+    existing = 0
+    ids: list[str] = []
+    for lrow in _consented_listings(store):
+        for wrow in _consented_wanted(store):
+            scored = match_score(lrow, wrow, as_of_d)
+            if scored is None:
+                continue
+            nid = f"ntf-market-match-{lrow['listing_id']}-{wrow['wanted_id']}"
+            record = {
+                "notification_id": nid,
+                "code": MATCH_NOTIFICATION_CODE,
+                "kind": "info",
+                "title": "양도 매칭 상대가 찾았어요",
+                "body": (
+                    f"{lrow.get('industry')} · {lrow.get('region')} 조건이 맞아요 "
+                    f"(매칭 {scored['score']}점). 양쪽 모두 공개에 동의해 매칭이 성립했어요."
+                ),
+                "target": {
+                    "type": MATCH_NOTIFICATION,
+                    "listing_id": lrow["listing_id"],
+                    "wanted_id": wrow["wanted_id"],
+                },
+                "created_at": now_kst().isoformat(),
+                "meta": {
+                    "idempotency_key": nid,
+                    "score": scored["score"],
+                    "consent": {"listing": True, "wanted": True, "both": True},
+                },
+            }
+            if nstore.put_notification(store, record):
+                created += 1
+            else:
+                existing += 1
+            ids.append(nid)
+    return {"created": created, "existing": existing, "total": created + existing, "ids": ids}
+
+
 def list_matches(
     store,
     *,
@@ -473,12 +755,9 @@ def list_matches(
     as_of: date | None = None,
 ) -> dict[str, Any]:
     as_of_d = as_date(as_of) or now_kst().date()
-    listings = [
-        b for _i, _v, b in store.list_docs(LISTING) if (b.get("status") or "active") == "active"
-    ]
-    wanted = [
-        b for _i, _v, b in store.list_docs(WANTED) if (b.get("status") or "active") == "active"
-    ]
+    # 양쪽 모두 공개·매칭 동의(active + consent)한 경우에만 매칭 정보를 보여 준다
+    listings = _consented_listings(store)
+    wanted = _consented_wanted(store)
     if listing_id:
         listings = [b for b in listings if b.get("listing_id") == listing_id]
     if wanted_id:
@@ -494,17 +773,35 @@ def list_matches(
                     "listing_id": lrow["listing_id"],
                     "wanted_id": wrow["wanted_id"],
                     **scored,
+                    "consent": {
+                        "listing_consent": bool(lrow.get("publish_consent")),
+                        "wanted_consent": bool(wrow.get("match_consent")),
+                        "both_consented": True,
+                    },
                     "listing": _listing_view(lrow, as_of_d),
                     "wanted": _wanted_view(wrow),
                 }
             )
     out.sort(key=lambda m: (-m["score"], m["listing_id"], m["wanted_id"]))
+    # 매칭 알림 생성(결정형 ID로 중복 방지). 매칭이 없으면 아무것도 만들지 않는다
+    notified = (
+        _emit_match_notifications(store, as_of=as_of_d)
+        if out
+        else {
+            "created": 0,
+            "existing": 0,
+            "total": 0,
+            "ids": [],
+        }
+    )
     return {
         "items": out,
         "count": len(out),
         "max_score": 100,
         "min_score": min_score,
         "as_of": as_of_d.isoformat(),
+        "consent_required": True,
+        "match_notifications": notified,
         "method": (
             "deterministic_weights: industry 30 · region 25 · remaining 15 · budget 20 · expiry 10"
         ),
@@ -532,6 +829,12 @@ def _stats(values: list[int]) -> dict[str, Any]:
     }
 
 
+def _stats_or_empty(values: list[int]) -> dict[str, Any]:
+    if not values:
+        return {"median": None, "min": None, "max": None, "sample_count": 0}
+    return _stats(values)
+
+
 def prices(
     store,
     *,
@@ -541,6 +844,12 @@ def prices(
     neighborhood: str | None = None,
     as_of: date | None = None,
 ) -> dict[str, Any]:
+    """지역·업종 표본 통계. 희망가(asking)·정가(original)·실거래가(actual)를 구분한다.
+
+    - 단가·통계의 기준은 희망가(asking_price)만이다. actual_price는 따로 통계내고 합산하지 않는다.
+    - 회당 단가 = asking_price / remaining_sessions
+    - 월당 단가 = asking_price / (days_left / 30)  (days_left = expires_on - as_of)
+    """
     as_of_d = as_date(as_of) or now_kst().date()
     filters = {
         "industry": industry,
@@ -550,7 +859,8 @@ def prices(
     }
     groups: dict[tuple[str, str], list[dict[str, Any]]] = {}
     for _i, _v, row in store.list_docs(LISTING):
-        if (row.get("status") or "active") != "active":
+        # 시세는 같은 세션 저장소의 등록 표본 집계다. 닫힌 매물만 제외한다(비공개 draft 포함)
+        if row.get("status") == STATUS_CLOSED:
             continue
         if industry is not None and _norm(row.get("industry")) != _norm(industry):
             continue
@@ -565,8 +875,22 @@ def prices(
         per = _price_per_session(price, rem)
         if price is None or per is None:
             continue
+        expires_on = as_date(row.get("expires_on"))
+        days_left = (expires_on - as_of_d).days if expires_on else None
+        per_month = _price_per_month(int(price), days_left)
+        actual = row.get("actual_price")
         key = (str(row.get("region") or ""), str(row.get("industry") or ""))
-        groups.setdefault(key, []).append({"asking_price": int(price), "per_session": per})
+        groups.setdefault(key, []).append(
+            {
+                "asking_price": int(price),
+                "original_price": int(row["original_price"])
+                if row.get("original_price") is not None
+                else None,
+                "actual_price": int(actual) if actual is not None else None,
+                "per_session": per,
+                "per_month": per_month,
+            }
+        )
     if not groups:
         return {
             "status": "insufficient_data",
@@ -575,6 +899,13 @@ def prices(
             "as_of": as_of_d.isoformat(),
             "filters": filters,
             "groups": [],
+            "calculation_basis": {
+                "price_field": "asking_price",
+                "formula_per_session": "asking_price / remaining_sessions",
+                "formula_per_month": "asking_price / (days_left / 30)",
+                "days_left": "expires_on - as_of (KST date)",
+                "as_of": as_of_d.isoformat(),
+            },
             "note": "표본이 없어 시세를 지어내지 않아요. 매물이 등록되면 그때 계산해요",
         }
     out_groups: list[dict[str, Any]] = []
@@ -582,6 +913,9 @@ def prices(
     for (grp_region, grp_industry), rows in sorted(groups.items()):
         per_values = [r["per_session"] for r in rows]
         total_values = [r["asking_price"] for r in rows]
+        original_values = [r["original_price"] for r in rows if r["original_price"] is not None]
+        actual_values = [r["actual_price"] for r in rows if r["actual_price"] is not None]
+        monthly_values = [r["per_month"] for r in rows if r["per_month"] is not None]
         total_samples += len(rows)
         out_groups.append(
             {
@@ -590,12 +924,35 @@ def prices(
                 "sample_count": len(rows),
                 "price_per_session": _stats(per_values),
                 "asking_price": _stats(total_values),
+                "original_price": _stats_or_empty(original_values),
+                "actual_price": _stats_or_empty(actual_values),
+                "price_per_month": _stats_or_empty(monthly_values),
                 "median_price_per_session": _median_int(per_values),
                 "range_price_per_session": {
                     "min": min(per_values),
                     "max": max(per_values),
                 },
-                "basis": "현재 세션 저장소에 등록된 활성 양도 매물 표본",
+                "median_price_per_month": _median_int(monthly_values) if monthly_values else None,
+                "range_price_per_month": {
+                    "min": min(monthly_values),
+                    "max": max(monthly_values),
+                }
+                if monthly_values
+                else None,
+                "sample_count_price_per_month": len(monthly_values),
+                "price_fields": {
+                    "asking_price": "판매자가 부른 가격(기준)",
+                    "original_price": "정가(계약상 금액)",
+                    "actual_price": "실제 거래된 가격(제보된 경우만)",
+                },
+                "calculation_basis": {
+                    "price_field": "asking_price",
+                    "formula_per_session": "asking_price / remaining_sessions",
+                    "formula_per_month": "asking_price / (days_left / 30)",
+                    "days_left": "expires_on - as_of (KST date)",
+                    "as_of": as_of_d.isoformat(),
+                },
+                "basis": "현재 세션 저장소에 등록된 공개 동의된 활성 양도 매물 표본",
             }
         )
     return {
@@ -612,6 +969,9 @@ def prices(
 
 __all__ = [
     "LISTING",
+    "MATCH_NOTIFICATION",
+    "MATCH_NOTIFICATION_CODE",
+    "STATUSES",
     "WANTED",
     "ListingIn",
     "MarketError",
@@ -623,4 +983,6 @@ __all__ = [
     "list_wanted",
     "match_score",
     "prices",
+    "publish_listing",
+    "publish_wanted",
 ]

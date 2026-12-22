@@ -16,12 +16,14 @@
 from __future__ import annotations
 
 import calendar
+import hashlib
+import hmac
 import secrets
 from datetime import date, datetime
 from typing import Any
 
 from app.approval.store import now
-from app.v15.common import KST
+from app.v15.common import KST, as_date
 
 # ---------------------------------------------------------------- 플랜 카탈로그 (가설)
 
@@ -907,18 +909,254 @@ def cancel_subscription(reg, subscription_id: str, *, principal: str) -> dict[st
         }
 
 
+# ---------------------------------------------------------------- 유료 권한 · Webhook
+
+COLLECTION_WEBHOOK = "webhook"
+WEBHOOK_EVENT_TYPES = (
+    "payment.approved",
+    "payment.failed",
+    "payment.cancelled",
+    "payment.refunded",
+    "subscription.cancelled",
+)
+# 플랜별로 주는 유료 혜택. 2,900원 점검서(report_single)는 check_report 잠금해제 권한이다
+PLAN_ENTITLEMENTS: dict[str, tuple[str, ...]] = {
+    "report_single": ("check_report",),
+    "seller_verified_link": ("verified_link",),
+    "transfer_package": ("check_report", "verified_link", "transfer_checklist"),
+    "work_package": ("work_package",),
+    "subscription_personal": ("subscription_personal",),
+    "subscription_family": ("subscription_family",),
+}
+ACCESS_GRANTING_STATUSES = (PAID, PARTIALLY_REFUNDED)
+
+
+def entitlement_status(
+    reg, *, principal: str, payment_id: str, at: datetime | None = None
+) -> dict[str, Any]:
+    """결제 1건의 유료 열람 권한을 지금 기준으로 판정한다.
+
+    - 타인의 결제 → 403 (``_require_owned_payment``)
+    - paid·partially_refunded만 권한 유지. pending·failed·cancelled·refunded는 권한 없음(사유 포함)
+    - 취소·환불 뒤에도 무료 안전 정보는 별도로 유지된다(``free_safety_info`` = True).
+    """
+    payment = _require_owned_payment(reg, payment_id, principal)
+    status = payment.get("status")
+    plan_id = payment.get("plan_id")
+    has_access = status in ACCESS_GRANTING_STATUSES
+    reason: str | None = None
+    if status == PENDING:
+        reason = "payment_pending"
+    elif status == FAILED:
+        reason = "payment_failed"
+    elif status == CANCELLED:
+        reason = "payment_cancelled"
+    elif status == REFUNDED:
+        reason = "payment_refunded"
+    elif not has_access:
+        reason = "payment_not_active"
+    return {
+        "payment_id": payment_id,
+        "plan_id": plan_id,
+        "plan_name": payment.get("plan_name"),
+        "kind": payment.get("kind"),
+        "status": status,
+        "amount_krw": int(payment.get("amount_krw") or 0),
+        "refunded_krw": int(payment.get("refunded_krw") or 0),
+        "has_access": has_access,
+        "reason": reason,
+        "entitlements": list(PLAN_ENTITLEMENTS.get(str(plan_id), ())) if has_access else [],
+        "free_safety_info": True,
+        "paid_at": payment.get("paid_at"),
+        "checked_at": _iso(at),
+    }
+
+
+def subscription_entitlement(sub: dict[str, Any], *, at: datetime | None = None) -> dict[str, Any]:
+    """구독 1건의 이용 권한을 기준일(at, 기본 지금 KST)로 판정한다.
+
+    - active: 지금 이용 중(next_billing_on이 지났으면 기간 만료로 본다)
+    - cancelled: access_until까지는 이용 유지, 그 뒤에는 권한 없음(subscription_period_ended)
+    """
+    moment = at or now()
+    today = moment.astimezone(KST).date() if moment.tzinfo else moment.date()
+    status = sub.get("status")
+    access_until = as_date(sub.get("access_until"))
+    in_period = access_until is None or today <= access_until
+    if status == "active":
+        has_access = in_period
+        reason = None if has_access else "subscription_period_ended"
+    elif status == "cancelled":
+        has_access = in_period
+        reason = None if has_access else "subscription_period_ended"
+    else:
+        has_access = False
+        reason = "subscription_not_active"
+    return {
+        "subscription_id": sub.get("subscription_id"),
+        "plan_id": sub.get("plan_id"),
+        "status": status,
+        "has_access": has_access,
+        "reason": reason,
+        "access_until": sub.get("access_until"),
+        "cancel_at_period_end": bool(sub.get("cancel_at_period_end")),
+        "next_billing_on": sub.get("next_billing_on"),
+        "entitlements": list(PLAN_ENTITLEMENTS.get(str(sub.get("plan_id")), ()))
+        if has_access
+        else [],
+        "checked_on": today.isoformat(),
+    }
+
+
+def verify_webhook_signature(secret: str, payload: bytes, signature: str | None) -> bool:
+    """HMAC-SHA256(raw body, secret) 서명 검증. 형식: ``sha256=<hex>`` (접두사 생략 허용)."""
+    if not secret or not signature:
+        return False
+    given = str(signature).strip()
+    if given.lower().startswith("sha256="):
+        given = given[len("sha256=") :]
+    expected = hmac.new(secret.encode("utf-8"), payload, hashlib.sha256).hexdigest()
+    return hmac.compare_digest(expected, given)
+
+
+def apply_webhook_event(reg, event: dict[str, Any]) -> dict[str, Any]:
+    """PG Webhook 이벤트 1건을 상태 머신에 반영한다(멱등키: event_id).
+
+    - 같은 event_id가 이미 처리됐으면 상태를 또 바꾸지 않고 처음 결과를 돌려준다(duplicate=True)
+    - 서명 검증은 호출 전(API)에서 한다. 이 함수는 검증된 이벤트만 받는다
+    - 상태 전이 규칙을 벗어나는 이벤트(이미 환불된 결제에 취소 등)는 409를 전파하지 않고
+      ``ignored=True``로 기록하고 200을 돌려준다(PG가 같은 이벤트를 반복 전송하지 않게)
+    """
+    event_id = str(event.get("event_id") or "").strip()
+    if not event_id:
+        raise BillingError(422, "event_id_required", "Webhook 이벤트에 event_id가 필요해요")
+    if len(event_id) > 200:
+        raise BillingError(422, "invalid_event_id", "event_id는 200자 이하여야 해요")
+    etype = str(event.get("type") or "").strip()
+    if etype not in WEBHOOK_EVENT_TYPES:
+        raise BillingError(
+            422,
+            "unknown_event_type",
+            f"알 수 없는 Webhook 이벤트예요: {etype}",
+            {"allowed_event_types": list(WEBHOOK_EVENT_TYPES)},
+        )
+    at = _iso()
+    with reg.lock:
+        hit = reg.get(COLLECTION_WEBHOOK, event_id)
+        if hit is not None:
+            return {**hit, "duplicate": True, "processed": False, "idempotent_replay": True}
+        result: dict[str, Any] = {
+            "event_id": event_id,
+            "type": etype,
+            "received_at": at,
+            "processed": False,
+            "ignored": False,
+            "duplicate": False,
+            "idempotent_replay": False,
+        }
+        try:
+            if etype.startswith("payment."):
+                payment_id = str(event.get("payment_id") or "").strip()
+                if not payment_id:
+                    raise BillingError(
+                        422, "payment_id_required", "결제 Webhook 이벤트에 payment_id가 필요해요"
+                    )
+                payment = _require_payment(reg, payment_id)
+                principal = payment["owner_principal"]
+                if etype == "payment.approved":
+                    out = approve_payment(
+                        reg,
+                        payment_id,
+                        principal=principal,
+                        amount_krw=event.get("amount_krw"),
+                    )
+                elif etype == "payment.failed":
+                    out = fail_payment(
+                        reg, payment_id, principal=principal, reason=event.get("reason")
+                    )
+                elif etype == "payment.cancelled":
+                    out = cancel_payment(
+                        reg,
+                        payment_id,
+                        principal=principal,
+                        reason=event.get("reason"),
+                        idempotency_key=event.get("idempotency_key"),
+                    )
+                else:  # payment.refunded
+                    out = refund_payment(
+                        reg,
+                        payment_id,
+                        principal=principal,
+                        amount_krw=event.get("amount_krw"),
+                        reason=event.get("reason"),
+                        idempotency_key=event.get("idempotency_key") or f"webhook:{event_id}",
+                    )
+                result.update(
+                    {
+                        "payment_id": payment_id,
+                        "plan_id": out.get("plan_id"),
+                        "status": out.get("status"),
+                        "amount_krw": out.get("amount_krw"),
+                        "refunded_krw": out.get("refunded_krw"),
+                        "processed": True,
+                        "changed": bool(out.get("changed", True)),
+                    }
+                )
+            else:  # subscription.cancelled
+                subscription_id = str(event.get("subscription_id") or "").strip()
+                if not subscription_id:
+                    raise BillingError(
+                        422,
+                        "subscription_id_required",
+                        "구독 Webhook 이벤트에 subscription_id가 필요해요",
+                    )
+                sub = reg.get(COLLECTION_SUBSCRIPTION, subscription_id)
+                if sub is None:
+                    raise BillingError(
+                        404, "subscription_not_found", f"구독을 찾을 수 없어요: {subscription_id}"
+                    )
+                out = cancel_subscription(reg, subscription_id, principal=sub["owner_principal"])
+                result.update(
+                    {
+                        "subscription_id": subscription_id,
+                        "status": out.get("status"),
+                        "access_until": out.get("access_until"),
+                        "processed": True,
+                        "changed": bool(out.get("changed", True)),
+                    }
+                )
+        except BillingError as e:
+            if e.status != 409:
+                raise
+            result.update(
+                {
+                    "processed": False,
+                    "ignored": True,
+                    "ignored_reason": e.code,
+                    "detail": e.detail,
+                }
+            )
+        reg.put(COLLECTION_WEBHOOK, event_id, result)
+        return result
+
+
 __all__ = [
     "ALLOWED_TRANSITIONS",
     "BillingError",
     "CATALOG_VERSION",
+    "COLLECTION_WEBHOOK",
     "PLANS",
     "PLANS_BY_ID",
+    "PLAN_ENTITLEMENTS",
     "STATUSES",
+    "WEBHOOK_EVENT_TYPES",
+    "apply_webhook_event",
     "approve_payment",
     "cancel_payment",
     "cancel_subscription",
     "create_payment",
     "create_subscription",
+    "entitlement_status",
     "fail_payment",
     "get_payment",
     "list_payments",
@@ -926,4 +1164,6 @@ __all__ = [
     "payment_receipt",
     "plan_catalog",
     "refund_payment",
+    "subscription_entitlement",
+    "verify_webhook_signature",
 ]

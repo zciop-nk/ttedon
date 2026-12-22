@@ -13,13 +13,17 @@
 - POST   /api/billing/subscriptions                      구독 시작(구독 플랜만)
 - DELETE /api/billing/subscriptions/{subscription_id}   해지(다음 결제일까지 이용·이후 청구 없음)
 - POST   /api/billing/subscriptions/{subscription_id}/cancel
+- POST   /api/billing/webhook                           PG Webhook(서명 검증 + event_id 멱등)
 
 실제 PG는 연결되지 않았다. 상태를 바꾸는 결제·구독 요청은 ``PAYMENT_TEST_MODE=true``에서만
 동작하고 기본(false)에서는 ``501 payment_not_configured``다. 카탈로그·조회는 언제나 읽을 수 있다.
+Webhook은 ``BILLING_WEBHOOK_SECRET``으로 서명(X-Webhook-Signature: sha256=<hex>)을 검증하고,
+비밀값이 비어 있으면 503 webhook_not_configured(fail-closed)다.
 """
 
 from __future__ import annotations
 
+import json
 from typing import Any
 
 from fastapi import APIRouter, Request
@@ -339,5 +343,44 @@ def cancel_billing_subscription(subscription_id: str, request: Request):
         return billing_service.cancel_subscription(
             _registry(request), subscription_id, principal=principal
         )
+    except BillingError as e:
+        return _fail(e)
+
+
+# ---------------------------------------------------------------- PG Webhook
+
+
+def _webhook_secret() -> str:
+    return (getattr(get_settings(), "billing_webhook_secret", "") or "").strip()
+
+
+@router.post("/billing/webhook")
+async def billing_webhook(request: Request):
+    """PG Webhook — 서명(HMAC-SHA256) 검증 후 event_id로 멱등 처리한다.
+
+    세션/로그인이 아니라 서명이 인증이다. 비밀값이 비어 있으면 어떤 이벤트도 처리하지 않는다.
+    """
+    secret = _webhook_secret()
+    if not secret:
+        return _err(
+            503,
+            "webhook_not_configured",
+            "Webhook 서명 비밀값(BILLING_WEBHOOK_SECRET)이 설정되지 않아 이벤트를 처리하지 않아요",
+            real_pg_connected=False,
+        )
+    raw = await request.body()
+    signature = request.headers.get("x-webhook-signature") or request.headers.get(
+        "x-billing-signature"
+    )
+    if not billing_service.verify_webhook_signature(secret, raw, signature):
+        return _err(401, "invalid_signature", "Webhook 서명이 올바르지 않아요")
+    try:
+        event = json.loads(raw.decode("utf-8"))
+    except (UnicodeDecodeError, ValueError):
+        return _err(422, "invalid_payload", "Webhook 본문이 JSON이 아니에요")
+    if not isinstance(event, dict):
+        return _err(422, "invalid_payload", "Webhook 본문은 JSON 객체여야 해요")
+    try:
+        return billing_service.apply_webhook_event(_registry(request), event)
     except BillingError as e:
         return _fail(e)
