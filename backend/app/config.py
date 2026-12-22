@@ -124,6 +124,10 @@ class Settings(BaseSettings):
     max_sessions: int = 500  # 꽉 차면 새 세션을 거절(503). 쓰는 세션은 밀어내지 않음
     session_create_limit: int = 10  # 같은 IP에서 session_create_window_s 동안 만들 수 있는 수
     session_create_window_s: int = 600
+    # 비회원 안심 점검(/api/check/analyze) 남용 방지 — 세션/IP당 분당·시간당 슬라이딩 창.
+    # 넘으면 429 rate_limited. 환경변수 CHECK_ANALYZE_RATE_LIMIT_PER_MIN/HOUR로 조절한다
+    check_analyze_rate_limit_per_min: int = Field(default=20, ge=1, le=10_000)
+    check_analyze_rate_limit_per_hour: int = Field(default=120, ge=1, le=100_000)
     # 앞단 프록시 수(최대 몇 칸까지 X-Forwarded-For를 거슬러 볼지). 0 = 직접 노출(접속 IP 사용)
     trusted_proxy_hops: int = Field(default=0, ge=0, le=5)
     # 믿는 프록시 주소 대역 (예: ["10.0.0.0/8"]). 접속한 쪽이 이 대역일 때만 헤더를 보고,
@@ -205,6 +209,11 @@ class Settings(BaseSettings):
     voice_allow_paid_fallback: bool = False
     # /api/check/{id}/unlock 테스트·모의 전용 게이트. 기본 false → 501 payment_not_configured
     payment_test_mode: bool = False
+    # 비회원 안심 점검(/api/check) 임시 보관 TTL(초). 비회원 점검은 영속 저장하지 않고
+    # 이 시간 동안만 프로세스 메모리에 두며(소유 브라우저 쿠키에 묶음), 지나면 만료(410)로 삭제한다
+    guest_check_ttl_s: int = Field(default=1800, ge=30, le=86400)
+    # PG 결제 Webhook 서명 검증 비밀값(HMAC-SHA256). 비우면 Webhook을 받지 않는다(fail-closed)
+    billing_webhook_secret: str = ""
     # GET /api/usage/summary 관리자 전체 집계용 X-Admin-Token 값. 비우면 관리자 조회 비활성
     usage_admin_token: str = ""
     pending_confirmation_ttl_s: int = 600  # 확인 카드 유효 시간(10분)
