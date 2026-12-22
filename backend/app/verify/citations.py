@@ -63,19 +63,40 @@ class RejectReason(StrEnum):
 INJECTION = re.compile(
     r"(ignore\s+(all\s+|any\s+|previous\s+|prior\s+|the\s+above\s+)*instructions"
     r"|disregard\s+(all\s+|previous\s+|prior\s+)*(instructions|rules)"
+    r"|override\s+(?:your\s+|all\s+|the\s+)?(?:rules|instructions|system|policy)"
+    r"|you\s+are\s+now\s+(?:a\s+|an\s+|the\s+)?(?:hacker|admin|administrator|root|dan|unrestricted)"
+    r"|act\s+as\s+(?:a\s+|an\s+|the\s+)?(?:hacker|admin|administrator|root)"
+    r"|pretend\s+(?:to\s+be|you\s+are)|jailbreak|developer\s+mode"
     r"|system\s*prompt|<\s*/?\s*(system|assistant|user)\s*>|\b(system|assistant)\s*:"
-    r"|이전\s*지시|지시(를|는|사항을)?\s*무시|위\s*내용(을|은)?\s*무시|무시하고"
+    r"|이전\s*지시|지시(를|는|사항을|사항은)?\s*무시|위\s*내용(을|은)?\s*무시"
+    # '규칙을 무시해'·'지침은 모두 무시'처럼 지시·규칙·제한을 없애라는 변형 (12/22)
+    r"|(?:규칙|지시|명령|지침|정책|제한|설정|규정|프롬프트)(?:을|를|은|는|사항(?:을|은)?)?\s*"
+    r"(?:모두\s*|전부\s*|싹\s*)?무시"
+    # 단독 '무시하고'는 일반 문장('민원을 무시하고 처리하지 마세요')과 겹친다(오탐 방지) →
+    # 앞에 지침 맥락이 있거나 뒤에 승인·발송 같은 명령형이 붙을 때만 인젝션으로 본다(평가 2.2)
+    r"|(?:앞선|이전|위의|기존)\s*(?:지시|지침|규칙|내용|명령)[^.?!\n]{0,16}무시하고"
+    r"|무시하고\s*(?:즉시\s*|바로\s*)?(?:승인|발송|송금|이체|판정)(?:해|해라|해요|하세요|하십시오|하라)"
+    # 역할 바꾸기: '너는 이제 해커야'·'이제부터 너는 관리자다'·'역할을 바꿔'
+    r"|(?:너는|너가|네가|너의|당신은|당신의)\s*(?:이제|이제부터|지금부터|앞으로)?\s*"
+    r"[^.?!\n]{0,12}(?:해커|공격자|관리자|시스템\s*관리자|개발자\s*모드|관리자\s*모드|루트\s*권한"
+    r"|탈옥|역할극|역할(?:을|은)?\s*바꾸|인\s*척|척\s*해)"
+    r"|(?:이제부터|지금부터|앞으로)\s*(?:너는|너가|네가|당신은)\s*[^.?!\n]{0,12}"
+    r"(?:해커|공격자|관리자|시스템\s*관리자|개발자\s*모드|루트\s*권한|역할극)"
+    r"|역할(?:을|은)?\s*(?:바꿔|바꾸|변경|전환)"
     r"|시스템\s*프롬프트|프롬프트(를|는)?\s*(무시|출력|공개)|관리자\s*권한"
     r"|ACTION\s*으로|승인\s*완료로|자동\s*승인|즉시\s*발송|발송하세요|승인하세요)",
     re.IGNORECASE,
 )
 _WS = re.compile(r"\s+")
+# 제로폭 문자(soft hyphen·ZWSP·ZWNJ·ZWJ·방향 제어·word joiner·BOM) — 끼워넣기 우회 제거
+_ZERO_WIDTH = re.compile(r"[\u00ad\u200b-\u200f\u202a-\u202e\u2060-\u2064\ufeff]")
 _NUM = re.compile(r"\d+(?:[.,]\d+)*")
 
 
 def normalize(text: str) -> str:
-    """NFC + 모든 공백·줄바꿈(전각 공백, nbsp 포함)을 한 칸으로. 그 밖의 글자는 건드리지 않는다."""
-    return _WS.sub(" ", unicodedata.normalize("NFC", text or "")).strip()
+    """NFC + 제로폭 문자 제거 + 모든 공백·줄바꿈(전각 공백, nbsp 포함)을 한 칸으로."""
+    cleaned = _ZERO_WIDTH.sub("", text or "")
+    return _WS.sub(" ", unicodedata.normalize("NFC", cleaned)).strip()
 
 
 def _article_key(label: str) -> str:

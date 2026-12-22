@@ -165,6 +165,10 @@ async def upload_intake(
                 status_code=e.status,
                 headers={"Retry-After": str(e.retry_after)},
             )
+        from app.usage.service_budget import usage_hook
+
+        # 전역 소진은 provider(_call)에서 이미 차감했으니 여기서는 사용자별 카운터만 남긴다
+        usage_hook(store, "ocr_calls", 1, settings=settings, charge_global=False)
     # 3. 촬영 이미지 회전·리사이즈·흐림/잘림 점사
     quality = None
     parse_bytes = data
@@ -193,6 +197,11 @@ async def upload_intake(
                 status_code=e.status,
                 headers={"Retry-After": str(e.retry_after)},
             )
+        extra_pages = max(int(billable) - 1, 0)
+        if extra_pages:
+            from app.usage.service_budget import usage_hook
+
+            usage_hook(store, "ocr_calls", extra_pages, settings=settings, charge_global=False)
     parsed_pages = getattr(parsed, "pages", None) or []
     parsed_status = getattr(parsed, "ocr_status", None) or (
         ocr.OCR_STUB_TEXT if (parsed.text or "").strip() else ocr.OCR_PENDING

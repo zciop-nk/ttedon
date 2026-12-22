@@ -46,6 +46,18 @@
     "message": {
       "title": "Message",
       "type": "string"
+    },
+    "source_kind": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Source Kind"
     }
   },
   "required": [

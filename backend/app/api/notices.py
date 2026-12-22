@@ -47,9 +47,10 @@ def post_notice(
             raise HTTPException(404, f"이용권 없음: {data.pass_id}")
         if (
             data.corrects_notice_id is not None
-            and store.case_for_notice(data.pass_id, data.corrects_notice_id) is None
+            and store.prior_notice_case_id(data.pass_id, data.corrects_notice_id) is None
         ):
             # 다른 세션·이용권 여부를 노출하지 않고, 접수와 무효화 전에 차단한다.
+            # 원본 그래프가 아직 끝나지 않았어도(접수만 됐어도) 같은 이용권의 정정은 받는다.
             raise HTTPException(404, "이 이용권에서 정정할 원래 공지를 찾지 못했어요.")
         trust = data.source_trust
         if get_settings().production_mode or (

@@ -12,7 +12,7 @@ import { Fold, State } from "./flow";
 import { NoticeList } from "./notice-list";
 import { Chip, Dec } from "./ui";
 import { api, errorMessage, v15, type LoanView } from "@/lib/api";
-import { isDecisionLine, isLoanCaseId, recordDetail, recordLabel } from "@/lib/inbox";
+import { isDecisionLine, isLoanCaseId, recordDetail, recordLabel, sourceBadge } from "@/lib/inbox";
 import { ROUTE_LABEL } from "@/lib/presentation";
 import { MOCK_SEND_NOTICE } from "@/lib/copy";
 import type { Case, OutboxItem, Record as Log } from "@/lib/types";
@@ -58,6 +58,8 @@ export function RecordsView({ initial }: { initial: F }) {
   if (error) return shell(<div className="td-err" role="alert">{error}</div>);
   if (!data) return shell(<p className="sub" role="status">기록을 불러오고 있어요.</p>);
   const dec = new Map(data.cases.map((c) => [c.case_id, c.decision]));
+  // 개정 사건의 기록에도 같은 판정 배지를 붙인다 (목록은 기존 카드 한 장으로 합쳐 보여 줌)
+  for (const c of data.cases) if (c.latest_case_id) dec.set(c.latest_case_id, c.decision);
   const rows = data.logs.filter((r) => f === "all" || (f !== "outbox" && r.kind === "decided" && r.case_id && dec.get(r.case_id) === f));
   return shell(<>
     <div className="filters" role="tablist" aria-label="기록 종류">
@@ -80,7 +82,9 @@ f === "outbox" ? <>
           <div className="audit-row" style={{ display: "grid", gridTemplateColumns: "44px 1fr", gap: 8, padding: "12px 0", borderTop: "1px solid var(--line-2)" }}>
             <time className="cap num">{time(r.at)}</time>
             <div><b style={{ fontSize: 15, lineHeight: 1.5 }}>{(() => { const href = recordHref(r.case_id, data.loanOf); return href ? <Link href={href}>{recordLabel(r)}</Link> : recordLabel(r); })()}</b>
-              {isDecisionLine(r) && k && <div className="srow" style={{ marginTop: 6 }}><Dec d={k} /></div>}
+              {(isDecisionLine(r) && k || sourceBadge(r.source_kind)) && <div className="srow" style={{ marginTop: 6, display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
+                {isDecisionLine(r) && k && <Dec d={k} />}
+                {sourceBadge(r.source_kind) && <Chip tone="line">{sourceBadge(r.source_kind)}</Chip>}</div>}
               {recordDetail(r) && <details className="rec-detail"><summary>자세한 기록</summary><p>{recordDetail(r)}</p></details>}</div>
           </div></li>; })}</ul>
         : <State face="E11" title={data.logs.length ? "여기에 맞는 기록이 없어요" : "아직 기록이 없어요"}>{data.logs.length ? "다른 종류를 골라 보세요." : "약속을 등록하면 떼돈이 한 일을 시간순으로 남겨요."}</State>}

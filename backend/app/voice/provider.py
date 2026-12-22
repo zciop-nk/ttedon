@@ -309,7 +309,9 @@ def make_voice_provider(settings: Any) -> STTProvider & TTSProvider:
 
     - ``auto``(기본): **VOICE_SERVER_URL이 있으면 remote → local(설치됨) → stub**
       (독립 음성 서버 우선, 유료 OpenAI 자동 전환 없음).
-      URL이 없으면 예전처럼 로컬 오픈소스(faster-whisper+MeloTTS가 둘 다 설치됨) → OpenAI 키 → stub.
+      URL이 없으면 로컬 오픈소스(faster-whisper+MeloTTS가 둘 다 설치됨) → stub.
+      OpenAI 키가 있어도 ``VOICE_ALLOW_PAID_FALLBACK=true``가 아니면
+      유료 OpenAI를 자동 선택하지 않는다(기본 false → stub, 운영 API는 503 voice_not_configured).
       학교(학원) 키처럼 음성 모델이 404인 키여도, 로컬 패키지가 있으면 무료 로컬을 먼저 쓴다.
     - ``local``: 오픈소스 로컬만(패키지가 없으면 503 voice_local_unavailable → 화면은 브라우저 음성)
     - ``remote``: 독립 음성 서버만(URL이 없으면 stub; 운영에서는 503 voice_not_configured).
@@ -331,7 +333,10 @@ def make_voice_provider(settings: Any) -> STTProvider & TTSProvider:
     if choice == "auto" and _local_available():
         return _make_local(settings)
     key = getattr(settings, "openai_api_key", "") or ""
-    if key:
+    # 유료 폴백은 명시적 선택(VOICE_PROVIDER=openai) 또는 VOICE_ALLOW_PAID_FALLBACK=true일 때만.
+    # 기본 false면 auto에서 무료(서버·로컬)가 없어도 OpenAIVoiceProvider를 자동 선택하지 않는다.
+    allow_paid = choice == "openai" or bool(getattr(settings, "voice_allow_paid_fallback", False))
+    if key and allow_paid:
         return OpenAIVoiceProvider(
             key,
             stt_model=getattr(settings, "voice_stt_model", "gpt-4o-mini-transcribe"),

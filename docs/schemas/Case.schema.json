@@ -327,6 +327,23 @@
       "default": null,
       "title": "Supersedes Case Id"
     },
+    "card_update": {
+      "default": false,
+      "title": "Card Update",
+      "type": "boolean"
+    },
+    "latest_case_id": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Latest Case Id"
+    },
     "created_at": {
       "format": "date-time",
       "title": "Created At",

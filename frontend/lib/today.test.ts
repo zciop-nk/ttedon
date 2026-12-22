@@ -21,6 +21,14 @@ test("같은 단계 안에서는 서버 순번을 따름", () => {
 test("먼 기한·끝난 약속·아직 안 지난 환불은 오늘 할 일이 아님", () => {
   assert.equal(run({ loans: [loan("2027-01-25"), loan("2026-12-01", "completed")], refunds: [refund({ expected_refund_on: "2027-01-25", checked_event_id: null }), refund({ status: "partial", expected_refund_on: "2027-01-25" })] }).length, 0);
 });
+test("이번 기한을 거절한 차용 카드는 홈 활성 카드에서 빠짐 (UI-01)", () => {
+  const near = loan("2026-12-24");
+  assert.equal(run({ loans: [near] }).length, 1);
+  assert.equal(run({ loans: [{ ...near, deadline_declined: true }] }).length, 0);
+  // 다른 약속은 그대로 남는다
+  const other = loan("2026-12-23");
+  assert.equal(run({ loans: [{ ...near, deadline_declined: true }, other] }).length, 1);
+});
 test("미룬 확인은 그날이 되면 다시 나옴", () => {
   assert.equal(run({ refunds: [refund({ status: "later", snooze_until: "2026-12-25" })] }).length, 0);
   assert.equal(run({ refunds: [refund({ status: "later", snooze_until: today })] }).length, 1);

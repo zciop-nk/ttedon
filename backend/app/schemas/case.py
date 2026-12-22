@@ -123,6 +123,10 @@ class Case(Schema):
     # 확인된 목표에 따른 추천 (예: 승계 공지의 계속 이용/이용 종료). 추정하지 않고 없으면 None
     recommendation: str | None = None
     supersedes_case_id: str | None = None  # 정정으로 다시 판단한 경우 이전 사건
+    # 정정·새 사실로 기존 카드를 갱신한 사건인가 (S03 · S08-B-new). 목록(GET /api/cases)은
+    # 이 사건을 기존 카드 한 장으로 합쳐 보여 주고, 최신 개정 사건 상세는 latest_case_id로 가리킨다.
+    card_update: bool = False
+    latest_case_id: str | None = None
     created_at: datetime
 
 
@@ -145,6 +149,9 @@ class Record(Schema):
     kind: RecordKind
     at: datetime
     message: str
+    # 이 기록이 나온 사건의 출처 (GET /api/records가 채운다): manual | replay | internal.
+    # UI-09 출처 배지 — 실제 수신·직접 입력과 예제 재생, 자동 점검을 구분해 보여 준다.
+    source_kind: str | None = None
 
 
 class OutboxItem(Schema):
@@ -165,6 +172,7 @@ class ProgressStep(StrEnum):
     RULES_SEARCH = "rules.search"
     VERIFY_DONE = "verify.done"
     DRAFT_READY = "draft.ready"
+    BALANCE_DONE = "balance.done"  # 차용 상환·취소로 잔액을 실제로 다시 계산했을 때 (UI-12)
     CASE_DONE = "case.done"  # 끝. detail에 판정 (ACTION/SILENT/HOLD)
     CASE_ERROR = "case.error"  # 실패. detail에 이유. 화면은 다시 시도 안내
 

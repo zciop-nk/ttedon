@@ -32,6 +32,7 @@ export type Case = {
   "checklist"?: (string)[];
   "draft_ids"?: (string)[];
   "supersedes_case_id"?: string | null;
+  "latest_case_id"?: string | null;
   "created_at": string;
 };
 
@@ -314,7 +315,7 @@ export type ProgressEvent = {
   "detail"?: string;
 };
 
-export type ProgressStep = "event.received" | "precheck.done" | "contract.read" | "rules.search" | "verify.done" | "draft.ready" | "case.done" | "case.error";
+export type ProgressStep = "event.received" | "precheck.done" | "contract.read" | "rules.search" | "verify.done" | "draft.ready" | "balance.done" | "case.done" | "case.error";
 
 export type ReasonCode = "backlog_at_start" | "already_resolved" | "duplicate_notice" | "other_branch" | "no_remaining_sessions" | "short_suspension_no_impact" | "not_relevant" | "missing_notice_source" | "missing_contract_info" | "status_conflict" | "citation_not_verified" | "branch_unclear" | "closure_with_remaining" | "correction_received" | "status_closed_no_notice" | "newer_notice_exists" | "all_routes_resolved" | "no_impact" | "no_new_facts" | "unrelated_event" | "semantic_duplicate" | "agreement_unconfirmed" | "event_order_uncertain" | "execution_failed" | "impact_unknown" | "evidence_conflict" | "suspension_affects_agreement" | "succession_notice" | "expiry_shortened";
 
@@ -324,6 +325,7 @@ export type Record = {
   "kind": RecordKind;
   "at": string;
   "message": string;
+  "source_kind"?: "manual" | "replay" | "internal" | null;
 };
 
 export type RecordKind = "notice_received" | "decided" | "draft_ready" | "approved" | "rejected" | "invalidated" | "edited" | "mock_sent";

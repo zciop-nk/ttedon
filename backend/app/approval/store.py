@@ -78,6 +78,7 @@ class InMemoryStore:
         self.events: dict[str, list[ProgressEvent]] = defaultdict(list)
         self.runs: dict[str, tuple[RunStatus, str]] = {}  # case_id → (상태, 오류 이유)
         self.notice_seq: dict[str, int] = {}  # notice_id → 접수 순서
+        self.notice_acceptance: dict[str, tuple[str, str]] = {}  # notice_id → (pass_id, case_id)
         self.relevant_notice: dict[str, str] = {}  # pass_id → 기준 공지 (종료·승계·정정)
         self.run_pass: dict[str, str] = {}  # case_id → pass_id (처리 중 확인용)
         self.seen_hashes: dict[tuple[str, str], str] = {}  # (pass_id, notice_hash) → case_id
@@ -269,6 +270,25 @@ class InMemoryStore:
             None,
         )
 
+    def prior_notice_case_id(
+        self, pass_id: str, target: str, current: str | None = None
+    ) -> str | None:
+        """정정 대상 공지가 같은 이용권에 먼저 접수됐으면 그 사건 ID (S03 상태 전이).
+
+        원본 그래프가 아직 사건을 저장하기 전에 정정이 들어와도 접수 기록에서 찾는다.
+        current를 주면 그 공지보다 먼저 접수된 경우만 (같은 이용권·역순 연결 금지).
+        """
+        accepted = self.notice_acceptance.get(target)
+        if accepted is None or accepted[0] != pass_id:
+            return None
+        if current is not None:
+            cur = self.notice_acceptance.get(current)
+            if cur is None or cur[0] != pass_id:
+                return None
+            if self.notice_seq[target] >= self.notice_seq[current]:
+                return None
+        return accepted[1]
+
     def running_for_pass(self, pass_id: str) -> bool:
         return any(
             st == "running" and self.run_pass.get(cid) == pass_id
@@ -283,6 +303,7 @@ class InMemoryStore:
         case_id = new_id("case")
         self.runs[case_id] = ("running", "")
         self.run_pass[case_id] = pass_id
+        self.notice_acceptance[notice.notice_id] = (pass_id, case_id)
         return case_id
 
     def record(self, kind: RecordKind, message: str, case_id: str | None = None) -> None:

@@ -5,7 +5,9 @@ import { useEffect, useState } from "react";
 import { CopyButton } from "@/components/submit-guide";
 import { Fold } from "@/components/td/flow";
 import { Dec, Guard } from "@/components/td/ui";
+import { Sheet } from "@/components/ui";
 import { DECISION_LABEL } from "@/lib/copy";
+import { PREVIEW_HELP, PREVIEW_NOTICE, PREVIEW_STICKERS, PREVIEW_TITLE } from "@/lib/preview-copy";
 import { errorMessage, v15, type LoanArtifact, type LoanView } from "@/lib/api";
 
 const REC: Record<string, string> = { retain_due_on: "기존 상환일 유지로 답하기", review_amendment: "날짜 변경 합의 검토" };
@@ -17,6 +19,7 @@ export function LoanTalk({ v, onChange }: { v: LoanView; onChange: () => void })
   const [note, setNote] = useState("");
   const [err, setErr] = useState("");
   const [arts, setArts] = useState<LoanArtifact[]>([]);
+  const [preview, setPreview] = useState<LoanArtifact | null>(null);
   const lastMessage = (v.cases ?? []).find((c) => c.meta.kind === "message" && !c.meta.invalidated);
   const artifactIds = (v.cases ?? []).flatMap((c) => c.case.artifact_ids ?? []).join(",");
   useEffect(() => {
@@ -56,11 +59,28 @@ export function LoanTalk({ v, onChange }: { v: LoanView; onChange: () => void })
     <h3 className="lbl-s">준비한 문구</h3>
     {arts.length ? arts.map((a) => <div key={a.artifact_id} className="card tight mt-8">
       <b>{a.title}</b><p className="sub mt-8" style={{ whiteSpace: "pre-wrap" }}>{a.body}</p>
-      {a.status === "mock_sent" ? <CopyButton text={a.body} label="문구 복사하기" /> : <div className="btn-row mt-12">
+      {a.status === "mock_sent" ? <div className="btn-row mt-12"><CopyButton text={a.body} label="문구 복사하기" />
+        <button type="button" className="btn sec sm" onClick={() => setPreview(a)}>{PREVIEW_TITLE}</button></div> : <div className="btn-row mt-12">
         <button type="button" className="btn sec sm" disabled={busy} onClick={() => go(() => v15.loanArtifactAct(a.artifact_id, "decline"), () => "이 문구는 쓰지 않을게요.")}>안 쓸래요</button>
         <button type="button" className="btn pri sm" disabled={busy} onClick={() => go(() => v15.loanArtifactAct(a.artifact_id, "approve"), () => "승인했어요. 실제로 보내지 않고 모의 보낸 편지함에만 저장했어요.")}>승인</button>
+        <button type="button" className="btn sec sm" onClick={() => setPreview(a)}>{PREVIEW_TITLE}</button>
       </div>}</div>)
       : <p className="sub">아직 없어요. 약속한 날이 다가오거나 상대의 말을 넣으면 여기에 준비해 둘게요.</p>}
     </Fold>
+    <Sheet open={!!preview} title={PREVIEW_TITLE} onClose={() => setPreview(null)}
+      footer={<button type="button" className="btn sec sj-btn--block" onClick={() => setPreview(null)}>닫기</button>}>
+      {preview && <div className="td">
+        <p className="sub">{PREVIEW_NOTICE}</p>
+        <div className="card tight mt-12">
+          <b>{preview.title}</b>
+          <p className="sub mt-8" style={{ whiteSpace: "pre-wrap" }}>{preview.body}</p>
+        </div>
+        <h3 className="lbl-s">스티커로 답하기</h3>
+        <div className="btn-row" role="group" aria-label="상대가 고를 수 있는 스티커 (미리보기)">
+          {PREVIEW_STICKERS.map((s) => <button key={s} type="button" className="btn sec sm" disabled>{s}</button>)}
+        </div>
+        <p className="help">{PREVIEW_HELP}</p>
+      </div>}
+    </Sheet>
   </>;
 }

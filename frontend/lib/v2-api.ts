@@ -1,0 +1,1140 @@
+/**
+ * 떼돈 2.0 프런트 API 클라이언트 (Track B).
+ *
+ * - 비회원 안심 점검: POST /api/check/analyze · GET /api/check/{id} · POST /api/check/{id}/share
+ *                     GET /api/r/{token} · POST /api/check/{id}/claim
+ * - 돈의 디지털 트윈: GET /api/twin/summary · POST /api/twin/simulate
+ * - 장터:             GET /api/market/listings · GET/POST /api/market/wanted
+ *                     GET /api/market/matches · GET /api/market/prices
+ *
+ * 원칙
+ * 1) 서버가 2xx + 올바른 JSON을 돌려준 뒤에만 결과를 돌려준다. 연결 실패(오프라인), 501, 404,
+ *    형식 오류는 모두 V2ApiError로 던져 화면이 '미연결/오류' 상태를 정직하게 보여 주게 한다.
+ *    실패를 빈 목록·0원·가짜 링크 같은 '성공'으로 바꾸지 않는다.
+ * 2) 점검·트윈 응답 타입은 projects/ttedon-track-c/backend/app/{check,twin}/service.py 의 실제
+ *    반환 모양과 1:1로 맞췄다. 장터(/api/market/*)는 백엔드 라우트가 아직 없어
+ *    docs/architecture/API_CONTRACT.md §2.3의 표준 계약으로 타입과 정규화만 정의했다.
+ * 3) 테스트(node --test)에서는 createV2Api({ baseUrl, fetch })로 가짜 fetch를 주입한다.
+ */
+
+export type FetchLike = (input: string, init?: RequestInit) => Promise<Response>;
+
+export type V2ErrorInfo = {
+  /** HTTP 상태. 0이면 서버에 닿지 못함(오프라인·연결 거부·시간 초과) */
+  status: number;
+  code: string;
+  title: string;
+  detail: string;
+  /** true면 서버 미연결 상태 — 화면은 '입력한 내용은 그대로 있어요' 같은 안내를 함께 보여 준다 */
+  disconnected: boolean;
+};
+
+export class V2ApiError extends Error {
+  status: number;
+  code: string;
+  data: Record<string, unknown>;
+  constructor(status: number, code: string, detail: string, data: Record<string, unknown> = {}) {
+    super(detail || code);
+    this.name = "V2ApiError";
+    this.status = status;
+    this.code = code;
+    this.data = data;
+  }
+}
+
+const DEFAULT_BASE = (process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000").replace(/\/$/, "");
+
+const isObj = (v: unknown): v is Record<string, unknown> =>
+  typeof v === "object" && v !== null && !Array.isArray(v);
+
+function readDetail(detail: unknown): string {
+  if (typeof detail === "string") return detail;
+  if (Array.isArray(detail)) {
+    return detail
+      .map((d) => (isObj(d) && typeof d.msg === "string" ? d.msg : typeof d === "string" ? d : ""))
+      .filter(Boolean)
+      .join(" · ");
+  }
+  return "";
+}
+
+function buildQuery(query?: Record<string, string | number | undefined | null>): string {
+  if (!query) return "";
+  const parts: string[] = [];
+  for (const [key, value] of Object.entries(query)) {
+    if (value === undefined || value === null || value === "") continue;
+    parts.push(`${encodeURIComponent(key)}=${encodeURIComponent(String(value))}`);
+  }
+  return parts.length ? `?${parts.join("&")}` : "";
+}
+
+/* ────────────────────────────── 점검 타입 ────────────────────────────── */
+
+export type CheckLevel = "red" | "amber" | "green";
+export type CheckVerification = "confirmed" | "estimated";
+
+export type CheckEvidence = { clause_id: string; title?: string; quote: string };
+
+export type CheckItem = {
+  id: string;
+  label: string;
+  level: CheckLevel;
+  status: string;
+  verification: CheckVerification;
+  locked?: boolean;
+  blurred?: boolean;
+  headline: string;
+  summary: string | null;
+  evidence: CheckEvidence[];
+  details: Record<string, unknown> | null;
+  basis_note: string | null;
+};
+
+export type CheckSummary = {
+  overall: CheckLevel;
+  headline: string;
+  caution_count: number;
+  red_count: number;
+  amber_count: number;
+  green_count: number;
+  confirmed_count: number;
+  estimated_count: number;
+};
+
+export type CheckPrivacy = {
+  mask_pii?: boolean;
+  raw_text_stored?: boolean;
+  raw_text_exposed?: boolean;
+  masked?: boolean;
+  core_mask_events?: number;
+  note?: string;
+};
+
+export type CheckUnlock = {
+  price_krw: number;
+  available: boolean;
+  endpoint: string;
+  payment_connected: boolean;
+  note: string;
+};
+
+export type CheckView = {
+  check_id: string;
+  created_at: string | null;
+  as_of: string | null;
+  source: string;
+  paid: boolean;
+  preview: boolean;
+  locked_count: number;
+  summary: CheckSummary;
+  items: CheckItem[];
+  privacy: CheckPrivacy;
+  ocr: Record<string, unknown>;
+  disclaimer: string;
+  unlock: CheckUnlock;
+};
+
+export type CheckAnalyzeInput = {
+  text?: string;
+  clauses?: { clause_id?: string; title?: string; text: string }[];
+  mask_pii?: boolean;
+  as_of?: string;
+};
+
+export type ShareLink = {
+  token: string;
+  path: string;
+  url: string;
+  created_at: string;
+  expires_at: string;
+  ttl_days: number;
+  views: number;
+};
+
+export type SharedReport = {
+  check_id: string;
+  as_of: string | null;
+  created_at: string | null;
+  summary: CheckSummary;
+  items: CheckItem[];
+  disclaimer: string;
+  privacy: { masked?: boolean; residual_pii_removed?: boolean };
+  title: string;
+  public: true;
+  token: string;
+  views: number;
+  expires_at: string | null;
+};
+
+export type ClaimResult = {
+  check_id: string;
+  claimed: boolean;
+  user_id: string;
+  saved_to_account: boolean;
+  check: CheckView;
+};
+
+/* ────────────────────────────── 트윈 타입 ────────────────────────────── */
+
+export type TwinPassItem = {
+  record_id: string;
+  record_type: "pass";
+  label: string;
+  product_name: string;
+  remaining_sessions: number | null;
+  value_krw: number | null;
+  estimated: boolean;
+  basis: string;
+  expires_on: string | null;
+  days_left: number | null;
+};
+
+export type TwinLoanItem = {
+  record_id: string;
+  record_type: "loan";
+  label: string;
+  counterparty_ref?: string;
+  due_on: string | null;
+  value_krw: number | null;
+  estimated: boolean;
+  basis: string;
+};
+
+export type TwinRefundItem = {
+  record_id: string | null;
+  record_type: "refund";
+  pass_id?: string | null;
+  label: string;
+  value_krw: number;
+  expected_refund_on: string | null;
+  status?: string | null;
+  estimated: boolean;
+  confirmed: boolean;
+  basis: string;
+  evidence_ref?: string | null;
+};
+
+export type TwinRiskItem = {
+  record_id: string;
+  record_type: "pass";
+  label: string;
+  remaining_sessions: number;
+  value_krw: number;
+  expires_on: string;
+  days_left: number;
+  estimated: boolean;
+  basis: string;
+};
+
+export type TwinSection<T> = {
+  label: string;
+  total_krw: number;
+  count: number;
+  estimated: boolean;
+  basis: string;
+  items: T[];
+  record_ids: string[];
+  note?: string;
+  unknown_count?: number;
+  confirmed?: boolean;
+  not_added_to_any_total?: boolean;
+};
+
+export type TwinSummary = {
+  as_of: string;
+  generated_at: string;
+  no_combined_total: boolean;
+  separation_note: string;
+  passes_remaining_value: TwinSection<TwinPassItem>;
+  loans_receivable: TwinSection<TwinLoanItem>;
+  loans_payable: TwinSection<TwinLoanItem>;
+  refunds_expected: TwinSection<TwinRefundItem>;
+  at_risk_30d: TwinSection<TwinRiskItem>;
+};
+
+export type TwinScenarioName = "current_pace" | "reduced" | "pause";
+
+export type TwinHorizon = {
+  horizon_days: number;
+  weekly_uses: number | null;
+  used_sessions: number | null;
+  unused_sessions: number | null;
+  expiring_sessions: number | null;
+  unused_expiry_value_krw: number | null;
+  expires_within_horizon: boolean | null;
+  basis: string;
+};
+
+export type TwinScenario = {
+  weekly_uses: number | null;
+  factor: number;
+  horizon_30d: TwinHorizon;
+  horizon_90d: TwinHorizon;
+};
+
+export type TwinBreakEven = {
+  weekly_uses_required: number | null;
+  possible_before_expiry: boolean | null;
+  reason: string | null;
+  basis: string;
+};
+
+export type TwinAlternative = {
+  id: "continue" | "pause" | "transfer" | "refund";
+  label: string;
+  estimated_recovery_krw: number | null;
+  requires_confirmation: boolean;
+  basis: string;
+  recommended?: boolean;
+  fee_krw?: number | null;
+  fee_known?: boolean;
+  fee_raw?: Record<string, unknown>;
+};
+
+export type TwinPassSimulation = {
+  pass_id: string;
+  business_name: string;
+  product_name: string;
+  as_of: string;
+  expires_on: string | null;
+  days_left: number | null;
+  total_sessions: number | null;
+  used_sessions: number | null;
+  remaining_sessions: number | null;
+  price_krw: number | null;
+  price_per_session_krw: number | null;
+  current_weekly_uses: number | null;
+  pace_source: string;
+  pace_basis: string;
+  scenarios: Record<TwinScenarioName, TwinScenario>;
+  break_even: TwinBreakEven;
+  alternatives: TwinAlternative[];
+  best_alternative: string | null;
+  notes: string[];
+};
+
+export type TwinSimulateResult = {
+  as_of: string;
+  passes: TwinPassSimulation[];
+  note?: string;
+};
+
+export type TwinSimulateInput = {
+  pass_id?: string;
+  as_of?: string;
+  current_weekly_uses?: number;
+};
+
+/* ────────────────────────────── 장터 타입 ────────────────────────────── */
+/*
+ * 실제 백엔드(projects/ttedon-track-c/backend/app/api/market.py · app/market/service.py)의
+ * 응답 모양과 1:1. 모든 /api/market/* 라우트는 세션 저장소(Store)를 쓰므로 세션 쿠키가 필요하다.
+ */
+
+export type MarketFlag = { code: string; label: string };
+
+export type MarketCheckLink = {
+  attached: boolean;
+  check_id?: string | null;
+  share_token?: string | null;
+  summary?: Record<string, unknown>;
+  masked?: boolean;
+};
+
+export type MarketListing = {
+  listing_id: string;
+  kind?: string;
+  status: string;
+  industry: string;
+  region: string;
+  district?: string | null;
+  neighborhood?: string | null;
+  business_name?: string | null;
+  branch?: string | null;
+  remaining_sessions?: number | null;
+  total_sessions?: number | null;
+  /** 매물이 적은 금액 = 희망가. 실거래 통계가 아니다 */
+  price?: number | null;
+  asking_price?: number | null;
+  original_price?: number | null;
+  price_per_session?: number | null;
+  expires_on?: string | null;
+  days_left?: number | null;
+  transfer_fee?: number | null;
+  transfer_fee_known?: boolean;
+  created_at?: string | null;
+  updated_at?: string | null;
+  /** expired · no_remaining · expiring_soon · fee_unknown — 화면은 문구를 그대로 쓴다 */
+  flags: MarketFlag[];
+  check?: MarketCheckLink | null;
+  description?: string | null;
+};
+
+export type MarketWanted = {
+  wanted_id: string;
+  kind?: string;
+  status: string;
+  industry: string;
+  region: string;
+  district?: string | null;
+  neighborhood?: string | null;
+  /** 양수 희망 최대 예산 (희망가) — 실거래 통계가 아니다 */
+  max_budget?: number | null;
+  min_remaining_sessions?: number | null;
+  max_price_per_session?: number | null;
+  min_days_left?: number | null;
+  created_at?: string | null;
+  updated_at?: string | null;
+  description?: string | null;
+};
+
+/** POST /api/market/wanted — WantedIn(extra=forbid). industry·region은 필수 */
+export type WantedInput = {
+  industry: string;
+  region: string;
+  district?: string;
+  neighborhood?: string;
+  max_budget?: number;
+  min_remaining_sessions?: number;
+  max_price_per_session?: number;
+  min_days_left?: number;
+  description?: string;
+};
+
+export type MarketMatch = {
+  listing_id: string;
+  wanted_id: string;
+  score: number;
+  max_score: number;
+  breakdown: Record<string, number>;
+  reasons: string[];
+  listing: MarketListing;
+  wanted: MarketWanted;
+};
+
+export type MarketStats = { median: number; min: number; max: number; sample_count: number };
+
+export type MarketPriceGroup = {
+  region: string;
+  industry: string;
+  sample_count: number;
+  price_per_session: MarketStats;
+  asking_price: MarketStats;
+  median_price_per_session: number;
+  range_price_per_session: { min: number; max: number };
+  basis?: string | null;
+};
+
+/** GET /api/market/prices — 표본이 0건이면 status="insufficient_data" + groups=[] (숫자를 지어내지 않는다) */
+export type MarketPrices = {
+  status: "ok" | "insufficient_data";
+  reason?: string | null;
+  sample_count: number;
+  as_of: string;
+  groups: MarketPriceGroup[];
+  note?: string | null;
+};
+
+export type MarketList<T> = {
+  items: T[];
+  count: number;
+  as_of?: string | null;
+  max_score?: number;
+  method?: string | null;
+};
+
+export type MarketQuery = {
+  industry?: string;
+  region?: string;
+  district?: string;
+  neighborhood?: string;
+  maxBudget?: number;
+  minPrice?: number;
+  maxPrice?: number;
+  minRemainingSessions?: number;
+  hasCheck?: boolean;
+};
+
+/* ────────────────────────────── 응답 검증 ────────────────────────────── */
+
+function invalid(what: string): never {
+  throw new V2ApiError(200, "invalid_response", `${what} 응답 형식이 올바르지 않아요`, {});
+}
+
+function isLevel(v: unknown): v is CheckLevel {
+  return v === "red" || v === "amber" || v === "green";
+}
+
+function parseCheckItem(v: unknown): CheckItem {
+  if (!isObj(v) || typeof v.id !== "string" || typeof v.label !== "string" || !isLevel(v.level)) {
+    invalid("점검 항목");
+  }
+  const evidence = Array.isArray(v.evidence)
+    ? v.evidence.filter(isObj).map((e) => ({
+        clause_id: typeof e.clause_id === "string" ? e.clause_id : "",
+        title: typeof e.title === "string" ? e.title : undefined,
+        quote: typeof e.quote === "string" ? e.quote : "",
+      }))
+    : [];
+  return {
+    id: v.id,
+    label: v.label,
+    level: v.level,
+    status: typeof v.status === "string" ? v.status : v.level === "red" ? "risk" : v.level === "amber" ? "caution" : "ok",
+    verification: v.verification === "confirmed" ? "confirmed" : "estimated",
+    locked: v.locked === true,
+    blurred: v.blurred === true,
+    headline: typeof v.headline === "string" ? v.headline : "",
+    summary: typeof v.summary === "string" ? v.summary : null,
+    evidence,
+    details: isObj(v.details) ? v.details : null,
+    basis_note: typeof v.basis_note === "string" ? v.basis_note : null,
+  };
+}
+
+function parseCheckSummary(v: unknown): CheckSummary {
+  if (!isObj(v) || !isLevel(v.overall)) invalid("점검 요약");
+  const n = (x: unknown) => (typeof x === "number" && Number.isFinite(x) ? x : 0);
+  return {
+    overall: v.overall,
+    headline: typeof v.headline === "string" ? v.headline : "",
+    caution_count: n(v.caution_count),
+    red_count: n(v.red_count),
+    amber_count: n(v.amber_count),
+    green_count: n(v.green_count),
+    confirmed_count: n(v.confirmed_count),
+    estimated_count: n(v.estimated_count),
+  };
+}
+
+function parseCheckView(data: unknown): CheckView {
+  if (!isObj(data) || typeof data.check_id !== "string" || !Array.isArray(data.items) || !isObj(data.summary)) {
+    invalid("점검");
+  }
+  const unlock = isObj(data.unlock) ? data.unlock : {};
+  return {
+    check_id: data.check_id,
+    created_at: typeof data.created_at === "string" ? data.created_at : null,
+    as_of: typeof data.as_of === "string" ? data.as_of : null,
+    source: typeof data.source === "string" ? data.source : "text",
+    paid: data.paid === true,
+    preview: data.preview !== false,
+    locked_count: typeof data.locked_count === "number" ? data.locked_count : 0,
+    summary: parseCheckSummary(data.summary),
+    items: data.items.map(parseCheckItem),
+    privacy: isObj(data.privacy) ? (data.privacy as CheckPrivacy) : {},
+    ocr: isObj(data.ocr) ? data.ocr : {},
+    disclaimer: typeof data.disclaimer === "string" ? data.disclaimer : "",
+    unlock: {
+      price_krw: typeof unlock.price_krw === "number" ? unlock.price_krw : 0,
+      available: unlock.available === true,
+      endpoint: typeof unlock.endpoint === "string" ? unlock.endpoint : "",
+      payment_connected: unlock.payment_connected === true,
+      note: typeof unlock.note === "string" ? unlock.note : "",
+    },
+  };
+}
+
+function parseShareLink(data: unknown): ShareLink {
+  if (
+    !isObj(data) ||
+    typeof data.token !== "string" ||
+    typeof data.path !== "string" ||
+    typeof data.expires_at !== "string"
+  ) {
+    invalid("공유 링크");
+  }
+  return {
+    token: data.token,
+    path: data.path,
+    url: typeof data.url === "string" ? data.url : data.path,
+    created_at: typeof data.created_at === "string" ? data.created_at : "",
+    expires_at: data.expires_at,
+    ttl_days: typeof data.ttl_days === "number" ? data.ttl_days : 0,
+    views: typeof data.views === "number" ? data.views : 0,
+  };
+}
+
+function parseSharedReport(data: unknown): SharedReport {
+  if (!isObj(data) || typeof data.token !== "string" || !Array.isArray(data.items) || !isObj(data.summary)) {
+    invalid("공유 점검서");
+  }
+  return {
+    check_id: typeof data.check_id === "string" ? data.check_id : "",
+    as_of: typeof data.as_of === "string" ? data.as_of : null,
+    created_at: typeof data.created_at === "string" ? data.created_at : null,
+    summary: parseCheckSummary(data.summary),
+    items: data.items.map(parseCheckItem),
+    disclaimer: typeof data.disclaimer === "string" ? data.disclaimer : "",
+    privacy: isObj(data.privacy) ? (data.privacy as SharedReport["privacy"]) : {},
+    title: typeof data.title === "string" ? data.title : "떼돈 안심 체크 확인서",
+    public: true as const,
+    token: data.token,
+    views: typeof data.views === "number" ? data.views : 0,
+    expires_at: typeof data.expires_at === "string" ? data.expires_at : null,
+  };
+}
+
+function parseClaimResult(data: unknown): ClaimResult {
+  if (!isObj(data) || data.claimed !== true || typeof data.check_id !== "string") invalid("점검 이관");
+  return {
+    check_id: data.check_id,
+    claimed: true,
+    user_id: typeof data.user_id === "string" ? data.user_id : "",
+    saved_to_account: data.saved_to_account === true,
+    check: parseCheckView(data.check),
+  };
+}
+
+function parseTwinSection<T>(v: unknown, what: string): TwinSection<T> {
+  if (!isObj(v) || !Array.isArray(v.items) || typeof v.label !== "string") invalid(what);
+  return {
+    label: v.label,
+    total_krw: typeof v.total_krw === "number" ? v.total_krw : 0,
+    count: typeof v.count === "number" ? v.count : v.items.length,
+    estimated: v.estimated !== false,
+    basis: typeof v.basis === "string" ? v.basis : "",
+    items: v.items as T[],
+    record_ids: Array.isArray(v.record_ids) ? v.record_ids.filter((x): x is string => typeof x === "string") : [],
+    note: typeof v.note === "string" ? v.note : undefined,
+    unknown_count: typeof v.unknown_count === "number" ? v.unknown_count : undefined,
+    confirmed: typeof v.confirmed === "boolean" ? v.confirmed : undefined,
+    not_added_to_any_total: v.not_added_to_any_total === true ? true : undefined,
+  };
+}
+
+function parseTwinSummary(data: unknown): TwinSummary {
+  if (!isObj(data) || typeof data.as_of !== "string" || data.no_combined_total !== true) {
+    invalid("돈의 디지털 트윈");
+  }
+  return {
+    as_of: data.as_of,
+    generated_at: typeof data.generated_at === "string" ? data.generated_at : "",
+    no_combined_total: true,
+    separation_note: typeof data.separation_note === "string" ? data.separation_note : "",
+    passes_remaining_value: parseTwinSection<TwinPassItem>(data.passes_remaining_value, "이용권 남은 횟수"),
+    loans_receivable: parseTwinSection<TwinLoanItem>(data.loans_receivable, "받을 차용금"),
+    loans_payable: parseTwinSection<TwinLoanItem>(data.loans_payable, "갚을 차용금"),
+    refunds_expected: parseTwinSection<TwinRefundItem>(data.refunds_expected, "환불 예정액"),
+    at_risk_30d: parseTwinSection<TwinRiskItem>(data.at_risk_30d, "30일 만료 위험"),
+  };
+}
+
+function isTwinHorizon(v: unknown): v is TwinHorizon {
+  return isObj(v) && typeof v.horizon_days === "number";
+}
+
+function isTwinScenario(v: unknown): v is TwinScenario {
+  return isObj(v) && isTwinHorizon(v.horizon_30d) && isTwinHorizon(v.horizon_90d);
+}
+
+function isTwinPassSimulation(v: unknown): v is TwinPassSimulation {
+  return (
+    isObj(v) &&
+    typeof v.pass_id === "string" &&
+    isObj(v.scenarios) &&
+    isTwinScenario(v.scenarios.current_pace) &&
+    isTwinScenario(v.scenarios.reduced) &&
+    isTwinScenario(v.scenarios.pause) &&
+    isObj(v.break_even) &&
+    Array.isArray(v.alternatives)
+  );
+}
+
+/** POST /api/twin/simulate 응답은 pass_id 유무에 따라 단건 또는 {passes:[…]} 목록이다. 둘 다 같은 모양으로 맞춘다. */
+export function normalizeTwinSimulation(payload: unknown): TwinSimulateResult {
+  if (isObj(payload) && Array.isArray(payload.passes)) {
+    if (!payload.passes.every(isTwinPassSimulation)) invalid("시뮬레이션");
+    return {
+      as_of: typeof payload.as_of === "string" ? payload.as_of : "",
+      passes: payload.passes,
+      note: typeof payload.note === "string" ? payload.note : undefined,
+    };
+  }
+  if (isTwinPassSimulation(payload)) {
+    return { as_of: payload.as_of, passes: [payload] };
+  }
+  return invalid("시뮬레이션");
+}
+
+const optStr = (v: unknown): string | null => (typeof v === "string" ? v : null);
+const optNum = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) ? v : null);
+
+function parseFlag(v: unknown): MarketFlag | null {
+  if (!isObj(v) || typeof v.code !== "string" || typeof v.label !== "string") return null;
+  return { code: v.code, label: v.label };
+}
+
+function parseCheckLink(v: unknown): MarketCheckLink | null {
+  if (!isObj(v)) return null;
+  return {
+    attached: v.attached === true,
+    check_id: optStr(v.check_id),
+    share_token: optStr(v.share_token),
+    summary: isObj(v.summary) ? v.summary : undefined,
+    masked: typeof v.masked === "boolean" ? v.masked : undefined,
+  };
+}
+
+function parseListing(v: unknown): MarketListing {
+  if (!isObj(v) || typeof v.listing_id !== "string" || typeof v.industry !== "string" || typeof v.region !== "string") {
+    invalid("매물");
+  }
+  const flags = Array.isArray(v.flags) ? v.flags.map(parseFlag).filter((f): f is MarketFlag => f !== null) : [];
+  return {
+    listing_id: v.listing_id,
+    kind: optStr(v.kind) ?? undefined,
+    status: optStr(v.status) ?? "active",
+    industry: v.industry,
+    region: v.region,
+    district: optStr(v.district),
+    neighborhood: optStr(v.neighborhood),
+    business_name: optStr(v.business_name),
+    branch: optStr(v.branch),
+    remaining_sessions: optNum(v.remaining_sessions),
+    total_sessions: optNum(v.total_sessions),
+    price: optNum(v.price),
+    asking_price: optNum(v.asking_price),
+    original_price: optNum(v.original_price),
+    price_per_session: optNum(v.price_per_session),
+    expires_on: optStr(v.expires_on),
+    days_left: optNum(v.days_left),
+    transfer_fee: optNum(v.transfer_fee),
+    transfer_fee_known: v.transfer_fee_known === true,
+    created_at: optStr(v.created_at),
+    updated_at: optStr(v.updated_at),
+    flags,
+    check: parseCheckLink(v.check),
+    description: optStr(v.description),
+  };
+}
+
+function parseWanted(v: unknown): MarketWanted {
+  if (!isObj(v) || typeof v.wanted_id !== "string" || typeof v.industry !== "string" || typeof v.region !== "string") {
+    invalid("양수 희망");
+  }
+  return {
+    wanted_id: v.wanted_id,
+    kind: optStr(v.kind) ?? undefined,
+    status: optStr(v.status) ?? "active",
+    industry: v.industry,
+    region: v.region,
+    district: optStr(v.district),
+    neighborhood: optStr(v.neighborhood),
+    max_budget: optNum(v.max_budget),
+    min_remaining_sessions: optNum(v.min_remaining_sessions),
+    max_price_per_session: optNum(v.max_price_per_session),
+    min_days_left: optNum(v.min_days_left),
+    created_at: optStr(v.created_at),
+    updated_at: optStr(v.updated_at),
+    description: optStr(v.description),
+  };
+}
+
+function parseMatch(v: unknown): MarketMatch {
+  if (!isObj(v) || typeof v.listing_id !== "string" || typeof v.wanted_id !== "string" || typeof v.score !== "number") {
+    invalid("매칭");
+  }
+  return {
+    listing_id: v.listing_id,
+    wanted_id: v.wanted_id,
+    score: v.score,
+    max_score: typeof v.max_score === "number" ? v.max_score : 100,
+    breakdown: isObj(v.breakdown) ? (v.breakdown as Record<string, number>) : {},
+    reasons: Array.isArray(v.reasons) ? v.reasons.filter((r): r is string => typeof r === "string") : [],
+    listing: parseListing(v.listing),
+    wanted: parseWanted(v.wanted),
+  };
+}
+
+function parseItems<T>(data: unknown, what: string, mapItem: (v: unknown) => T): { items: T[]; meta: Record<string, unknown> } {
+  if (!Array.isArray(data) && !(isObj(data) && Array.isArray(data.items))) invalid(what);
+  const raw = Array.isArray(data) ? data : (data as Record<string, unknown>).items as unknown[];
+  const meta = Array.isArray(data) ? {} : (data as Record<string, unknown>);
+  return { items: raw.map(mapItem), meta };
+}
+
+function parseStats(v: unknown): MarketStats | null {
+  if (!isObj(v) || typeof v.median !== "number" || typeof v.min !== "number" || typeof v.max !== "number") return null;
+  return {
+    median: v.median,
+    min: v.min,
+    max: v.max,
+    sample_count: typeof v.sample_count === "number" ? v.sample_count : 0,
+  };
+}
+
+function parsePriceGroup(v: unknown): MarketPriceGroup {
+  if (!isObj(v) || typeof v.region !== "string" || typeof v.industry !== "string" || typeof v.sample_count !== "number") {
+    invalid("지역 시세");
+  }
+  const per = parseStats(v.price_per_session);
+  const total = parseStats(v.asking_price);
+  const range = isObj(v.range_price_per_session) ? v.range_price_per_session : null;
+  if (!per || !total || !range || typeof range.min !== "number" || typeof range.max !== "number") invalid("지역 시세");
+  return {
+    region: v.region,
+    industry: v.industry,
+    sample_count: v.sample_count,
+    price_per_session: per,
+    asking_price: total,
+    median_price_per_session: typeof v.median_price_per_session === "number" ? v.median_price_per_session : per.median,
+    range_price_per_session: { min: range.min, max: range.max },
+    basis: optStr(v.basis),
+  };
+}
+
+function parseMarketPrices(data: unknown): MarketPrices {
+  if (!isObj(data) || (data.status !== "ok" && data.status !== "insufficient_data") || !Array.isArray(data.groups)) {
+    invalid("지역 시세");
+  }
+  if (typeof data.sample_count !== "number" || typeof data.as_of !== "string") invalid("지역 시세");
+  return {
+    status: data.status,
+    reason: optStr(data.reason),
+    sample_count: data.sample_count,
+    as_of: data.as_of,
+    groups: data.groups.map(parsePriceGroup),
+    note: optStr(data.note),
+  };
+}
+
+/* ────────────────────────────── 클라이언트 ────────────────────────────── */
+
+export type V2ClientOptions = {
+  baseUrl?: string;
+  fetch?: FetchLike;
+  /** 세션이 필요한 API(트윈·양수 희망 등록) 앞에 한 번 부른다. 기본은 POST /api/session. */
+  ensureSession?: () => Promise<void>;
+};
+
+type RequestOptions = {
+  method?: string;
+  body?: unknown;
+  signal?: AbortSignal;
+  query?: Record<string, string | number | undefined | null>;
+  session?: boolean;
+};
+
+export function createV2Api(options: V2ClientOptions = {}) {
+  const baseUrl = (options.baseUrl ?? DEFAULT_BASE).replace(/\/$/, "");
+  const fetchImpl: FetchLike = options.fetch ?? ((input, init) => fetch(input, init));
+
+  let sessionPromise: Promise<void> | null = null;
+  const defaultEnsureSession = () => {
+    sessionPromise ??= (async () => {
+      const res = await fetchImpl(`${baseUrl}/api/session`, {
+        method: "POST",
+        credentials: "include",
+        cache: "no-store",
+        headers: { Accept: "application/json" },
+      });
+      if (!res.ok) {
+        throw new V2ApiError(res.status, res.status === 429 ? "too_many_sessions" : "session_failed", "세션을 시작하지 못했어요", {});
+      }
+    })().catch((error) => {
+      sessionPromise = null;
+      throw error;
+    });
+    return sessionPromise;
+  };
+  const ensureSession = options.ensureSession ?? defaultEnsureSession;
+
+  async function request<T>(
+    path: string,
+    opts: RequestOptions,
+    parse: (data: unknown) => T,
+  ): Promise<T> {
+    if (opts.session) {
+      try {
+        await ensureSession();
+      } catch (e) {
+        if (e instanceof V2ApiError) throw e;
+        if (opts.signal?.aborted) throw e;
+        throw new V2ApiError(0, "network_error", "연결하지 못했어요", {});
+      }
+    }
+    const url = `${baseUrl}${path}${buildQuery(opts.query)}`;
+    const headers: Record<string, string> = { Accept: "application/json" };
+    let body: string | undefined;
+    if (opts.body !== undefined) {
+      headers["Content-Type"] = "application/json";
+      body = JSON.stringify(opts.body);
+    }
+    let response: Response;
+    try {
+      response = await fetchImpl(url, {
+        method: opts.method ?? "GET",
+        credentials: "include",
+        cache: "no-store",
+        headers,
+        ...(body !== undefined ? { body } : {}),
+        signal: opts.signal ?? AbortSignal.timeout(20000),
+      });
+    } catch (e) {
+      // 호출부가 끊은 요청(unmount 등)은 그대로 올려보낸다.
+      if (opts.signal?.aborted) throw e;
+      throw new V2ApiError(0, "network_error", "연결하지 못했어요", {});
+    }
+    const raw = await response.text().catch(() => "");
+    let data: unknown = null;
+    if (raw) {
+      try {
+        data = JSON.parse(raw);
+      } catch {
+        data = undefined;
+      }
+    }
+    if (!response.ok) {
+      const obj = isObj(data) ? data : {};
+      const code =
+        typeof obj.error === "string" && obj.error
+          ? obj.error
+          : response.status === 501
+            ? "not_configured"
+            : `http_${response.status}`;
+      throw new V2ApiError(response.status, code, readDetail(obj.detail), obj);
+    }
+    if (data === undefined || data === null) {
+      throw new V2ApiError(response.status, "invalid_response", "", {});
+    }
+    return parse(data);
+  }
+
+  return {
+    /* 비회원 점검 */
+    analyzeCheck: (input: CheckAnalyzeInput, opts: { signal?: AbortSignal } = {}) =>
+      request<CheckView>(
+        "/api/check/analyze",
+        { method: "POST", body: { ...input, mask_pii: input.mask_pii ?? true }, signal: opts.signal },
+        parseCheckView,
+      ),
+    getCheck: (checkId: string, opts: { signal?: AbortSignal } = {}) =>
+      request<CheckView>(`/api/check/${encodeURIComponent(checkId)}`, { signal: opts.signal }, parseCheckView),
+    shareCheck: (checkId: string, opts: { signal?: AbortSignal } = {}) =>
+      request<ShareLink>(`/api/check/${encodeURIComponent(checkId)}/share`, { method: "POST", signal: opts.signal }, parseShareLink),
+    getSharedReport: (token: string, opts: { signal?: AbortSignal } = {}) =>
+      request<SharedReport>(`/api/r/${encodeURIComponent(token)}`, { signal: opts.signal }, parseSharedReport),
+    claimCheck: (checkId: string, opts: { signal?: AbortSignal } = {}) =>
+      request<ClaimResult>(`/api/check/${encodeURIComponent(checkId)}/claim`, { method: "POST", signal: opts.signal }, parseClaimResult),
+
+    /* 돈의 디지털 트윈 (세션 필요) */
+    getTwinSummary: (opts: { asOf?: string; signal?: AbortSignal } = {}) =>
+      request<TwinSummary>(
+        "/api/twin/summary",
+        { session: true, query: { as_of: opts.asOf }, signal: opts.signal },
+        parseTwinSummary,
+      ),
+    simulateTwin: (input: TwinSimulateInput = {}, opts: { signal?: AbortSignal } = {}) =>
+      request<TwinSimulateResult>(
+        "/api/twin/simulate",
+        { method: "POST", session: true, body: input, signal: opts.signal },
+        normalizeTwinSimulation,
+      ),
+
+    /* 장터 (세션 필요 · 백엔드 app/api/market.py 1:1) */
+    listListings: (query: MarketQuery = {}, opts: { signal?: AbortSignal } = {}) =>
+      request<MarketList<MarketListing>>(
+        "/api/market/listings",
+        {
+          session: true,
+          query: {
+            industry: query.industry,
+            region: query.region,
+            district: query.district,
+            neighborhood: query.neighborhood,
+            min_price: query.minPrice,
+            max_price: query.maxPrice,
+            min_remaining_sessions: query.minRemainingSessions,
+            has_check: query.hasCheck === undefined ? undefined : query.hasCheck ? "true" : "false",
+          },
+          signal: opts.signal,
+        },
+        (data) => {
+          const { items: rows, meta: m } = parseItems(data, "매물", parseListing);
+          return { items: rows, count: typeof m.count === "number" ? m.count : rows.length, as_of: optStr(m.as_of) };
+        },
+      ),
+    listWanted: (query: MarketQuery = {}, opts: { signal?: AbortSignal } = {}) =>
+      request<MarketList<MarketWanted>>(
+        "/api/market/wanted",
+        {
+          session: true,
+          query: {
+            industry: query.industry,
+            region: query.region,
+            district: query.district,
+            neighborhood: query.neighborhood,
+            max_budget: query.maxBudget,
+          },
+          signal: opts.signal,
+        },
+        (data) => {
+          const { items: rows, meta: m } = parseItems(data, "양수 희망", parseWanted);
+          return { items: rows, count: typeof m.count === "number" ? m.count : rows.length };
+        },
+      ),
+    registerWanted: (input: WantedInput, opts: { signal?: AbortSignal } = {}) =>
+      request<MarketWanted>(
+        "/api/market/wanted",
+        { method: "POST", session: true, body: input, signal: opts.signal },
+        parseWanted,
+      ),
+    listMatches: (opts: { minScore?: number; signal?: AbortSignal } = {}) =>
+      request<MarketList<MarketMatch>>(
+        "/api/market/matches",
+        { session: true, query: { min_score: opts.minScore }, signal: opts.signal },
+        (data) => {
+          const { items: rows, meta: m } = parseItems(data, "매칭", parseMatch);
+          return {
+            items: rows,
+            count: typeof m.count === "number" ? m.count : rows.length,
+            as_of: optStr(m.as_of),
+            max_score: optNum(m.max_score) ?? undefined,
+            method: optStr(m.method),
+          };
+        },
+      ),
+    listPrices: (query: MarketQuery = {}, opts: { signal?: AbortSignal } = {}) =>
+      request<MarketPrices>(
+        "/api/market/prices",
+        {
+          session: true,
+          query: {
+            industry: query.industry,
+            region: query.region,
+            district: query.district,
+            neighborhood: query.neighborhood,
+          },
+          signal: opts.signal,
+        },
+        parseMarketPrices,
+      ),
+  };
+}
+
+export type V2Api = ReturnType<typeof createV2Api>;
+
+/** 앱 기본 클라이언트 — NEXT_PUBLIC_API_URL(없으면 http://localhost:8000) */
+export const v2Api = createV2Api();
+
+/* ────────────────────────────── 오류 → 화면 문구 ────────────────────────────── */
+
+const CODE_TITLE: Record<string, { title: string; detail?: string }> = {
+  share_not_found: { title: "공유 점검서를 찾을 수 없어요", detail: "링크가 만료됐거나 철회된 확인서일 수 있어요." },
+  share_expired: { title: "공유 링크가 만료됐어요", detail: "공유 링크는 만든 날부터 30일 동안만 열려요." },
+  check_not_found: { title: "점검 기록을 찾을 수 없어요", detail: "주소가 바뀌었거나 만료된 점검이에요." },
+  pass_not_found: { title: "이용권을 찾을 수 없어요", detail: "이용권을 등록한 뒤 다시 시도해 주세요." },
+  payment_not_configured: { title: "결제가 아직 연결되지 않았어요", detail: "지금은 잠금 해제를 처리하지 않아요. 돈이 빠지지 않았어요." },
+  login_required: { title: "로그인이 필요해요", detail: "이 기능은 로그인한 계정에서만 쓸 수 있어요." },
+  already_claimed: { title: "이미 다른 계정에 연결된 점검이에요" },
+  invalid_response: { title: "결과를 확인하지 못했어요", detail: "결과를 지어내지 않고 멈췄어요. 잠시 후 다시 시도해 주세요." },
+};
+
+/** V2ApiError를 화면에 그대로 띄울 결론·설명으로 바꾼다. 성공처럼 보이는 문구는 없다. */
+export function describeV2Error(error: unknown): V2ErrorInfo {
+  if (!(error instanceof V2ApiError)) {
+    return {
+      status: 0,
+      code: "unknown",
+      title: "잠시 문제가 생겼어요",
+      detail: "다시 시도해 주세요. 결과를 지어내지 않았어요.",
+      disconnected: false,
+    };
+  }
+  const byCode = CODE_TITLE[error.code];
+  if (error.status === 0) {
+    return {
+      status: 0,
+      code: error.code,
+      title: "연결하지 못했어요",
+      detail: "인터넷 연결을 확인한 뒤 다시 시도해 주세요. 적은 내용은 이 화면에 그대로 있어요.",
+      disconnected: true,
+    };
+  }
+  if (error.code === "invalid_response") {
+    return {
+      status: error.status,
+      code: error.code,
+      title: CODE_TITLE.invalid_response.title,
+      detail: CODE_TITLE.invalid_response.detail || "",
+      disconnected: false,
+    };
+  }
+  if (byCode) {
+    return {
+      status: error.status,
+      code: error.code,
+      title: byCode.title,
+      detail: error.message || byCode.detail || "",
+      disconnected: false,
+    };
+  }
+  if (error.status === 401) {
+    return {
+      status: 401,
+      code: error.code,
+      title: "다시 연결해 주세요",
+      detail: "세션이 없거나 만료됐어요. 다시 시도하면 새 세션으로 이어서 볼게요.",
+      disconnected: false,
+    };
+  }
+  if (error.status === 404) {
+    return {
+      status: 404,
+      code: error.code,
+      title: "찾을 수 없어요",
+      detail:
+        error.message && error.message !== "Not Found"
+          ? error.message
+          : "아직 준비되지 않은 기능이거나 주소가 바뀌었어요.",
+      disconnected: false,
+    };
+  }
+  if (error.status === 410) {
+    return { status: 410, code: error.code, title: "공유 링크가 만료됐어요", detail: error.message, disconnected: false };
+  }
+  if (error.status === 422) {
+    return {
+      status: 422,
+      code: error.code,
+      title: "입력한 내용을 다시 확인해 주세요",
+      detail: error.message || "형식이 올바르지 않아요.",
+      disconnected: false,
+    };
+  }
+  if (error.status === 429) {
+    return {
+      status: 429,
+      code: error.code,
+      title: "잠시 쉬었다가 다시 시도해 주세요",
+      detail: error.message || "짧은 시간에 요청이 많았어요.",
+      disconnected: false,
+    };
+  }
+  if (error.status === 501) {
+    return {
+      status: 501,
+      code: error.code,
+      title: "아직 연결되지 않은 기능이에요",
+      detail: error.message || "지금은 이 기능을 처리하지 않아요.",
+      disconnected: false,
+    };
+  }
+  if (error.status >= 500) {
+    return {
+      status: error.status,
+      code: error.code,
+      title: "잠시 문제가 생겼어요",
+      detail: error.message || "다시 시도해 주세요.",
+      disconnected: false,
+    };
+  }
+  return {
+    status: error.status,
+    code: error.code,
+    title: "요청을 처리하지 못했어요",
+    detail: error.message || "다시 시도해 주세요.",
+    disconnected: false,
+  };
+}
