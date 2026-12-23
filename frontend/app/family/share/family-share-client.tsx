@@ -50,6 +50,7 @@ export function FamilyShareClient() {
   const [passId, setPassId] = useState("");
   const [permission, setPermission] = useState<"read_only" | "read_usage">("read_only");
   const [scopes, setScopes] = useState<FamilyScope[]>(FAMILY_DEFAULT_SCOPES);
+  const [guardianOk, setGuardianOk] = useState(false);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState("");
   const [fail, setFail] = useState("");
@@ -88,6 +89,9 @@ export function FamilyShareClient() {
 
   const selectedMember = others.find((m) => m.member_id === memberId) ?? null;
   const selectedPass = passes.find((p) => p.pass_id === passId) ?? null;
+  const minor = selectedMember?.is_minor === true;
+  const minorBlocked = minor && selectedMember?.guardian_member_id !== group.my_member_id;
+  const effectivePermission = minor ? "read_only" : permission;
   const previewPassName = selectedPass ? passName(selectedPass) : "이용권을 골라 주세요";
 
   async function createShare() {
@@ -95,17 +99,20 @@ export function FamilyShareClient() {
     if (!selectedMember) { setFail("공유받을 가족을 골라 주세요."); setMsg(""); return; }
     if (!selectedPass) { setFail("공유할 이용권을 골라 주세요."); setMsg(""); return; }
     if (!canShare(scopes)) { setFail("공유할 항목을 하나 이상 골라 주세요."); setMsg(""); return; }
+    if (minorBlocked) { setFail("미성년 가족에게는 보호자만 공유할 수 있어요."); setMsg(""); return; }
+    if (minor && !guardianOk) { setFail("보호자 동의를 확인해 주세요."); setMsg(""); return; }
     setBusy(true); setFail(""); setMsg("");
     try {
       const share = await v2Api.createFamilyShare(group.family_id, {
         pass_id: selectedPass.pass_id,
         member_id: selectedMember.member_id,
-        permission,
+        permission: effectivePermission,
         scopes,
+        ...(minor ? { guardian_consent: true } : {}),
       });
       setState((cur) => cur.kind === "ready" ? { ...cur, overview: { ...cur.overview, groups: cur.overview.groups.map((g) => (g.family_id === group.family_id ? { ...g, shares: [...g.shares, share] } : g)) } } : cur);
       setMsg(`${nameOf(selectedMember)}님에게 ‘${passName(selectedPass)}’을(를) 공유했어요.`);
-      setMemberId(""); setPassId(""); setScopes(FAMILY_DEFAULT_SCOPES); setPermission("read_only");
+      setMemberId(""); setPassId(""); setScopes(FAMILY_DEFAULT_SCOPES); setPermission("read_only"); setGuardianOk(false);
     } catch (err) {
       const info = describeV2Error(err);
       setFail(`${info.title}${info.detail ? ` · ${info.detail}` : ""}`);
@@ -133,7 +140,7 @@ export function FamilyShareClient() {
     <section className="paper" aria-label="공유 범위 미리보기">
       <span className="v41-doc-kicker">가족 공유 범위</span>
       <h2 className="v41-doc-title">{previewPassName}</h2>
-      <p className="v41-doc-no">{group.name ?? "우리 가족"} · 받는 사람 {selectedMember ? nameOf(selectedMember) : "고르기 전"} · {permissionLabel(permission)}</p>
+      <p className="v41-doc-no">{group.name ?? "우리 가족"} · 받는 사람 {selectedMember ? nameOf(selectedMember) : "고르기 전"} · {permissionLabel(effectivePermission)}</p>
       <div className="v41-doc-ledger">
         {FAMILY_SCOPE_OPTIONS.map((o) => (
           <DocRow key={o.scope} k={o.label} v={scopes.includes(o.scope) ? "공유함" : "공유 안 함"} small={o.hint} />
@@ -152,8 +159,8 @@ export function FamilyShareClient() {
       <h3 className="lbl-s">받는 사람</h3>
       {others.map((m) => (
         <label key={m.member_id} className="v41-check-row">
-          <input type="radio" name="share-member" checked={memberId === m.member_id} disabled={busy} onChange={() => { setMemberId(m.member_id); setMsg(""); }} />
-          <span className="t"><b>{nameOf(m)}</b><span>{m.relationship ? `${m.relationship} · ` : ""}동의한 항목만 볼 수 있어요</span></span>
+          <input type="radio" name="share-member" checked={memberId === m.member_id} disabled={busy} onChange={() => { setMemberId(m.member_id); setGuardianOk(false); setMsg(""); }} />
+          <span className="t"><b>{nameOf(m)}</b><span>{m.relationship ? `${m.relationship} · ` : ""}{m.is_minor ? "미성년 · 보호자 동의가 필요해요" : "동의한 항목만 볼 수 있어요"}</span></span>
         </label>
       ))}
 
@@ -163,7 +170,7 @@ export function FamilyShareClient() {
       ) : (
         passes.map((p) => (
           <label key={p.pass_id} className="v41-check-row">
-            <input type="radio" name="share-pass" checked={passId === p.pass_id} disabled={busy} onChange={() => { setPassId(p.pass_id); setMsg(""); }} />
+            <input type="radio" name="share-pass" checked={passId === p.pass_id} disabled={busy} onChange={() => { setPassId(p.pass_id); setGuardianOk(false); setMsg(""); }} />
             <span className="t"><b>{passName(p)}</b><span>{p.contract.expires_on ? `만료 ${p.contract.expires_on}` : "만료일 미기재"}</span></span>
           </label>
         ))
@@ -172,14 +179,14 @@ export function FamilyShareClient() {
       <h3 className="lbl-s">권한</h3>
       <div className="seg" role="group" aria-label="공유 권한">
         {(["read_only", "read_usage"] as const).map((p) => (
-          <button key={p} type="button" aria-pressed={permission === p} disabled={busy} onClick={() => setPermission(p)}>{permissionLabel(p)}</button>
+          <button key={p} type="button" aria-pressed={effectivePermission === p} disabled={busy || (minor && p !== "read_only")} onClick={() => setPermission(p)}>{permissionLabel(p)}</button>
         ))}
       </div>
 
       <h3 className="lbl-s">공유할 항목</h3>
       {FAMILY_SCOPE_OPTIONS.map((o) => (
         <label key={o.scope} className="v41-check-row">
-          <input type="checkbox" checked={scopes.includes(o.scope)} disabled={busy} onChange={() => setScopes((cur) => toggleScope(cur, o.scope))} />
+          <input type="checkbox" checked={scopes.includes(o.scope)} disabled={busy} onChange={() => { setScopes((cur) => toggleScope(cur, o.scope)); setGuardianOk(false); }} />
           <span className="t"><b>{o.label}</b><span>{o.hint}</span></span>
         </label>
       ))}
@@ -192,7 +199,13 @@ export function FamilyShareClient() {
         </label>
       ))}
 
-      <button type="button" className="btn pri mt-16" disabled={busy || !selectedMember || !selectedPass || !canShare(scopes)} onClick={createShare}>
+      {minor && (minorBlocked
+        ? <div className="td-err mt-16" role="alert">미성년 가족에게는 보호자만 공유할 수 있어요.</div>
+        : <label className="v41-check-row mt-16">
+          <input type="checkbox" checked={guardianOk} disabled={busy} onChange={(e) => setGuardianOk(e.target.checked)} />
+          <span className="t"><b>보호자로서 이 공유에 동의해요</b><span>위에서 고른 이용권과 항목만, 읽기 전용으로 보여 줘요</span></span>
+        </label>)}
+      <button type="button" className="btn pri mt-16" disabled={busy || !selectedMember || !selectedPass || !canShare(scopes) || minorBlocked || (minor && !guardianOk)} onClick={createShare}>
         {busy ? "공유하는 중…" : selectedMember && selectedPass ? `${nameOf(selectedMember)}님에게 공유하기` : "받는 사람과 이용권을 골라 주세요"}
       </button>
     </section>

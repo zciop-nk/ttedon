@@ -724,6 +724,8 @@ export type FamilyMember = {
   joined_at?: string | null;
   updated_at?: string | null;
   removed_at?: string | null;
+  is_minor?: boolean;
+  guardian_member_id?: string | null;
 };
 
 export type FamilyShare = {
@@ -764,6 +766,8 @@ export type FamilyShareInput = {
   member_id: string;
   permission?: FamilyPermission;
   scopes?: FamilyScope[];
+  /** 미성년 구성원에게 공유할 때 보호자(가족 대표)가 직접 동의해야 true로 보낸다 */
+  guardian_consent?: boolean;
 };
 
 /* ────────────────────────────── 결제·구독 타입 ────────────────────────────── */
@@ -1602,6 +1606,8 @@ function parseFamilyMember(v: unknown): FamilyMember {
     joined_at: optStr(v.joined_at),
     updated_at: optStr(v.updated_at),
     removed_at: optStr(v.removed_at),
+    is_minor: v.is_minor === true,
+    guardian_member_id: optStr(v.guardian_member_id),
   };
 }
 
@@ -2190,6 +2196,13 @@ export function createV2Api(options: V2ClientOptions = {}) {
           const shares = rows.map(parseFamilyShare);
           return { count: shares.length, shares };
         },
+      ),
+    /** 미성년 여부를 바꾼다. 미성년이 되면 보호자 동의가 없는 공유는 서버가 바로 철회한다. */
+    setFamilyMinor: (familyId: string, memberId: string, isMinor: boolean, opts: { signal?: AbortSignal } = {}) =>
+      request<FamilyMember & { revoked_count: number }>(
+        `/api/family/groups/${encodeURIComponent(familyId)}/members/${encodeURIComponent(memberId)}/minor-policy`,
+        { method: "PATCH", session: true, body: { is_minor: isMinor }, signal: opts.signal },
+        (v) => ({ ...parseFamilyMember(v), revoked_count: isObj(v) && Array.isArray(v.revoked_shares) ? v.revoked_shares.length : 0 }),
       ),
     createFamilyShare: (familyId: string, input: FamilyShareInput, opts: { signal?: AbortSignal } = {}) =>
       request<FamilyShare>(

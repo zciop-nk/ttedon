@@ -48,7 +48,13 @@ type Optimization = {
   cost_note: string;
 };
 
-type FamilyView = { family: FamilyGroup; optimization: Optimization };
+type FamilyAlert = { share_id: string; type: string; severity: string; message: string; business_name: string | null; expires_on: string | null };
+type FamilyBilling = {
+  family_subscription: { plan_name: string | null; monthly_price_krw: number | null; payer_alias: string | null; next_billing_on?: string | null; test_mode?: boolean } | null;
+  attribution: { note: string; used_by: { member_id: string; alias: string; used_record_count: number; last_used_at: string | null }[] };
+};
+
+type FamilyView = { family: FamilyGroup; optimization: Optimization; alerts: FamilyAlert[]; billing: FamilyBilling };
 
 function daysLabel(p: SharedPass): string {
   if (p.days_left === null) return "만료일 미확인";
@@ -56,17 +62,68 @@ function daysLabel(p: SharedPass): string {
   return `${p.days_left}일 남음`;
 }
 
+function FamilyAlerts({ alerts }: { alerts: FamilyAlert[] }) {
+  return (
+    <>
+      <h3 className="lbl-s mt-12">만료와 남은 횟수</h3>
+      {alerts.length === 0 ? (
+        <p className="sub">공유된 이용권 중 알려 드릴 일정이 없어요.</p>
+      ) : (
+        <ul>
+          {alerts.map((a) => (
+            <li key={`${a.share_id}-${a.type}`} className="rowlink">
+              <span className="t">
+                <b>{a.type === "expired" ? "만료됨" : a.type === "expiring_soon" ? "곧 만료" : a.type === "sessions_low" ? "횟수 얼마 안 남음" : "예정"}</b>
+                <span>{a.message}</span>
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+      {alerts.some((a) => a.type !== "scheduled") && <p className="sub">급한 소식은 알림함에도 한 번씩 남겨요.</p>}
+    </>
+  );
+}
+
+function FamilyBillingView({ billing }: { billing: FamilyBilling }) {
+  const sub = billing.family_subscription;
+  return (
+    <>
+      <h3 className="lbl-s mt-12">결제와 이용</h3>
+      <p className="sub">
+        {sub
+          ? `${sub.plan_name ?? "가족 구독"} · ${sub.payer_alias ?? "가족 대표"}님이 결제${sub.test_mode ? " (테스트 결제)" : ""}`
+          : "연결된 가족 구독이 없어요."}
+      </p>
+      {billing.attribution.used_by.length === 0 ? (
+        <p className="sub">가족이 남긴 이용 기록이 아직 없어요.</p>
+      ) : (
+        <ul>
+          {billing.attribution.used_by.map((u) => (
+            <li key={u.member_id} className="rowlink">
+              <span className="t"><b>{u.alias}</b><span>이용 기록 {u.used_record_count}번</span></span>
+            </li>
+          ))}
+        </ul>
+      )}
+      <p className="sub">{billing.attribution.note}</p>
+    </>
+  );
+}
+
 export function FamilyClient() {
   const { data, error, reload } = useServer<FamilyView[]>(async (signal) => {
     const groups = await request<{ groups: FamilyGroup[] }>("/api/family/groups", { signal });
     return Promise.all(
-      groups.groups.map(async (family) => ({
-        family,
-        optimization: await request<Optimization>(
-          `/api/family/groups/${encodeURIComponent(family.family_id)}/optimization`,
-          { signal },
-        ),
-      })),
+      groups.groups.map(async (family) => {
+        const base = `/api/family/groups/${encodeURIComponent(family.family_id)}`;
+        const [optimization, alerts, billing] = await Promise.all([
+          request<Optimization>(`${base}/optimization`, { signal }),
+          request<{ items: FamilyAlert[] }>(`${base}/alerts`, { signal }),
+          request<FamilyBilling>(`${base}/billing`, { signal }),
+        ]);
+        return { family, optimization, alerts: alerts.items, billing };
+      }),
     );
   });
 
@@ -78,13 +135,13 @@ export function FamilyClient() {
         <Loading>가족 이용권을 모으고 있어요.</Loading>
       ) : data.length === 0 ? (
         <div className="mt-12">
-          <p role="status">아직 가족 그룹이 없어요. 가족 대표가 만든 뒤 초대 링크를 받아 주세요.</p>
-          <Link className="btn sec sm mt-8" href="/settings">
-            설정으로 가기
+          <p role="status">아직 가족 그룹이 없어요. 직접 만들거나, 가족 대표에게 초대 링크를 받아 주세요.</p>
+          <Link className="btn sec sm mt-8" href="/family/alias">
+            가족 만들기
           </Link>
         </div>
       ) : (
-        data.map(({ family, optimization }) => (
+        data.map(({ family, optimization, alerts, billing }) => (
           <section key={family.family_id} className="mt-8">
             <h2 className="lbl-s">
               {family.name || "우리 가족"} · 구성원 {family.member_count}명
@@ -93,6 +150,8 @@ export function FamilyClient() {
               공유된 이용권 {optimization.total_shared_passes}개 · 남은 횟수 합계{" "}
               {optimization.total_remaining_sessions}회
             </p>
+            <FamilyAlerts alerts={alerts} />
+            {optimization.suggestions.length > 0 && <h3 className="lbl-s mt-12">이렇게 해 보세요</h3>}
             {optimization.suggestions.length > 0 && (
               <ul className="mt-8">
                 {optimization.suggestions.map((s) => (
@@ -135,6 +194,7 @@ export function FamilyClient() {
                 </li>
               ))}
             </ul>
+            <FamilyBillingView billing={billing} />
             <p className="sub mt-12">{optimization.excluded_note}</p>
             <p className="sub">{optimization.cost_note}</p>
           </section>
