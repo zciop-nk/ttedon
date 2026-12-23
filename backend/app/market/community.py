@@ -31,7 +31,7 @@ from app.v15.common import as_date, now_kst
 
 from .service import (
     LISTING,
-    STATUS_CLOSED,
+    STATUS_ACTIVE,
     MarketError,
     _median_int,
     _norm,
@@ -938,7 +938,7 @@ def sort_offers(
     """
     items: list[dict[str, Any]] = []
     for _i, _v, row in store.list_docs(LISTING):
-        if row.get("status") == STATUS_CLOSED:
+        if row.get("status") != STATUS_ACTIVE or not row.get("publish_consent"):
             continue
         if not _match_filters(
             row, industry=industry, region=region, district=district, neighborhood=neighborhood

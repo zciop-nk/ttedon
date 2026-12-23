@@ -3,7 +3,7 @@ import { MarketChatClient } from "./chat-client";
 
 export const metadata: Metadata = {
   title: "떼돈 장터 · 거래 대화",
-  description: "거래 대화 대신 합의·인계 화면에서 핵심 흐름을 확인해요.",
+  description: "판매자와 구매자가 연락처 없이 거래 이야기를 나눠요.",
 };
 
 export default async function MarketChatPage({ params }: { params: Promise<{ id: string }> }) {

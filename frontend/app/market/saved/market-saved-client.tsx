@@ -1,13 +1,13 @@
 "use client";
 /**
  * /market/saved — 찜한 매물 (UI05-06, v4.1).
- * 찜 API는 없어 이 기기(localStorage)에만 저장한 목록을, 실제 활성 매물 목록과 맞춰 보여 준다.
+ * 서버에 저장한 찜(/api/market/favorites)을 실제 공개 매물 목록과 맞춰 보여 준다.
  * 목록에서 사라진 찜은 지어내지 않고 "찾을 수 없는 매물 N건"으로만 밝힌다.
  */
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { V2Shell } from "@/components/v2";
-import { listingTitle, listingWhere, useSavedListings } from "@/components/market/market-parts";
+import { ErrorNotice, listingTitle, listingWhere, useSavedListings } from "@/components/market/market-parts";
 import { describeV2Error, v2Api, type MarketListing, type V2ErrorInfo } from "@/lib/v2-api";
 import { formatCount, formatKrw } from "@/lib/v2-format";
 
@@ -35,10 +35,11 @@ export function MarketSavedClient() {
       <header className="v2-pagehead">
         <span className="v2-eyebrow">장터 · 찜한 매물</span>
         <h1 className="v2-h1">나중에 다시 볼 매물</h1>
-        <p className="v2-lead">찜은 이 기기에만 저장돼요. 다른 기기나 계정에는 따라가지 않아요.</p>
+        <p className="v2-lead">로그인하면 찜이 계정에 저장돼요. 로그인하지 않으면 지금 쓰는 브라우저에서만 볼 수 있어요.</p>
       </header>
 
-      {(!saved.ready || load.kind === "loading") && <p className="v2-p" role="status">찜한 매물을 불러오고 있어요.</p>}
+      <ErrorNotice error={saved.error} onRetry={saved.ready ? undefined : saved.retry} />
+      {((!saved.ready && !saved.error) || load.kind === "loading") && <p className="v2-p" role="status">찜한 매물을 불러오고 있어요.</p>}
 
       {load.kind === "error" && (
         <div className="v2-notice" role="alert">
@@ -53,7 +54,7 @@ export function MarketSavedClient() {
       {saved.ready && load.kind === "ready" && saved.ids.length === 0 && (
         <div className="v2-state">
           <h2>찜한 매물이 없어요</h2>
-          <p>매물 상세에서 ‘찜하기’를 누르면 여기에 모여요. 찜은 기기에만 저장돼요.</p>
+          <p>매물 상세에서 ‘찜하기’를 누르면 여기에 모여요.</p>
           <div className="v2-row" style={{ justifyContent: "center", marginTop: 16 }}>
             <Link className="v2-btn" href="/market">장터 둘러보기</Link>
           </div>
@@ -64,7 +65,6 @@ export function MarketSavedClient() {
         <>
           <div className="v2-row">
             <span className="v2-badge v2-badge--green">찜 {saved.ids.length}건</span>
-            <span className="v2-cap">이 기기에 저장된 목록이에요</span>
           </div>
           {items.length === 0 ? (
             <>
@@ -74,7 +74,7 @@ export function MarketSavedClient() {
               </div>
               <div className="v2-row v2-mt12">
                 {saved.ids.map((id) => (
-                  <button key={id} type="button" className="v2-btn v2-btn--outline v2-btn--sm" onClick={() => saved.toggle(id)}>찜 목록에서 빼기</button>
+                  <button key={id} type="button" className="v2-btn v2-btn--outline v2-btn--sm" disabled={saved.busy} onClick={() => void saved.toggle(id)}>찜 목록에서 빼기</button>
                 ))}
               </div>
               <Link className="v2-linkbtn v2-mt12" style={{ display: "inline-block" }} href="/market">장터 둘러보기</Link>
@@ -101,7 +101,7 @@ export function MarketSavedClient() {
                   </div>
                   <div className="v2-row v2-mt8" style={{ flexWrap: "wrap" }}>
                     <Link className="v2-btn v2-btn--outline v2-btn--sm" href={`/market/listings/${encodeURIComponent(l.listing_id)}/detail`}>상세 보기</Link>
-                    <button type="button" className="v2-btn v2-btn--sec v2-btn--sm" onClick={() => saved.toggle(l.listing_id)}>찜 해제</button>
+                    <button type="button" className="v2-btn v2-btn--sec v2-btn--sm" disabled={saved.busy} onClick={() => void saved.toggle(l.listing_id)}>찜 해제</button>
                   </div>
                 </article>
               ))}

@@ -7,7 +7,10 @@ from fastapi import APIRouter, HTTPException, Request, Response
 from pydantic import BaseModel
 
 from app.config import get_settings
+from app.market.registry import identities_of, purge_identities
 from app.session import COOKIE, CapacityFull
+
+from .deps import market_registry
 
 log = logging.getLogger(__name__)
 router = APIRouter(prefix="/api", tags=["session"])
@@ -113,7 +116,12 @@ def start(request: Request, response: Response) -> SessionOut:
 def end(request: Request, response: Response) -> Response:
     """세션 데이터를 지우고 쿠키를 없앤다 (내 데이터 삭제). 진행 중인 처리도 멈춘다."""
     s = get_settings()
-    request.app.state.sessions.drop(request.cookies.get(COOKIE))
+    sessions = request.app.state.sessions
+    cookie = request.cookies.get(COOKIE)
+    store = sessions.get(cookie)
+    if store is not None:
+        purge_identities(market_registry(request), identities_of(store))
+    sessions.drop(cookie)
     response.status_code = 204
     response.delete_cookie(
         COOKIE,

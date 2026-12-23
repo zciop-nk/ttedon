@@ -353,7 +353,7 @@ def test_pg_receipt_persists_identically_across_restart_and_is_session_isolated(
 
 def test_pg_market_draft_consent_and_match_notification_persist_and_stay_idempotent(pg_env):
     pool = pg_env["pool"]
-    seller = _user("pg-market-seller")
+    seller, buyer = _user("pg-market-seller"), _user("pg-market-buyer")
     listing_payload = {
         "industry": "필라테스",
         "region": "마포구 연남동",
@@ -379,7 +379,7 @@ def test_pg_market_draft_consent_and_match_notification_persist_and_stay_idempot
         f"/api/market/listings/{lid}/publish", params={"as_of": AS_OF}, json={"consent": True}
     )
     assert pub.status_code == 200 and pub.json()["status"] == "active"
-    wanted = seller.post(
+    wanted = buyer.post(
         "/api/market/wanted",
         params={"as_of": AS_OF},
         json={
@@ -393,7 +393,7 @@ def test_pg_market_draft_consent_and_match_notification_persist_and_stay_idempot
     ).json()
     assert wanted["status"] == "active" and wanted["match_consent"] is False
     assert seller.get("/api/market/matches", params={"as_of": AS_OF}).json()["count"] == 0
-    seller.post(
+    buyer.post(
         f"/api/market/wanted/{wanted['wanted_id']}/publish",
         params={"as_of": AS_OF},
         json={"consent": True},
@@ -410,7 +410,7 @@ def test_pg_market_draft_consent_and_match_notification_persist_and_stay_idempot
             "SELECT count(*) FROM docs WHERE kind = 'notification' AND doc_id = %s",
             (ids[0],),
         ).fetchone()
-    assert row[0] == 1
+    assert row[0] == 2  # 판매자와 구매자에게 한 건씩
 
     app.state.sessions = pg_env["make_sessions"]()
     again = seller.get("/api/market/matches", params={"as_of": AS_OF}).json()

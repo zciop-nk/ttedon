@@ -90,14 +90,14 @@
 | 45 | UI05-01 | 장터 /market | 지역 탐색 | `/market` | /market (넘겨요) | 적용 | 장터 — seg4 4탭·스티커·리스트·빈 상태 정직 표기 |
 | 46 | UI05-02 | 장터 /market | 판매글 | `/market/listings/[id]` | /market/listings/[id] | 적용 | 판매글 — 활성 매물 목록에서 listing_id 조회, 희망가·최근 거래가·원래 결제가 3층 + 남은 기간·횟수·회당/월당·센터 조건 요약 |
 | 47 | UI05-03 | 장터 /market | 구매 희망 | `/market/wanted` | /market (구해요) | 적용 | 구매 희망 등록·목록 |
-| 48 | UI05-04 | 장터 /market | 매물 상세 | `/market/listings/[id]/detail` | /market/listings/[id]/detail | 적용 | 매물 상세 — 센터 양도 조건 아코디언·판매자 한마디·신청/찜/신고/양도 전 점검. 찜은 localStorage(기기 저장 명시) |
-| 49 | UI05-05 | 장터 /market | 등록 | `/market/new` | /market (구해요 등록) | 토큰 | 매물 등록 폼은 없고 구매 희망 등록만 있음 |
-| 50 | UI05-06 | 장터 /market | 찜 | `/market/saved` | /market/saved | 적용 | 찜한 매물 — 이 기기 localStorage 목록을 활성 매물과 대조. 서버 찜 API 없음(기기 저장 명시) |
-| 51 | UI05-07 | 장터 /market | 신청 | `/market/listings/[id]/apply` | /market/listings/[id]/apply | 적용 | 신청 — 3단계 스텝퍼·매물 요약. 신청 접수 API 없어 버튼 잠금 + 전송되지 않음 정직 안내 |
-| 52 | UI05-08 | 장터 /market | 채팅 | `/market/chats/[id]` | /market/chats/[id] | 적용 | 거래 대화 — 채팅 API 없음. 지어내지 않고 합의·인계 안내로 이동 |
-| 53 | UI05-09 | 장터 /market | 합의 | `/market/deals/[id]` | /market/deals/[id] | 적용 | 합의 — 합의 API 없음. 3단계 스텝퍼와 합의에서 정하는 항목 안내만 |
-| 54 | UI05-10 | 장터 /market | 인계 | `/market/deals/[id]/handover` | /market/deals/[id]/handover | 적용 | 인계 — 입금·명의 변경·양도비 체크리스트(화면에서만, 저장 안 됨) + 인계 확인 버튼 잠금·정직 안내 |
-| 55 | UI05-11 | 장터 /market | 신고 | `/market/report` | /market/report | 적용 | 허위 매물 신고 — 신고 접수 API 없음. 전송 시도 시 접수 안내만, 접수 번호 생성 안 함 |
+| 48 | UI05-04 | 장터 /market | 매물 상세 | `/market/listings/[id]/detail` | /market/listings/[id]/detail | 적용 | 매물 상세 — 신청·찜(서버 저장)·신고·양도 전 점검. 내 매물이면 관리로 연결 |
+| 49 | UI05-05 | 장터 /market | 등록 | `/market/new` | /market/new | 적용 | 매물 등록 — POST /api/market/listings. 공개 동의가 없으면 나만 보는 초안 |
+| 50 | UI05-06 | 장터 /market | 찜 | `/market/saved` | /market/saved | 적용 | 찜한 매물 — /api/market/favorites 목록을 공개 매물과 대조. 옛 기기 저장 찜은 서버로 옮김 |
+| 51 | UI05-07 | 장터 /market | 신청 | `/market/listings/[id]/apply` | /market/listings/[id]/apply | 적용 | 신청 — POST /api/market/listings/{id}/applications. 가릴 수 없는 연락처가 있으면 접수하지 않음 |
+| 52 | UI05-08 | 장터 /market | 채팅 | `/market/chats/[id]` | /market/chats/[id] | 적용 | 거래 대화 — 수락된 신청의 두 사람만. 연락처 가림·차단·신고 |
+| 53 | UI05-09 | 장터 /market | 합의 | `/market/deals/[id]` | /market/deals/[id] | 적용 | 합의 — 두 사람이 각자 승인해야 확정. 상대방 몫은 누를 수 없음. 목록은 /market/deals |
+| 54 | UI05-10 | 장터 /market | 인계 | `/market/deals/[id]/handover` | /market/deals/[id]/handover | 적용 | 인계 — 두 사람이 각자 확인해야 완료. 입금·명의 변경 체크는 화면에서만 확인 |
+| 55 | UI05-11 | 장터 /market | 신고 | `/market/report` | /market/report | 적용 | 신고 — POST /api/reports(매물·대화·거래). 접수 번호와 기한은 서버 값 |
 | 56 | UI05-12 | 장터 /market | 가격 비교 | `/market/prices` | /market (시세) | 적용 | 지역 시세·표본 부족 시 단정 금지 유지 |
 | 57 | UI05-13 | 장터 /market | 계약 정보 | `/market/contract-info` | /transfers · /guide | 토큰 | 계약 정보 전용 화면 없음 — 양도 검토·안내로 안내 |
 | 58 | UI05-14 | 장터 /market | 해결 사례 | `/market/cases` | /market/cases | 적용 | 양도 이야기 — 해결 사례 콘텐츠 없음. 지어낸 사례 없이 안내(/guide·/transfers·/check/listing)로 연결 |
@@ -109,7 +109,7 @@
 | 64 | UI06-06 | 나의 떼돈 /settings | 연결 | `/settings/connections` | /settings (연결) | 토큰 |  |
 | 65 | UI06-07 | 나의 떼돈 /settings | 구독 | `/settings/subscription` | /settings/subscription | 적용 | 구독 — GET /api/billing/plans·subscriptions 읽기 전용. 지금은 무료/이용 중 구독 표시, 결제 연결 전 버튼 잠금 |
 | 66 | UI06-08 | 나의 떼돈 /settings | 결제 내역 | `/settings/payments` | /settings/payments | 적용 | 결제 내역 — GET /api/billing/payments 실제 기록·합계·테스트 결제 구분. 기록 0건 빈 상태 |
-| 67 | UI06-09 | 나의 떼돈 /settings | 고객 문의 | `/settings/support` | /settings/support | 적용 | 고객 문의 — FAQ·문의 남기기. 문의 접수 API 없어 전송되지 않음·저장 안 됨 정직 안내 |
+| 67 | UI06-09 | 나의 떼돈 /settings | 고객 문의 | `/settings/support` | /settings/support | 적용 | 고객 문의 — POST/GET /api/support/tickets. 접수 번호·상태·답변 표시 |
 | 68 | UI06-10 | 나의 떼돈 /settings | 개인정보 | `/settings/privacy` | /privacy | 토큰 | 개인정보처리방침 |
 | 69 | UI06-11 | 나의 떼돈 /settings | 로그아웃 | `/settings/logout` | /settings (계정·로그아웃) | 토큰 | session-actions 유지 |
 | 70 | UI07-01 | 운영 /admin | 신고 처리 | `/admin/reports` | — | 범위밖 | 관리자 라우트 없음 — 소비자 브랜드 장치 미적용 |

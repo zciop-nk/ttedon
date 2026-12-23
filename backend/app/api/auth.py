@@ -31,9 +31,10 @@ from app.config import get_settings
 from app.connectors import tokens as connector_tokens
 from app.family import service as family_service
 from app.family.store import FamilyRegistry
+from app.market.registry import identities_of, purge_identities
 from app.session import COOKIE
 
-from .deps import Store
+from .deps import Store, market_registry
 
 router = APIRouter(prefix="/api", tags=["auth"])
 
@@ -217,7 +218,11 @@ def logout(request: Request):
     """로그아웃. 사용자 데이터는 계정에 남겨 두고 쿠키만 끊는다."""
     sid = request.cookies.get(COOKIE)
     if sid:
-        request.app.state.sessions.logout(sid)
+        sessions = request.app.state.sessions
+        if sessions.user_for_session(sid) is None and (store := sessions.get(sid)) is not None:
+            # 게스트는 로그아웃하면 세션 데이터가 지워지므로 장터 데이터도 함께 정리한다
+            purge_identities(market_registry(request), identities_of(store))
+        sessions.logout(sid)
     response = JSONResponse({"logged_out": True})
     _clear_cookie(response, COOKIE)
     return response
@@ -280,6 +285,7 @@ def delete_account(request: Request):
       본인 소유 세션 데이터 전부와 계정(users)·OAuth 연결(oauth_accounts)·로그인 토큰을 지운다
     - 세션 저장소 밖의 가족(family_store) 데이터는 그룹 해체·구성원 익명화·공유 철회로 정리,
       결제(billing_store) 기록은 거래 기록 보존을 위해 남기되 개인식별자를 익명화한다
+    - 장터(market_store)의 내 매물·희망·메시지는 지우고, 상대방의 거래 기록에서는 식별자를 뺀다
     - 다른 사용자의 데이터는 건드리지 않는다
     """
     sid = request.cookies.get(COOKIE)
@@ -291,6 +297,8 @@ def delete_account(request: Request):
             status_code=401,
         )
     attempted, revoked = _revoke_stored_tokens(request, sid)
+    store = reg.get(sid)
+    market_ids = identities_of(store) if store is not None else []
     result = reg.delete_account(sid)
     if result is None:  # 그사이 로그아웃·만료됨
         return JSONResponse(
@@ -302,6 +310,7 @@ def delete_account(request: Request):
     billing_summary = billing_service.anonymize_principal(
         _billing_registry(request), principal=principal
     )
+    market_summary = purge_identities(market_registry(request), market_ids)
     response = JSONResponse(
         {
             "deleted": True,
@@ -312,6 +321,7 @@ def delete_account(request: Request):
             "tokens_revoked": revoked,
             "family": family_summary,
             "billing": billing_summary,
+            "market": market_summary,
         }
     )
     _clear_cookie(response, COOKIE)

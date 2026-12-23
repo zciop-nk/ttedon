@@ -84,6 +84,18 @@ def _listing_payload(**over) -> dict:
     return payload
 
 
+def _accepted_deal(**over) -> tuple[TestClient, TestClient, str, dict]:
+    """서로 다른 두 사용자: 판매자가 올린 매물에 구매자가 신청하고 판매자가 수락한 상태."""
+    seller, buyer = _guest(), _guest()
+    lid = seller.post("/api/market/listings", json=_listing_payload(**over)).json()["listing_id"]
+    applied = buyer.post(f"/api/market/listings/{lid}/applications", json={})
+    assert applied.status_code == 201, applied.text
+    aid = applied.json()["application_id"]
+    accepted = seller.post(f"/api/market/applications/{aid}/accept")
+    assert accepted.status_code == 200, accepted.text
+    return seller, buyer, lid, accepted.json()
+
+
 def _notifications(c: TestClient) -> list[dict]:
     r = c.get("/api/notifications")
     assert r.status_code == 200, r.text
@@ -133,8 +145,8 @@ def test_favorites_save_remove_and_sync(env):
 
 
 def test_application_chat_masking_fail_closed_and_block(env):
-    c = _guest()
-    listing = c.post("/api/market/listings", json=_listing_payload()).json()
+    seller, c = _guest(), _guest()
+    listing = seller.post("/api/market/listings", json=_listing_payload()).json()
     lid = listing["listing_id"]
 
     app_r = c.post(
@@ -147,7 +159,7 @@ def test_application_chat_masking_fail_closed_and_block(env):
     # 중복 신청은 409
     assert c.post(f"/api/market/listings/{lid}/applications", json={}).status_code == 409
 
-    acc = c.post(f"/api/market/applications/{app_row['application_id']}/accept")
+    acc = seller.post(f"/api/market/applications/{app_row['application_id']}/accept")
     assert acc.status_code == 200, acc.text
     chat_id = acc.json()["chat"]["chat_id"]
 
@@ -167,7 +179,7 @@ def test_application_chat_masking_fail_closed_and_block(env):
         json={"body": "내 번호는 공일공 일이삼사 오육칠팔 이야", "sender": "buyer"},
     )
     assert blocked1.status_code == 422 and blocked1.json()["error"] == "masking_failed"
-    blocked2 = c.post(
+    blocked2 = seller.post(
         f"/api/market/chats/{chat_id}/messages",
         json={"body": "카톡 아이디 hong123 추가해", "sender": "seller"},
     )
@@ -186,11 +198,10 @@ def test_application_chat_masking_fail_closed_and_block(env):
 
 
 def test_a2a_negotiation_requires_both_human_approvals(env):
-    c = _guest()
-    listing = c.post("/api/market/listings", json=_listing_payload(price=900_000)).json()
+    seller, c, lid, _deal = _accepted_deal(price=900_000)
     r = c.post(
         "/api/market/negotiations",
-        json={"listing_id": listing["listing_id"], "buyer_max_budget": 700_000, "rounds": 3},
+        json={"listing_id": lid, "buyer_max_budget": 700_000, "rounds": 3},
     )
     assert r.status_code == 201, r.text
     neg = r.json()
@@ -205,7 +216,7 @@ def test_a2a_negotiation_requires_both_human_approvals(env):
     assert neg["agreement"]["final"] is False
 
     # 한쪽(판매자)만 승인 → 아직 확정 아님
-    one = c.post(
+    one = seller.post(
         f"/api/market/negotiations/{nid}/approve",
         json={"party": "seller", "approve": True, "consent": True},
     ).json()
@@ -237,9 +248,8 @@ def test_a2a_negotiation_requires_both_human_approvals(env):
 
 
 def test_handover_completes_only_when_both_sides_confirm(env):
-    c = _guest()
-    listing = c.post("/api/market/listings", json=_listing_payload()).json()
-    r = c.post("/api/market/handover", json={"listing_id": listing["listing_id"]})
+    seller, c, lid, _deal = _accepted_deal()
+    r = c.post("/api/market/handover", json={"listing_id": lid})
     assert r.status_code == 201, r.text
     h = r.json()
     hid = h["handover_id"]
@@ -247,14 +257,14 @@ def test_handover_completes_only_when_both_sides_confirm(env):
     assert sorted(h["waiting_for"]) == ["buyer", "seller"]
 
     # consent=false는 거부
-    bad = c.post(
+    bad = seller.post(
         f"/api/market/handover/{hid}/confirm",
         json={"party": "seller", "consent": False},
     )
     assert bad.status_code == 422
 
     # 한쪽만 확인 → 완료 아님
-    one = c.post(
+    one = seller.post(
         f"/api/market/handover/{hid}/confirm",
         json={"party": "seller", "consent": True, "note": "입금 확인했어요"},
     ).json()
@@ -265,10 +275,7 @@ def test_handover_completes_only_when_both_sides_confirm(env):
     assert one["confirmations"]["buyer"]["confirmed"] is False
     # 매물도 아직 열려 있음
     still = c.get("/api/market/listings", params={"status": "all"}).json()
-    assert (
-        next(x for x in still["items"] if x["listing_id"] == listing["listing_id"])["status"]
-        == "active"
-    )
+    assert next(x for x in still["items"] if x["listing_id"] == lid)["status"] == "active"
 
     both = c.post(
         f"/api/market/handover/{hid}/confirm",
@@ -277,10 +284,7 @@ def test_handover_completes_only_when_both_sides_confirm(env):
     assert both["status"] == "COMPLETED" and both["completed"] is True
     assert both["completed_at"] and both["waiting_for"] == []
     after = c.get("/api/market/listings", params={"status": "all"}).json()
-    assert (
-        next(x for x in after["items"] if x["listing_id"] == listing["listing_id"])["status"]
-        == "closed"
-    )
+    assert next(x for x in after["items"] if x["listing_id"] == lid)["status"] == "closed"
     # 다시 확인해도 멱등
     replay = c.post(
         f"/api/market/handover/{hid}/confirm",

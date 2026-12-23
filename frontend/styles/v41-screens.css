@@ -129,6 +129,13 @@
   .v41-step { font-size: 12.5px; }
 }
 
+/* 거래 대화 */
+.v41-chat { display: flex; flex-direction: column; gap: 12px; margin-top: 16px; max-height: 52vh; overflow-y: auto; }
+.v41-chat__msg { align-self: flex-start; max-width: 84%; }
+.v41-chat__msg p { margin: 4px 0 0; padding: 10px 14px; border: 1px solid var(--line); border-radius: 14px; font-size: 15px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
+.v41-chat__msg.is-mine { align-self: flex-end; text-align: right; }
+.v41-chat__msg.is-mine p { border-color: var(--brand); background: var(--brand); color: var(--on-brand); text-align: left; }
+
 /* ── 생활 변화 시나리오 (내 돈 › 미래 손실 · F02-04 · E2-10-0045 · E2-09-0027) ── */
 .v41-life { margin-top: 36px; }
 .v41-life .v41-sec-head { margin-top: 0; }

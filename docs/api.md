@@ -639,3 +639,24 @@ rules_researcher · request_writer)를 실행한다 (`app/graph/notice_graph.py`
 - 더 이상 쓰지 않는 #101 단독 저장 문서: `award_feedback`·`award_personalization`·`award_gmail_link`·`award_gmail_reply`.
 - 회귀: `backend/tests/test_v15_unification_rc3.py` (같은 저장소·집계 1회·초안 1건·알림 미생성 확인).
 - 승인 만료·재검증은 `#106` 계약(`Draft.verified_at`, 409 `approval_expired`, `POST /api/drafts/{id}/reverify`, 409 `stale`의 `reverify_issues`)을 따른다.
+
+## 장터 두 사람 거래 (2026-12-23, `feat/market-two-party-deals`)
+
+세션마다 따로 있던 장터 데이터를 공용 저장소(`app/market/registry.py`, 표 `market_store`)로 옮겼다. 한 사람이 판매자와 구매자를 모두 하던 예전 계약과 **호환되지 않는다**.
+
+- **역할은 서버가 정한다.** 매물 주인이 판매자, 신청한 사람이 구매자다. 응답의 `my_role`·`is_mine`으로 알린다. 요청의 `party`·`sender`는 선택이며 내 역할과 다르면 403 `party_mismatch`.
+- **공개 범위.** 동의해 공개한 매물·구해요 조건만 다른 사람에게 보인다. 신청·대화·협의·인계는 두 당사자만 읽는다. 남의 자료는 404로 답한다. 응답에 세션·계정 식별자를 넣지 않는다.
+- **순서.** 신청 → 판매자 수락 → 대화·가격 협의(구매자가 시작) → 양쪽 승인 → 인계 → 양쪽 확인. 승인할 때 매물 상태·희망가·차단·다른 합의를 다시 확인한다.
+- **연락처.** 전화번호 등은 가리고, 안전하게 가릴 수 없으면 422 `masking_failed`로 저장하지 않는다.
+- **삭제.** 세션 삭제·비회원 로그아웃·계정 삭제 때 그 사람의 장터 자료를 함께 정리한다. 계정 삭제 응답에 `market` 요약이 붙는다.
+
+| 엔드포인트 | 바뀐 점 |
+|---|---|
+| `POST /api/market/listings/{id}/close` · `/wanted/{id}/close` | 신규. 내 글만 내린다 |
+| `POST /api/market/negotiations` | `application_id` 추가. 수락된 신청이 있어야 한다 |
+| `POST /api/market/negotiations/{id}/approve` · `/handover/{id}/confirm` | 내 몫만 처리한다 |
+| `GET /api/market/matches` | 나와 다른 사람 사이의 짝만, 양쪽이 동의한 것만 |
+
+- 알림 코드: `MARKET_APPLICATION`·`MARKET_MESSAGE`·`MARKET_NEGOTIATION`·`MARKET_HANDOVER`·`MARKET_MATCH` (앱 안 알림만, 외부 발송 없음).
+- 이전 자료: 예전 세션별 매물은 비공개 초안으로 옮긴다. 혼자 만든 신청·대화는 옮기지 않는다.
+- 한계: 시세 표본·신고·가격 알림은 아직 세션별이다. 만료된 비회원의 행은 숨겨지지만 자동으로 지워지지 않는다. 문의·신고 처리는 운영자 API(`x-admin-token`)만 있고 화면이 없다.
