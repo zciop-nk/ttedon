@@ -29,9 +29,10 @@ body { font-family: var(--v41-font); font-feature-settings: "tnum" 1; }
 .td .appbar.left { padding: 0 10px 0 4px; gap: 0; }
 .td .appbar h1 { font-size: 20px; font-weight: 850; letter-spacing: -.02em; color: var(--ink); }
 .td .appbar.left h1 { font-size: 26px; font-weight: 850; letter-spacing: -.024em; line-height: 1.2; padding-left: 6px; }
-.td .appbar .wordmark { height: 30px; margin-left: 4px; color: var(--ink); }
-.wordmark .wm-word { height: 30px; width: auto; display: block; }
-.wordmark .wm-dot { fill: var(--lime); }
+.td .appbar .wordmark { height: 48px; margin-left: 4px; }
+.wordmark .wm-word { height: 48px; width: auto; display: block; }
+.td .login .lg-top { height: auto; padding-top: 12px; }
+.td .login .lg-wm .wm-word { height: 64px; }
 .td .ib { width: 44px; height: 44px; border-radius: 10px; color: var(--ink); }
 .td .ib svg.i { width: 24px; height: 24px; stroke-width: 1.9; }
 .td .ib.avatar { border: 1.5px solid var(--ink); background: var(--card); border-radius: 9px; font-size: 15px; font-weight: 850; color: var(--ink); }
@@ -349,8 +350,7 @@ body { font-family: var(--v41-font); font-feature-settings: "tnum" 1; }
 .v2-appbar { height: 60px; background: var(--bg); border-bottom: 0; backdrop-filter: none; }
 .v2-appbar__in { padding: 0 18px; }
 .v2-brand { color: var(--ink); gap: 8px; }
-.v2-brand .wm-word { height: 28px; width: auto; }
-.v2-brand .wm-dot { fill: var(--lime); }
+.v2-brand .wm-word { height: 46px; width: auto; }
 .v2-brand__badge { display: none; }
 .v2-appbar__where { font-size: 15px; font-weight: 750; color: var(--ink-2); }
 .v2-shell { max-width: var(--v41-content-max); padding: 4px 18px 40px; }
@@ -551,8 +551,8 @@ body { font-family: var(--v41-font); font-feature-settings: "tnum" 1; }
 @media (max-width: 359px) {
   .td .appbar.left h1 { font-size: 23px; }
   .td .calm h2 { font-size: 27px; }
-  .td .appbar .wordmark { height: 27px; }
-  .wordmark .wm-word { height: 27px; }
+  .td .appbar .wordmark { height: 42px; }
+  .wordmark .wm-word { height: 42px; }
   .td .tabbar > a { font-size: 12.5px; }
   .td .tabbar > a.agent .orb { width: 54px; height: 54px; margin-left: -27px; }
   .td .tabbar > a.agent .orb img { width: 40px; height: 40px; }
