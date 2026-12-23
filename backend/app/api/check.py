@@ -596,6 +596,7 @@ def _refresh_shares(request: Request, record: dict[str, Any]) -> None:
             if str(share.get("check_id") or "") != record["check_id"]:
                 continue
             share["report"] = check_service.build_share_report(record)
+            share["grant"] = check_service.share_grant(record)
             reg.save_share(share)
             check_service.invalidate_share_cache(str(share.get("token")))
     except Exception:  # noqa: BLE001 — 공유 갱신 실패가 해제 응답을 막지 않는다
@@ -619,12 +620,38 @@ def share_check(check_id: str, request: Request):
         return _err(e.status, e.code, e.detail)
 
 
+def _share_payment_active(request: Request, grant: dict[str, Any]) -> bool:
+    """공유 링크를 연 결제가 지금도 유효한지 본다. 확인하지 못하면 잠근다(fail-closed).
+
+    보는 사람은 결제자가 아니므로, 소유자는 요청 세션이 아니라 결제 기록에서 읽는다.
+    """
+    reg = _billing_registry(request)
+    if reg is None:
+        return False
+    try:
+        payment_id = str(grant["payment_id"])
+        payment = reg.get("payment", payment_id)
+        ent = billing_service.entitlement_status(
+            reg,
+            principal=str(payment["owner_principal"]),
+            payment_id=payment_id,
+            require_real=bool(grant.get("require_real")),
+        )
+    except Exception:  # noqa: BLE001 — 권한 확인 실패는 fail-closed
+        return False
+    return bool(ent.get("has_access"))
+
+
 @router.get("/r/{token}")
 def public_share(token: str, request: Request):
     try:
         guest_cache = getattr(request.app.state, "guest_check_cache", None)
         view = check_service.get_share_view(
-            _registry(request), token, now=now(), guest_cache=guest_cache
+            _registry(request),
+            token,
+            now=now(),
+            guest_cache=guest_cache,
+            payment_active=lambda grant: _share_payment_active(request, grant),
         )
     except check_service.CheckError as e:
         resp = _err(e.status, e.code, e.detail)
