@@ -229,6 +229,14 @@ def _callback(request: Request, provider, name: str):
         except Exception:
             log.exception("게스트 차용 공유 링크를 계정으로 옮기지 못했습니다")
         try:
+            _check_registry(request).transfer_guest_shares(
+                guest_session_id=guest_sid,
+                user_id=user.user_id,
+                session_id=reg.session_id_for_cookie(session_id) or guest_sid,
+            )
+        except Exception:
+            log.exception("게스트 점검 공유 링크를 계정으로 옮기지 못했습니다")
+        try:
             ingest_service.transfer_guest(
                 ingest_registry(request),
                 guest_session_id=guest_sid,
@@ -259,6 +267,10 @@ def logout(request: Request):
             support_service.anonymize_owner(support_registry(request), session_ids=[sid])
             # 상대에게 보낸 차용 확인 링크도 닫고 내용을 지운다
             share_registry(request).delete_owned(session_ids=[sid])
+            # 점검 공유 링크(/r/{token})도 함께 지운다 (S-16)
+            from app.check import service as check_service
+
+            check_service.purge_owned_shares(_check_registry(request), session_ids=[sid])
             # 자동 수집 토큰·이벤트·타임라인도 게스트 세션과 함께 버린다
             ingest_service.purge_owner(ingest_registry(request), session_ids=[sid])
         sessions.logout(sid)
