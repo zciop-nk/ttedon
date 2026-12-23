@@ -39,7 +39,8 @@ PG 웹훅 비밀값(`BILLING_WEBHOOK_SECRET`, 토스/포트원 연동 시 `TOSS_
 
 ## 화면(Vercel)
 
-운영 환경변수 두 개를 넣고 다시 배포해요. 빌드할 때 읽는 값이라 바꾸면 매번 다시 배포해야 해요.
+운영 환경변수 두 개를 **먼저** 넣고, 최신 `main` 커밋으로 새 배포를 만들어요. 빌드할 때 읽는 값이라 바꾸면 매번 다시 배포해야 해요.
+옛 배포의 Redeploy는 그 배포를 다시 빌드하므로 최신 코드가 올라가지 않아요. 자세한 순서는 [배포 런북 §2.3](../../docs/launch/04_OAUTH_AND_DEPLOY_RUNBOOK.md)에 있어요.
 
 | 변수 | 값 |
 |---|---|
@@ -58,6 +59,8 @@ sudo ttedon ps                      # 상태
 sudo ttedon logs --tail 50 backend  # 기록
 cd /opt/ttedon-src && sudo git fetch && sudo git checkout <SHA> && sudo ttedon up -d --build   # 새 버전
 ```
+
+`sudo ttedon-keys`만으로는 새 코드가 반영되지 않아요. 새 버전은 위 마지막 줄처럼 올려요.
 
 **서버를 중지하지 마세요.** 중지했다가 켜면 IP가 바뀌어서 주소와 Vercel 설정을 다시 맞춰야 해요. 재부팅은 괜찮아요.
 DB 자동 백업 스크립트와 런북은 [`BACKUP_RUNBOOK.md`](BACKUP_RUNBOOK.md)에 있어요. 서버에 타이머·cron을 설치하기 전까지는 자동 백업이 없고, 서버를 지우면 데이터도 사라져요.

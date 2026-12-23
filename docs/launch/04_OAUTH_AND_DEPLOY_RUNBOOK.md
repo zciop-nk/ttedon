@@ -1,9 +1,25 @@
-# 04. Google OAuth 게시 · AWS 배포 · DB 백업 · CI 패치 런북
+# 04. Google OAuth 게시 · AWS 배포 · DB 백업 · CI 권한 런북
 
-- 기준 코드: `zciop-nk/ttedon` `main` `99a4d788d205c4bb65f59c34696ce181304abc0f`
-- 실제 공개 화면 도메인: **`https://ttedon.vercel.app`** (2026-12-23 `/privacy` 200, `/terms` 200 확인)
+- 배포할 커밋: **배포 직전에 `main`의 SHA를 직접 확인해 넣습니다(§0).** 이 문서는 특정 커밋에 고정하지 않습니다. (첫 작성 기준 `99a4d78`, 2026-12-23 갱신 때 확인한 코드 `22af43f`)
+- 화면 주소(개인 Vercel 프로젝트): **`https://ttedon-dun.vercel.app`** (2026-12-23 `/privacy`·`/terms` 200 확인)
+- 예전 문서의 `https://ttedon.vercel.app`은 개인 프로젝트 주소가 아닙니다. 새 설정에는 쓰지 않습니다. 그 주소로 잰 기록은 [`evidence/VERIFICATION_99a4d78.md`](evidence/VERIFICATION_99a4d78.md)에 당시 값 그대로 있습니다.
 - 이 문서의 명령은 전부 **고나경님이 직접 실행할 절차**입니다. 이 작업에서는 아무것도 실행·배포·등록하지 않았습니다.
 - 각 절차 앞의 시간은 예상치이며, 콘솔 화면·정책은 2026-12-23 (KST) 확인 기준입니다.
+
+---
+
+## 0. 배포할 커밋(SHA) 정하기
+
+서버와 화면에 **같은 SHA**를 씁니다. 본인 PC에서 확인합니다.
+
+```bash
+git ls-remote https://github.com/zciop-nk/ttedon refs/heads/main     # 앞의 40자리가 지금 main의 SHA
+gh run list -R zciop-nk/ttedon --commit <배포할 SHA>                 # CI · Final integration이 success인지 확인
+```
+
+- 아래 명령의 `<배포할 SHA>`를 이 40자리 값으로 바꿔 넣습니다. 꺾쇠(`<`, `>`)도 지웁니다.
+- CI가 실패했거나 아직 도는 중이면 배포하지 않습니다.
+- 배포한 SHA와 시각을 적어 둡니다. 되돌릴 때 필요합니다.
 
 ---
 
@@ -16,19 +32,20 @@
 | 앱 이름(App name) | `떼돈` | 화면 브랜드. 영문 병기 필요하면 `떼돈 (TTEDON)` |
 | 사용자 지원 이메일 | `zciop0115@gmail.com` | `/privacy`, `/terms` 문의처와 동일 |
 | 앱 로고 | 떼돈 캐릭터/로고 PNG(120×120 이상, 1MB 이하) | Google 브랜딩 검증 요건 |
-| 앱 홈페이지 | `https://ttedon.vercel.app` | 200 확인 |
-| 개인정보처리방침 URL | `https://ttedon.vercel.app/privacy` | 200 확인. Limited Use 문구 포함 |
-| 서비스 약관 URL | `https://ttedon.vercel.app/terms` | 200 확인. **유료 전환 시 개정 필요(L-03)** |
-| 승인된 도메인(Authorized domains) | `ttedon.vercel.app` | Search Console 소유 확인이 있어야 등록 가능. 2026-12-22 19:16 KST Google Search Console 안내 메일이 이 주소로 수신됨(사용자 확인 필요) |
+| 앱 홈페이지 | `https://ttedon-dun.vercel.app` | 200 확인 |
+| 개인정보처리방침 URL | `https://ttedon-dun.vercel.app/privacy` | 200 확인. Limited Use 문구 포함 |
+| 서비스 약관 URL | `https://ttedon-dun.vercel.app/terms` | 200 확인. **유료 전환 시 개정 필요(L-03)** |
+| 승인된 도메인(Authorized domains) | `ttedon-dun.vercel.app` | Search Console 소유 확인이 필요할 수 있음. 2026-12-22 19:16 KST에 받은 안내 메일은 **예전 주소 `ttedon.vercel.app`** 것이므로 이 주소로 새로 확인해야 함(콘솔 미확인) |
 | 앱 유형 | 웹 애플리케이션(Web application) | `backend/app/auth/provider.py` 서버 교환 |
-| 승인된 자바스크립트 출처 | `https://ttedon.vercel.app` | 리다이렉트만 쓰므로 비워도 되지만 등록 권장 |
-| 승인된 리디렉션 URI — 로그인 | `https://ttedon.vercel.app/api/auth/google/callback` | `backend/app/auth/provider.py`·`api/auth.py` |
-| 승인된 리디렉션 URI — 연결 | `https://ttedon.vercel.app/api/connectors/google/callback` | Gmail·Calendar·Drive 연결용 (같은 클라이언트 공유) |
+| 승인된 자바스크립트 출처 | `https://ttedon-dun.vercel.app` | 리다이렉트만 쓰므로 비워도 되지만 등록 권장 |
+| 승인된 리디렉션 URI — 로그인 | `https://ttedon-dun.vercel.app/api/auth/google/callback` | `backend/app/auth/provider.py`·`api/auth.py` |
+| 승인된 리디렉션 URI — 연결 | `https://ttedon-dun.vercel.app/api/connectors/google/callback` | Gmail·Calendar·Drive 연결용 (같은 클라이언트 공유) |
 | (로컬 개발용, 선택) | `http://localhost:8000/api/auth/google/callback`, `http://localhost:8000/api/connectors/google/callback` | 로컬 검증 때만 |
 
-- `APP_BASE_URL`, `AUTH_SUCCESS_REDIRECT`, `CONNECTOR_SUCCESS_REDIRECT`는 전부 **화면 주소** 기준입니다(Vercel rewrite로 `/api`가 같은 사이트에 보임): `APP_BASE_URL=https://ttedon.vercel.app`, `AUTH_SUCCESS_REDIRECT=https://ttedon.vercel.app/`, `CONNECTOR_SUCCESS_REDIRECT=https://ttedon.vercel.app/settings`. `deploy/aws/setup.sh`가 이 값으로 자동 작성합니다.
+- `APP_BASE_URL`, `AUTH_SUCCESS_REDIRECT`, `CONNECTOR_SUCCESS_REDIRECT`는 전부 **화면 주소** 기준입니다(Vercel rewrite로 `/api`가 같은 사이트에 보임): `APP_BASE_URL=https://ttedon-dun.vercel.app`, `AUTH_SUCCESS_REDIRECT=https://ttedon-dun.vercel.app/`, `CONNECTOR_SUCCESS_REDIRECT=https://ttedon-dun.vercel.app/settings`. `deploy/aws/setup.sh`가 이 값으로 자동 작성합니다.
 - 12-22 배포 기록(`deploy/aws/DEPLOY_LOG_1222.md`)에 **Google 로그인이 `redirect_uri_mismatch`로 막혀 있었음**이 남아 있습니다. 위 두 URI를 추가한 뒤 재확인이 필요합니다.
-- 공개 사이트의 현재 상태(2026-12-23 실측): `GET https://ttedon.vercel.app/api/auth/providers` → `{"google":true,"kakao":false,"stub":false}` — Google 로그인 버튼은 실제 Google로 연결되도록 켜져 있음.
+- 공개 사이트 상태(2026-12-23 15시대 KST 실측): `GET https://ttedon-dun.vercel.app/api/auth/providers` → **404**(화면 HTML). `BACKEND_ORIGIN` 없이 빌드된 배포라 `/api/*`가 백엔드로 넘어가지 않습니다. §2.3을 끝내야 로그인할 수 있습니다. (같은 날 예전 주소 `ttedon.vercel.app`은 200 `{"google":true,"kakao":false,"stub":false}`)
+- 예전 주소용 리디렉션 URI만 등록돼 있으면 `redirect_uri_mismatch`가 납니다. 위 두 URI를 **글자까지 똑같이** 추가합니다.
 
 ### 1.2 요청 스코프와 Google 분류 (공식 문서 기준)
 
@@ -79,10 +96,10 @@ Google 공식 안내 요건: ① OAuth 동의부터 기능 사용까지 end-to-e
 
 ### 1.5 게시 전 체크리스트
 
-- [ ] `https://ttedon.vercel.app/privacy`, `/terms`가 로그인 없이 열린다 (확인됨 200)
-- [ ] `https://ttedon.vercel.app/api/auth/providers` → `google: true`
-- [ ] redirect URI 2개 등록 후 `https://ttedon.vercel.app/api/auth/google/login`이 302로 `accounts.google.com`으로 이동
-- [ ] 실제 Google 계정으로 로그인 → `https://ttedon.vercel.app/` 복귀
+- [ ] `https://ttedon-dun.vercel.app/privacy`, `/terms`가 로그인 없이 열린다 (확인됨 200)
+- [ ] (§2.3 재배포 뒤) `https://ttedon-dun.vercel.app/api/auth/providers` → `google: true`
+- [ ] redirect URI 2개 등록 후 `https://ttedon-dun.vercel.app/api/auth/google/login`이 302로 `accounts.google.com`으로 이동
+- [ ] 실제 Google 계정으로 로그인 → `https://ttedon-dun.vercel.app/` 복귀
 - [ ] 테스트 게시 상태에서 등록된 테스트 계정으로 로그인 확인
 - [ ] (공개 게시 시) 브랜딩 검증 제출 → 필요 시 Data Access 검증 제출
 
@@ -90,9 +107,9 @@ Google 공식 안내 요건: ① OAuth 동의부터 기능 사용까지 end-to-e
 
 ## 2. AWS 서울 리전 배포 순서 (EC2 기본 / Lightsail 대안)
 
-> `deploy/aws/`는 이미 있어요. 다만 `deploy/aws/README.md:22`의 사용자 데이터 예시가 **팀 저장소 `KANT-2/langsmith-kch`** 를 클론하게 적혀 있으므로, 개인 저장소에서는 아래처럼 **`zciop-nk/ttedon`** 으로 바꿔 씁니다.
+> **서버가 아직 없으면 §2.1, 이미 만든 서버가 있으면 §2.1-B로 갑니다.** 저장소는 둘 다 `zciop-nk/ttedon`입니다.
 
-### 2.1 EC2 (권장 — 스크립트가 EC2 메타데이터를 사용)
+### 2.1 EC2 새로 만들기 (권장 — 스크립트가 EC2 메타데이터를 사용)
 
 1. AWS 콘솔 → 리전 **서울(`ap-northeast-2`)**. 루트 계정 MFA·결제 수단·크레딧/예산 알림 확인(비용·무료 한도는 콘솔에서 확인).
 2. **EC2 인스턴스 시작**:
@@ -101,13 +118,16 @@ Google 공식 안내 요건: ① OAuth 동의부터 기능 사용까지 end-to-e
    - 인스턴스 유형: `t3.small` (2 vCPU, 2GB) — 512MB급은 검색 색인(약 620MiB)으로 메모리 부족
    - 스토리지: 20GB gp3
    - 키 페어: 없이도 EC2 Instance Connect 사용 가능
-   - **고급 세부 정보 > 사용자 데이터**에 아래를 붙여넣기 (저장소·커밋 수정):
+   - **고급 세부 정보 > 사용자 데이터**에 아래를 붙여넣기 (`DEPLOY_SHA`를 §0에서 확인한 값으로 바꿈):
      ```bash
      #!/bin/bash
+     set -euo pipefail   # SHA가 틀리면 다른 버전을 설치하지 않고 여기서 멈춘다
      export HOME=/root
-     export WEB_ORIGIN=https://ttedon.vercel.app
+     export WEB_ORIGIN=https://ttedon-dun.vercel.app
+     DEPLOY_SHA="<배포할 SHA>"
      git clone https://github.com/zciop-nk/ttedon /opt/ttedon-src
-     cd /opt/ttedon-src && git checkout 99a4d788d205c4bb65f59c34696ce181304abc0f
+     cd /opt/ttedon-src
+     git checkout "$DEPLOY_SHA"
      bash deploy/aws/setup.sh > /var/log/ttedon-setup.log 2>&1
      ```
 3. **보안 그룹(인바운드)**: 80·443 = `0.0.0.0/0`, 22 = **EC2 Instance Connect만**(AWS 관리형 프리픽스 리스트). DB(5432)·백엔드(8000)는 열지 않음.
@@ -116,17 +136,55 @@ Google 공식 안내 요건: ① OAuth 동의부터 기능 사용까지 end-to-e
    sudo ttedon-keys
    ```
    화면에 보이지 않는 입력으로 `OPENAI_API_KEY`, `GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET`을 넣고 Enter. 두 Google 값이 없으면 켜지 않습니다(정상 동작).
-5. 운영 `.env`(`/opt/ttedon/.env`, `setup.sh`가 자동 작성)에 기본값으로 들어가는 것: `PRODUCTION_MODE=true`, `APP_BASE_URL=https://ttedon.vercel.app`, `CORS_ORIGINS=["https://ttedon.vercel.app"]`, `AUTH_SUCCESS_REDIRECT`, `CONNECTOR_SUCCESS_REDIRECT`, `SESSION_COOKIE_SECURE=true`, `SESSION_COOKIE_SAMESITE=lax`, `SESSION_CREATE_LIMIT=60`, `ALLOW_INCOMPLETE_APPROVAL=false`, `AUTH_PROVIDER=google`, `CONNECTOR_TOKEN_KEY`(랜덤), `INTERNAL_TICK_TOKEN`(랜덤), `LANGSMITH_TRACING=false`, `SERVICE_DAILY_LLM_TOKENS=600000`. `DATABASE_URL`은 `compose.yml`이 DB 비밀번호로 자동 구성.
+5. 운영 `.env`(`/opt/ttedon/.env`, `setup.sh`가 자동 작성)에 기본값으로 들어가는 것: `PRODUCTION_MODE=true`, `APP_BASE_URL=https://ttedon-dun.vercel.app`, `CORS_ORIGINS=["https://ttedon-dun.vercel.app"]`, `AUTH_SUCCESS_REDIRECT`, `CONNECTOR_SUCCESS_REDIRECT`, `SESSION_COOKIE_SECURE=true`, `SESSION_COOKIE_SAMESITE=lax`, `SESSION_CREATE_LIMIT=60`, `ALLOW_INCOMPLETE_APPROVAL=false`, `AUTH_PROVIDER=google`, `CONNECTOR_TOKEN_KEY`(랜덤), `INTERNAL_TICK_TOKEN`(랜덤), `LANGSMITH_TRACING=false`, `SERVICE_DAILY_LLM_TOKENS=600000`. `DATABASE_URL`은 `compose.yml`이 DB 비밀번호로 자동 구성.
 6. 필요할 때만 아래를 `/opt/ttedon/.env`에 추가하고 `sudo ttedon up -d`:
    ```bash
-   BILLING_WEBHOOK_SECRET=$(openssl rand -hex 32)   # PG 연동 시 필수
-   USAGE_ADMIN_TOKEN=$(openssl rand -hex 24)        # 관리자 사용량 조회 쓸 때
+   BILLING_WEBHOOK_SECRET=...                       # 내부 서명 웹훅용(선택). openssl rand -hex 32 로 만든 값
+   # 실제 PG 키는 계약 뒤에 넣는다: deploy/aws/ENV_CHECKLIST.md §2
+   USAGE_ADMIN_TOKEN=...                            # openssl rand -hex 24 로 만든 값. 관리자 사용량 조회 쓸 때
    NTS_SERVICE_KEY=...                              # 공공데이터포털 (선택)
    LAW_API_OC=...                                   # 국가법령정보 OC (선택)
    VAPID_PUBLIC_KEY=... / VAPID_PRIVATE_KEY=...     # 웹 푸시 (둘 다 또는 둘 다 없음)
    # PAYMENT_TEST_MODE=true 는 운영에서 절대 넣지 않음(넣으면 시작 실패)
    ```
 7. 배포 확인 (아래 2.4 검증 명령).
+
+### 2.1-B 이미 만든 서버를 새 커밋으로 올리기
+
+> ⚠️ **`sudo ttedon-keys`는 코드를 새로 받지 않습니다.** 키를 저장하고 `ttedon up -d`로 이미 만들어 둔 이미지를 켤 뿐입니다. 새 코드는 아래처럼 `git fetch` → `git checkout` → `ttedon up -d --build`까지 해야 반영됩니다.
+>
+> `setup.sh`를 다시 돌려도 이미 있는 `/opt/ttedon/.env`는 바뀌지 않습니다. 화면 주소는 3번에서 직접 고칩니다.
+
+EC2 Instance Connect 터미널에서 순서대로 실행합니다.
+
+1. 지금 상태를 확인하고 적어 둡니다.
+   ```bash
+   cd /opt/ttedon-src
+   sudo git remote get-url origin     # https://github.com/zciop-nk/ttedon 이어야 함. 다르면 멈추고 어느 서버인지 확인
+   sudo git rev-parse HEAD            # 되돌릴 때 쓸 이전 SHA. 적어 둔다
+   ```
+   지키고 싶은 데이터가 있으면 먼저 백업합니다([`deploy/aws/BACKUP_RUNBOOK.md`](../../deploy/aws/BACKUP_RUNBOOK.md)).
+2. 새 코드를 받습니다.
+   ```bash
+   sudo git fetch origin
+   sudo git checkout <배포할 SHA>
+   sudo git rev-parse HEAD            # 배포할 SHA와 같은지 확인
+   ```
+3. 화면 주소 네 줄이 `https://ttedon-dun.vercel.app`인지 봅니다.
+   ```bash
+   sudo grep -E '^(APP_BASE_URL|CORS_ORIGINS|AUTH_SUCCESS_REDIRECT|CONNECTOR_SUCCESS_REDIRECT)=' /opt/ttedon/.env
+   ```
+   예전 주소가 남아 있을 때만 바꾸고, 위 명령으로 다시 확인합니다.
+   ```bash
+   sudo sed -i 's#https://ttedon\.vercel\.app#https://ttedon-dun.vercel.app#g' /opt/ttedon/.env
+   ```
+4. 새 코드로 이미지를 만들고 켭니다.
+   ```bash
+   sudo ttedon up -d --build
+   sudo ttedon ps
+   ```
+5. 키를 넣거나 바꿀 때만 `sudo ttedon-keys`를 실행합니다. 입력 항목이 달라졌을 수 있으니 먼저 `sudo install -m 755 deploy/aws/keys.sh /usr/local/bin/ttedon-keys`로 스크립트를 갱신합니다.
+6. §2.4로 확인합니다.
 
 ### 2.2 Lightsail 대안 (같은 서울 리전)
 
@@ -135,22 +193,44 @@ Google 공식 안내 요건: ① OAuth 동의부터 기능 사용까지 end-to-e
   ```bash
   sudo install -d -m 700 /opt/ttedon
   sudo sh -c 'umask 077; printf "DB_PASSWORD=%s\nAPI_HOST=%s\n" "$(openssl rand -hex 24)" "$(echo <스태틱IP> | tr . -).sslip.io" > /opt/ttedon/compose.env'
-  # 그다음 2.1의 4~7 단계와 동일 (git clone → checkout → WEB_ORIGIN=... bash deploy/aws/setup.sh)
+  # 그다음 2.1의 4~7 단계와 동일 (git clone → git checkout <배포할 SHA> → WEB_ORIGIN=https://ttedon-dun.vercel.app bash deploy/aws/setup.sh)
   ```
 - Lightsail에는 EC2 Instance Connect가 없으므로 브라우저 SSH(키 또는 Lightsail 기본 키)로 `sudo ttedon-keys`를 실행합니다.
 
 ### 2.3 Vercel(화면) 설정
 
-1. Vercel 프로젝트 → Settings → Environment Variables(**Production**):
-   - `BACKEND_ORIGIN` = `https://<IP-dash>.sslip.io` (예: `https://1-2-3-4.sslip.io`)
+**순서가 중요합니다: 환경변수 먼저, 새 배포는 그다음.** 두 값은 빌드할 때 화면에 들어가므로 나중에 넣으면 이미 만든 배포에는 반영되지 않습니다.
+
+1. 백엔드가 먼저 떠 있어야 합니다. `https://<IP-dash>.sslip.io/health/ready`가 `ok`인지 확인합니다.
+2. Vercel에서 `ttedon-dun.vercel.app`을 쓰는 **개인 프로젝트** → Settings → Environment Variables(**Production**)에 넣습니다.
+   - `BACKEND_ORIGIN` = `https://<IP-dash>.sslip.io` (예: `https://1-2-3-4.sslip.io`, 끝에 경로 없음)
    - `NEXT_PUBLIC_API_URL` = `/`
-   - 두 값 모두 **빌드 때** 읽습니다. 바꾼 뒤 반드시 다시 배포해야 합니다.
-2. Deployments → 최신 배포 → **Redeploy**(또는 Deployments에서 Promote). `vercel.json`의 `git.deploymentEnabled.main=false` 때문에 `main` push로는 자동 배포되지 않습니다.
-3. ⚠️ Preview 배포가 Production과 같은 `BACKEND_ORIGIN`을 물려받으면 시험용 화면이 운영 DB에 쓰게 됩니다. Settings > Git에서 Preview 비활성화 또는 Preview 환경변수에서 `BACKEND_ORIGIN`을 비워 두세요.
-4. ⚠️ **현재 `https://ttedon.vercel.app`의 백엔드는 99a4d78 이전 빌드**입니다(2026-12-23 `/api/billing/plans` 404). `BACKEND_ORIGIN`을 새 EC2 주소로 바꿔 배포해야 이 패키지 기준 기능이 열립니다.
-5. 이전 팀 배포의 DB·OAuth 클라이언트·키는 재사용하지 않는다는 원칙(개인 배포 가이드)을 유지합니다.
+   - `BACKEND_ORIGIN`이 없으면 `/api/*`가 모두 404이고, `NEXT_PUBLIC_API_URL`이 없으면 화면이 `http://localhost:8000`을 부릅니다. 2026-12-23에 확인한 `ttedon-dun.vercel.app`이 이 상태입니다.
+3. **최신 `main` 커밋으로 새 배포를 만듭니다.** Deployments → **Create Deployment** → §0에서 확인한 SHA 입력 → Create Deployment.
+   - ⚠️ 옛 배포의 `⋯` → **Redeploy는 쓰지 않습니다.** 고른 기존 배포를 다시 빌드하는 기능이라 옛 커밋이 다시 올라갑니다. 환경변수만 바꾸고 커밋은 그대로일 때만 씁니다.
+   - `vercel.json`의 `git.deploymentEnabled.main=false` 때문에 `main`에 푸시·머지해도 자동 배포되지 않습니다.
+4. 만들어진 배포의 상세 화면에서 **Source 커밋 = 배포할 SHA**, **Environment = Production**인지 확인합니다. Preview로 만들어졌으면 그 배포를 **Promote to Production** 합니다. Preview 배포를 승격하면 Production 환경변수로 다시 빌드됩니다.
+5. ⚠️ Preview 배포에 운영 `BACKEND_ORIGIN`을 주면 시험용 화면이 운영 DB에 씁니다. `BACKEND_ORIGIN`은 Production에만 넣습니다.
+6. 이전 팀 배포의 DB·OAuth 클라이언트·키는 재사용하지 않는다는 원칙(개인 배포 가이드)을 유지합니다.
+
+<details><summary>Vercel 공식 문서로 확인한 것 (2026-12-23)</summary>
+
+| 내용 | 문서 |
+|---|---|
+| 환경변수를 바꿔도 기존 배포는 옛 값을 유지하고, 다시 배포해야 적용된다 | [Environment variables](https://vercel.com/docs/environment-variables) |
+| Deployments → Create Deployment에 커밋 SHA나 브랜치를 넣어 새 배포를 만든다 | [Creating a deployment from a Git reference](https://vercel.com/docs/git#creating-a-deployment-from-a-git-reference) |
+| Redeploy는 기존 배포를 다시 빌드해 배포한다 | [Managing deployments](https://vercel.com/docs/deployments/managing-deployments), [vercel redeploy](https://vercel.com/docs/cli/redeploy) |
+| `git.deploymentEnabled`는 커밋이 자동 배포를 일으키지 않을 브랜치를 정한다 | [Git configuration](https://vercel.com/docs/project-configuration/git-configuration) |
+| Preview 승격은 Production 환경변수로 다시 빌드한다 | [Promoting a deployment](https://vercel.com/docs/deployments/promoting-a-deployment) |
+| Instant Rollback은 다시 빌드하지 않고 옛 환경변수를 그대로 쓴다 | [Instant Rollback](https://vercel.com/docs/instant-rollback) |
+
+문서에 **명시되지 않은 것**: Redeploy가 쓰는 커밋(기존 배포를 다시 빌드한다는 설명에서 같은 커밋으로 해석), Create Deployment로 만든 배포가 Production인지 Preview인지, `deploymentEnabled=false`일 때 Create Deployment가 되는지. 그래서 4번에서 커밋과 환경을 눈으로 확인합니다. 만들기가 막히면 `vercel.json`을 바꾸지 말고 화면의 오류 문구를 먼저 확인합니다.
+
+</details>
 
 ### 2.4 배포 후 검증 명령 (읽기 전용)
+
+서버에서 `sudo git -C /opt/ttedon-src rev-parse HEAD`가 배포한 SHA와 같은지 먼저 보고, 본인 PC에서 아래를 실행합니다.
 
 ```bash
 # 1) 백엔드 직접 (Vercel에는 /health rewrite가 없어 화면 주소 /health는 404)
@@ -159,98 +239,43 @@ curl -sS https://<ip-dash>.sslip.io/health/ready     # {"status":"ok","checks":{
 # 2) 내부 API 외부 차단
 curl -sS -o /dev/null -w '%{http_code}\n' https://<ip-dash>.sslip.io/api/internal/tick   # 404 (Caddy)
 # 3) 화면 주소로 API (rewrite 경유)
-curl -sS -o /dev/null -w '%{http_code}\n' https://ttedon.vercel.app/api/billing/plans    # 200
-curl -sS https://ttedon.vercel.app/api/billing/plans | head -c 400                        # "real_pg_connected":false,"payment_test_mode":false
-curl -sS -o /dev/null -w '%{http_code}\n' https://ttedon.vercel.app/api/family/groups    # 401 session_required (404 "Not Found"면 구버전)
-curl -sS -o /dev/null -w '%{http_code}\n' https://ttedon.vercel.app/api/check/none       # 404 {"error":"check_not_found",...} (구버전은 {"detail":"Not Found"})
-curl -sS https://ttedon.vercel.app/api/auth/providers                                    # {"google":true,...}
-curl -sS -X POST https://ttedon.vercel.app/api/billing/webhook -d '{}' -H 'Content-Type: application/json'  # 503 webhook_not_configured (BILLING_WEBHOOK_SECRET 비었을 때)
+curl -sS -o /dev/null -w '%{http_code}\n' https://ttedon-dun.vercel.app/api/billing/plans    # 200
+curl -sS https://ttedon-dun.vercel.app/api/billing/plans | head -c 400                        # "real_pg_connected":false,"payment_test_mode":false
+curl -sS -o /dev/null -w '%{http_code}\n' https://ttedon-dun.vercel.app/api/family/groups    # 401 session_required (404면 아래 "404 구분")
+curl -sS -w ' %{http_code}\n' https://ttedon-dun.vercel.app/api/check/none | tail -c 300     # {"error":"check_not_found",...} 404 (본문까지 봐야 구버전과 구분됨)
+curl -sS https://ttedon-dun.vercel.app/api/auth/providers                                    # {"google":true,...}
+curl -sS -X POST https://ttedon-dun.vercel.app/api/billing/webhook -d '{}' -H 'Content-Type: application/json'  # 503 webhook_not_configured (BILLING_WEBHOOK_SECRET 비었을 때)
+# 4) 화면이 localhost를 부르지 않는지: 브라우저 개발자 도구 > Network에서 API 요청이 https://ttedon-dun.vercel.app/api/... 인지 확인
 ```
 
+- 404 구분: **HTML**이면 `BACKEND_ORIGIN` 없이 빌드된 화면(§2.3을 다시), `{"detail":"Not Found"}`면 백엔드가 옛 코드(§2.1-B를 다시), `{"error":"check_not_found",...}`면 정상입니다.
 - 통과 기준: `/health/ready`의 `status=ok`, `database.kind=postgres`, `database.ping=ok`, `config.production_mode=true`, `session_cookie_secure=true`; `/api/billing/plans` 200; `/api/family/groups` 401 `session_required`; `/api/check/none` 404 `check_not_found`; `/api/internal/*` 404.
-- 롤백: 백엔드는 `cd /opt/ttedon-src && sudo git checkout <이전 SHA> && sudo ttedon up -d --build`; 화면은 Vercel Deployments → 이전 성공 배포 **Promote to Production**.
+- 롤백: 백엔드는 `cd /opt/ttedon-src && sudo git checkout <이전 SHA> && sudo ttedon up -d --build`; 화면은 Vercel **Instant Rollback**으로 이전 Production 배포를 고릅니다. 되돌린 배포는 그때의 환경변수를 그대로 쓰므로, §2.3 이전에 만든 배포로 되돌리면 `/api/*`가 다시 404가 됩니다.
 
 ---
 
 ## 3. DB 자동 백업 · 복구 리허설 절차
 
-### 3.1 현재 상태
+스크립트와 설치 절차는 PR #9로 `deploy/aws/`에 들어왔습니다. **[`deploy/aws/BACKUP_RUNBOOK.md`](../../deploy/aws/BACKUP_RUNBOOK.md) 하나만 따릅니다.** 이 폴더의 `scripts/*_draft.sh`는 그 전 초안이라 쓰지 않습니다(저장 경로와 파일 이름이 다름).
 
-- **자동 백업 없음.** `deploy/aws/README.md:56` "DB 백업은 없어요. 서버를 지우면 데이터도 사라져요." `/privacy` 4장 마도 "자동 백업·스냅샷 미구축"으로 표기.
-- DB는 Compose `db` 서비스(pgvector/pgvector:pg17, 사용자 `kch`, DB `kch`, 볼륨 `pgdata`).
-
-### 3.2 일일 백업 (초안 스크립트 — 검토 후 본인 PC/서버에서 실행)
-
-첨부 `scripts/db_backup_cron_draft.sh` 요지:
-
-```bash
-STAMP=$(date -u +%Y%m%dT%H%M%SZ); DIR=/opt/ttedon/backups
-sudo install -d -m 700 "$DIR"
-cd /opt/ttedon-src/deploy/aws
-docker compose --env-file /opt/ttedon/compose.env exec -T db \
-  pg_dump -U kch -d kch --format=custom --file=- | gzip -9 > "$DIR/kch_$STAMP.dump.gz"
-chmod 600 "$DIR/kch_$STAMP.dump.gz"
-sha256sum "$DIR/kch_$STAMP.dump.gz" > "$DIR/kch_$STAMP.dump.gz.sha256"
-find "$DIR" -name 'kch_*.dump.gz*' -mtime +13 -delete
-```
-
-- cron(서버 시간대가 UTC이면 KST 04:00 = UTC 19:00): `0 19 * * * /opt/ttedon/backups/backup.sh >> /opt/ttedon/backups/backup.log 2>&1` (또는 `CRON_TZ=Asia/Seoul` 사용 시 `0 4 * * *`).
-- 보관: 로컬 14일. **같은 서버 디스크만으로는 서버 손실에 대비 못 함** → 주 1회 별도 보관(AWS S3 비공개 버킷, 버킷 버전관리·SSE·수명주기, 또는 EBS 스냅샷 정책). 비용·무료 한도는 AWS 콘솔에서 확인.
-- 실패 알림: cron 출력을 메일/SNS 등으로 받도록 설정(선택).
-- 백업 파일에는 개인정보가 들어 있으므로 권한 600, 전송 시 TLS, 삭제 시 보관기간 준수.
-- **백업 도입 후 `/privacy` 4장 마·9장 문구를 반드시 갱신**(현재 "미구축"으로 기재).
-
-### 3.3 복구 리허설 (운영 DB를 덮어쓰지 않음)
-
-첨부 `scripts/db_restore_rehearsal_draft.sh` 요지 — 운영 `db` 서비스와 별개의 임시 컨테이너를 씁니다:
-
-```bash
-LATEST=$(ls -1t /opt/ttedon/backups/kch_*.dump.gz | head -1)
-docker run -d --rm --name ttedon-restore-test \
-  -e POSTGRES_USER=kch -e POSTGRES_PASSWORD=rehearsal -e POSTGRES_DB=kch_restore \
-  pgvector/pgvector:pg17
-# pg_isready 될 때까지 기다린 뒤
-gunzip -c "$LATEST" | docker exec -i ttedon-restore-test \
-  pg_restore -U kch -d kch_restore --no-owner --clean --if-exists
-# 행 수 비교 (운영 vs 복구본)
-docker compose --env-file /opt/ttedon/compose.env exec -T db \
-  psql -U kch -d kch -c "SELECT 'docs',count(*) FROM docs UNION ALL SELECT 'sessions',count(*) FROM sessions UNION ALL SELECT 'users',count(*) FROM users UNION ALL SELECT 'family_store',count(*) FROM family_store UNION ALL SELECT 'billing_store',count(*) FROM billing_store;"
-docker exec -i ttedon-restore-test psql -U kch -d kch_restore -c "<같은 SQL>"
-docker stop ttedon-restore-test
-```
-
-- 통과 기준(제안): sha256 일치, `pg_restore` 오류 0건, `docs`·`sessions`·`users`·`family_store`·`billing_store` 개수가 운영과 일치(백업 시각 차이 범위 내), 샘플 세션으로 조회 API 1건 정상 응답.
-- 월 1회 실시하고 날짜·결과를 기록합니다. **복구본을 운영 DB에 덮어쓰거나 운영 주소로 연결하지 않습니다.**
-- 목표치 제안: RPO ≤ 24시간(일일 백업), RTO ≤ 1시간. 확정 전 문구로 홍보하지 않습니다.
+- **서버에 타이머나 cron을 설치하기 전까지 자동 백업은 없습니다.** 코드가 있다고 백업이 도는 것이 아닙니다. 서버 설치 여부는 이 문서에서 확인하지 못했습니다.
+- 할 일: ① `backup.env` 설치 ② systemd 타이머와 cron 중 하나만 등록 ③ `backup-db.sh` 1회 실행 ④ `verify-backup.sh --scratch-restore`로 임시 DB 복구 확인(운영 DB는 덮어쓰지 않음) ⑤ 날짜·크기·걸린 시간 기록.
+- 로컬 백업은 서버와 같은 디스크에 있어 서버를 잃으면 함께 사라집니다. 서버 밖 보관은 런북의 S3 절을 봅니다.
+- 백업을 켠 뒤 `/privacy` 4장 마·6장·9장의 "백업 미구축" 문구를 반드시 고칩니다.
 
 ---
 
-## 4. `ci-permissions.patch` 수동 적용 (3줄)
+## 4. `ci.yml` 최소 권한
 
-**왜 수동인가**: Pickle의 GitHub 앱 토큰에는 `workflows` 쓰기 권한이 없어 `.github/workflows/` 파일을 대신 push할 수 없습니다. 그래서 패치 파일만 준비했고(`patches/ci-permissions.patch`, 99a4d78에 `git apply --check` 통과), 고나경님이 본인 GitHub 계정으로 적용합니다.
+`.github/workflows/ci.yml`에 최상위 `permissions: contents: read`를 넣었습니다. `patches/ci-permissions.patch`를 따로 적용하지 않습니다.
 
-무엇을 바꾸나: `.github/workflows/ci.yml`의 `name: CI` 아래에 다음 3줄을 추가합니다(다른 워크플로 5개와 같은 최소 권한).
-
-```yaml
-permissions:
-  contents: read
-```
-
-**방법 A — 터미널 3줄** (패치 파일을 받은 폴더에서 `<패치 경로>`를 실제 경로로):
+확인할 것:
 
 ```bash
-git clone https://github.com/zciop-nk/ttedon.git && cd ttedon
-git apply <패치 경로>/ci-permissions.patch && git add .github/workflows/ci.yml && git commit -m "ci: set permissions contents: read in ci.yml"
-git push origin main
+gh run list -R zciop-nk/ttedon --workflow CI --limit 5     # 머지 뒤 CI 통과 확인
 ```
 
-**방법 B — GitHub 웹**: 저장소 → `.github/workflows/ci.yml` → 연필(Edit) → 첫 줄 `name: CI` 아래에 빈 줄과 `permissions:` / `  contents: read` 추가 → Commit changes.
-
-**적용 후 확인**:
-```bash
-gh run list -R zciop-nk/ttedon --limit 5     # CI 1회 재실행·통과 확인
-```
-그리고 Settings → Actions → General의 Workflow permissions를 **Read-only**로 함께 설정해 두면 같은 보호가 이중으로 걸립니다.
+저장소의 Actions 기본 권한은 2026-12-23 조회에서 이미 `read`였습니다. `main` 브랜치 보호는 꺼져 있었습니다.
 
 ---
 
@@ -258,9 +283,9 @@ gh run list -R zciop-nk/ttedon --limit 5     # CI 1회 재실행·통과 확인
 
 | 설정 | 어디서 | 비고 |
 |---|---|---|
-| GitHub Actions 기본 권한 Read-only, `main` 보호 규칙 | GitHub Settings | ci 패치와 함께 |
-| Search Console 소유 확인 | Google Search Console | ttedon.vercel.app 확인 메일 수신(12-22) |
-| Vercel Preview 비활성화 | Vercel Settings > Git | 운영 DB 오염 방지 |
+| `main` 보호 규칙 | GitHub Settings | 2026-12-23 조회: 꺼짐. Actions 기본 권한은 이미 Read-only |
+| Search Console 소유 확인 | Google Search Console | `ttedon-dun.vercel.app`으로 새로 확인(12-22 메일은 예전 주소 것) |
+| Vercel Preview에 운영 `BACKEND_ORIGIN` 넣지 않기 | Vercel Settings > Environment Variables | 운영 DB 오염 방지 |
 | DB 백업 cron·S3 | EC2/Lightsail + S3 | 3절 |
 | PG 키·웹훅 시크릿 | PG 콘솔 + `/opt/ttedon/.env` | 03 문서 |
 | 업타임 확인(선택) | 외부 모니터링 서비스 | 무료 플랜 존재 여부 이용자 확인 |
