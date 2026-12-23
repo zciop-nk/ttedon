@@ -1,0 +1,13 @@
+diff --git a/.github/workflows/ci.yml b/.github/workflows/ci.yml
+index af10077..ba28465 100644
+--- a/.github/workflows/ci.yml
++++ b/.github/workflows/ci.yml
+@@ -1,5 +1,8 @@
+ name: CI
+ 
++permissions:
++  contents: read
++
+ on:
+   push:
+     branches: [main]
