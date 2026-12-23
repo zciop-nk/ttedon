@@ -6,10 +6,10 @@
  * API가 연결되지 않았거나 501이면 성공처럼 보이지 않고 미연결 안내를 보여 준다. 적은 내용은 지우지 않는다.
  */
 import Link from "next/link";
-import { useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { DisclaimerLine, LedgerCard, SignalBadge, V2Shell } from "@/components/v2";
 import { CheckItemBlock } from "@/components/v2/CheckItemBlock";
-import { CheckoutDraft } from "./checkout-draft";
+import { CheckoutPanel } from "./checkout-panel";
 import { describeV2Error, v2Api, type CheckView, type ShareLink, type V2ErrorInfo } from "@/lib/v2-api";
 import { formatDateKo } from "@/lib/v2-format";
 
@@ -59,8 +59,42 @@ export function CheckClient() {
   const [shareBusy, setShareBusy] = useState(false);
   const [shareError, setShareError] = useState<V2ErrorInfo | null>(null);
   const [copied, setCopied] = useState<"idle" | "copied" | "failed">("idle");
+  const [restoring, setRestoring] = useState(false);
   const inFlight = useRef<AbortController | null>(null);
   const resultRef = useRef<HTMLDivElement | null>(null);
+
+  // 결제 성공/실패 화면에서 돌아올 때: /check?check_id=... 로 기존 점검 결과를 다시 불러온다.
+  // (게스트 점검은 소유 브라우저 쿠키가 있는 동안만 보관되고, 지나면 410 안내를 보여 준다)
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const queued = new URLSearchParams(window.location.search).get("check_id");
+    if (!queued) return;
+    const controller = new AbortController();
+    inFlight.current = controller;
+    void (async () => {
+      // 상태 갱신은 마이크로태스크 안에서 한다(렌더 중 동기 setState 경고 방지).
+      await Promise.resolve();
+      if (controller.signal.aborted) return;
+      setRestoring(true);
+      setNotice("점검 결과를 불러오는 중…");
+      try {
+        const result = await v2Api.getCheck(queued, { signal: controller.signal });
+        if (controller.signal.aborted) return;
+        setView(result);
+        setPhase("done");
+        setNotice("점검 결과를 불러왔어요.");
+      } catch (err) {
+        if (controller.signal.aborted) return;
+        setPhase("idle");
+        setError(describeV2Error(err));
+        setNotice("");
+      } finally {
+        if (inFlight.current === controller) inFlight.current = null;
+        if (!controller.signal.aborted) setRestoring(false);
+      }
+    })();
+    return () => controller.abort();
+  }, []);
 
   const trimmed = text.trim();
   const tooLong = text.length > MAX_CHARS;
@@ -150,6 +184,10 @@ export function CheckClient() {
     setShareUrl("");
     setShareError(null);
     setCopied("idle");
+    // ?check_id= 로 불러온 결과를 지우고 새 점검을 시작할 때는 주소의 쿼리도 지운다.
+    if (typeof window !== "undefined" && window.location.search) {
+      window.history.replaceState(null, "", window.location.pathname);
+    }
   }
 
   const steps = analysisSteps(phase, error !== null && phase === "idle");
@@ -169,7 +207,14 @@ export function CheckClient() {
         </div>
       </header>
 
-      {!view && (
+      {restoring && !view && (
+        <div className="v2-state" role="status" aria-live="polite">
+          <h2>점검 결과를 불러오고 있어요</h2>
+          <p>결제 확인 화면에서 돌아오면 잠금이 풀린 결과를 바로 보여 드려요.</p>
+        </div>
+      )}
+
+      {!view && !restoring && (
         <form className="v2-form" onSubmit={analyze} noValidate>
           <div className="v2-field">
             <label className="v2-label" htmlFor="check-text">
@@ -301,11 +346,19 @@ export function CheckClient() {
           </div>
 
           {!view.paid && (
-            <CheckoutDraft
+            <CheckoutPanel
+              checkId={view.check_id}
               paymentConnected={view.unlock.payment_connected}
+              billingProvider={view.unlock.billing_provider}
               priceKrw={view.unlock.price_krw}
               lockedCount={view.locked_count}
             />
+          )}
+          {view.paid && (
+            <div className="v2-notice v2-notice--info v2-mt16" role="status">
+              <b>결제가 확인되어 잠긴 항목이 모두 열렸어요</b>
+              <span>아래에서 공유 점검서를 만들거나 내 돈 화면으로 이어갈 수 있어요.</span>
+            </div>
           )}
 
           <section className="v2-sec" aria-labelledby="share-title">

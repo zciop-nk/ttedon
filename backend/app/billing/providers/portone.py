@@ -197,6 +197,9 @@ class PortOneV2Provider(PaymentProvider):
             "currency": order.currency,
             "payMethod": "CARD",
         }
+        # 브라우저 결제창이 끝나고 돌아갈 주소(성공·실패 공통). 비어 있으면 SDK 응답 방식을 쓴다.
+        if request.success_url:
+            fields["redirectUrl"] = request.success_url
         return CheckoutSession(
             provider="portone",
             order_id=order.payment_id,
