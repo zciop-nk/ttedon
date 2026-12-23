@@ -7,16 +7,18 @@ import { AmountField, DateField } from "@/components/ui/fields";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { LoanGoal } from "@/components/loan-goal";
+import { LoanInstallment } from "@/components/loan-installment";
 import { LoanRelation } from "@/components/loan-relation";
 import { LoanShare } from "@/components/loan-share";
 import { LoanTalk } from "@/components/loan-talk";
+import { LoanTerms } from "@/components/loan-terms";
 import { ProductShell } from "@/components/product-shell";
 import { Fold, State } from "@/components/td/flow";
 import { MoneyProgress } from "@/components/td/progress";
 import { dLabel, daysUntil, won } from "@/components/td/promise-card";
 import { Chip, Dec, Face, Kv } from "@/components/td/ui";
 import { Button, Sheet } from "@/components/ui";
-import { API_BASE, errorMessage, v15, type LoanView } from "@/lib/api";
+import { API_BASE, errorMessage, v15, type LoanInstallmentRow, type LoanView } from "@/lib/api";
 import { formatDate } from "@/lib/copy";
 import { loanShare, whoConfirmed, type OwnerShare } from "@/lib/loan-share";
 import { loanProgress } from "@/lib/money-progress";
@@ -26,6 +28,8 @@ import { josa } from "@/lib/today";
 const REMIND = { d3: "3일 전", d0: "당일", off: "끔" } as const;
 const INTEREST: Record<string, string> = { none_explicit: "무이자로 약속", agreed: "이자 약속 있음", unknown: "확인 필요" };
 const kst = () => new Date().toLocaleDateString("sv-SE", { timeZone: "Asia/Seoul" });
+type FormState = { amount: string; on: string; evidence: string; principalPart: string; interestPart: string; installmentNo: number | null };
+const emptyForm = (on: string): FormState => ({ amount: "", on, evidence: "", principalPart: "", interestPart: "", installmentNo: null });
 
 export function LoanDetail({ id }: { id: string }) {
   const [v, setV] = useState<LoanView | null>(null);
@@ -33,7 +37,7 @@ export function LoanDetail({ id }: { id: string }) {
   const [sharesFailed, setSharesFailed] = useState(false);
   const [error, setError] = useState("");
   const [reload, setReload] = useState(0);
-  const [form, setForm] = useState<{ amount: string; on: string; evidence: string }>({ amount: "", on: "", evidence: "" });
+  const [form, setForm] = useState<FormState>(() => emptyForm(""));
   const [sheet, setSheet] = useState<"input" | "review" | "revoke" | null>(null);
   const [target, setTarget] = useState<LoanView["loan"]["repayments"][number] | null>(null);
   const [busy, setBusy] = useState(false);
@@ -51,7 +55,7 @@ export function LoanDetail({ id }: { id: string }) {
   async function run(fn: () => Promise<unknown>, ok: string, clear = false) {
     if (lock.current) return;
     lock.current = true; setBusy(true); setError(""); setMsg(""); setBalanceNote("");
-    try { await fn(); setMsg(ok); setSheet(null); if (clear) setForm({ amount: "", on: kst(), evidence: "" }); setReload((n) => n + 1); }
+    try { await fn(); setMsg(ok); setSheet(null); if (clear) setForm(emptyForm(kst())); setReload((n) => n + 1); }
     catch (e) { setError(errorMessage(e)); }
     finally { lock.current = false; setBusy(false); }
   }
@@ -78,8 +82,16 @@ export function LoanDetail({ id }: { id: string }) {
   if (!v || !L) return shell(error ? <State face="E14" title="약속을 불러오지 못했어요" alert action={<button type="button" className="btn pri" onClick={() => { setError(""); setReload((n) => n + 1); }}>다시 불러오기</button>}>{error}</State>
     : <p className="sub" role="status">약속을 불러오고 있어요.</p>);
   const d = daysUntil(L.due_on), p = loanProgress(v), done = p.state === "done", got = lent ? "받음" : "갚음";
-  const amount = Number(form.amount.replace(/\D/g, "")) || 0, today = kst();
-  const problem = !form.amount ? "" : !amount ? "금액을 적어 주세요." : v.balance != null && amount > v.balance ? `남은 금액 ${won(v.balance)}보다 많아요.` : "";
+  const agreed = L.interest.kind === "agreed";
+  const today = kst();
+  const pAmt = Number(form.principalPart.replace(/\D/g, "")) || 0;
+  const iAmt = Number(form.interestPart.replace(/\D/g, "")) || 0;
+  const amount = agreed || form.installmentNo != null ? pAmt + iAmt : Number(form.amount.replace(/\D/g, "")) || 0;
+  const split = agreed || form.installmentNo != null;
+  const principalReduction = split ? pAmt : L.interest.kind === "none_explicit" ? amount : 0;
+  const problem = agreed
+    ? !form.principalPart ? (form.interestPart ? "원금을 적어 주세요." : "") : form.interestPart === "" ? "이자를 적어 주세요. 없으면 0을 넓어 주세요." : amount <= 0 ? "금액을 적어 주세요." : v.balance != null && pAmt > v.balance ? `남은 원금 ${won(v.balance)}보다 많아요.` : ""
+    : !form.amount ? "" : !amount ? "금액을 적어 주세요." : v.balance != null && amount > v.balance ? `남은 금액 ${won(v.balance)}보다 많아요.` : "";
   const valid = amount > 0 && !problem && !!form.evidence.trim() && !!form.on && form.on <= today;
   const live = L.repayments.filter((r) => r.status !== "reversed"), reversed = L.repayments.length - live.length;
   const wait = p.state === "checking";
@@ -88,6 +100,13 @@ export function LoanDetail({ id }: { id: string }) {
   const mine = wait && who.mine, theirs = wait && who.theirs, unknown = wait && !shares;
   const err = error && <div className="td-err mt-12" role="alert">{error}</div>;
   const revoke = (r: typeof live[number]) => { setError(""); setMsg(""); setTarget(r); setSheet("revoke"); };
+  // 분할 계획의 회차를 고르면 금액·원금·이자·회차를 미리 채워 기록 시트를 연다
+  const pickRow = (row: LoanInstallmentRow) => {
+    setError(""); setMsg("");
+    setForm((f) => ({ ...emptyForm(f.on || kst()), amount: String(row.total ?? row.principal), principalPart: String(row.principal), interestPart: row.interest == null ? "" : String(row.interest), installmentNo: row.installment_no }));
+    setSheet("input");
+  };
+  const openInput = () => { setMsg(""); setError(""); setForm((f) => ({ ...emptyForm(f.on || kst()), on: f.on || kst() })); setSheet("input"); };
 
   const records = <>
     <h2 className="lbl-s">{lent ? "받은 기록" : "갚은 기록"}</h2>
@@ -112,19 +131,27 @@ export function LoanDetail({ id }: { id: string }) {
     <LoanShare v={v} shares={shares} failed={sharesFailed} onChange={() => setReload((n) => n + 1)} />
     <LoanTalk v={v} onChange={() => setReload((n) => n + 1)} />
     <LoanGoal loanId={L.loan_id} onChange={() => setReload((n) => n + 1)} />
+    <LoanTerms loan={L} onChange={() => setReload((n) => n + 1)} />
   </div>;
   const history = !!v.cases?.length && <div className={done ? "folds" : ""}><Fold title="지난 확인 기록" sub={`${v.cases.length}건`}>
     <ul className="tl">{v.cases.map((c) => <li key={c.case.case_id}><span className={`dot ${c.case.decision === "HOLD" ? "hold" : "done"}`} /><div>
       <b>{c.case.summary}</b><span>{new Date(c.case.created_at).toLocaleString("ko-KR", { timeZone: "Asia/Seoul", dateStyle: "medium", timeStyle: "short" })} · <Dec d={c.case.decision} />{c.meta.invalidated ? " · 이후 무효" : ""}</span></div></li>)}</ul></Fold></div>;
   const sheets = <div className="sj">
     <Sheet open={sheet === "input" || sheet === "review"} title={sheet === "review" ? "이대로 저장할까요?" : lent ? "받은 돈 기록하기" : "갚은 돈 기록하기"} onClose={() => { if (!busy) setSheet(null); }}
-      footer={sheet === "review" ? <><Button variant="outline" disabled={busy} onClick={() => setSheet("input")}>고치기</Button><Button disabled={busy} onClick={() => run(async () => { const saved = await v15.repay(L.loan_id, { amount, on: form.on, evidence_ref: form.evidence.trim() }); watchBalance(saved.case?.case?.case_id); return saved; }, `${won(amount)}을 기록했어요.`, true)}>{busy ? "저장 중…" : "저장"}</Button></>
+      footer={sheet === "review" ? <><Button variant="outline" disabled={busy} onClick={() => setSheet("input")}>고치기</Button><Button disabled={busy} onClick={() => run(async () => { const saved = await v15.repay(L.loan_id, { amount, on: form.on, evidence_ref: form.evidence.trim(), ...(split ? { principal_applied: pAmt, interest_applied: iAmt } : {}), ...(form.installmentNo != null ? { installment_no: form.installmentNo } : {}) }); watchBalance(saved.case?.case?.case_id); return saved; }, `${won(amount)}을 기록했어요.`, true)}>{busy ? "저장 중…" : "저장"}</Button></>
         : <Button className="sj-btn--block" disabled={!valid} onClick={() => { setError(""); setSheet("review"); }}>검토하고 저장</Button>}>
       <div className="td">{sheet === "review" ? <>
-        <Kv k={lent ? "받은 금액" : "갚은 금액"} v={won(amount)} /><Kv k={lent ? "받은 날" : "갚은 날"} v={form.on && formatDate(form.on)} /><Kv k="증빙 위치" v={form.evidence} />
-        <Kv k="저장하면 남는 돈" v={v.balance != null ? won(v.balance - amount) : "확인 필요"} /></> : <>
-        <AmountField id="rcv" label={lent ? "받은 금액" : "갚은 금액"} value={form.amount} onChange={(a) => setForm({ ...form, amount: a })} error={problem || undefined}
-          help={<>남은 금액 {won(v.balance)} {!!v.balance && <button type="button" className="link" onClick={() => setForm({ ...form, amount: v.balance!.toLocaleString("ko-KR") })}>전부 넣기</button>}</>} />
+        <Kv k={lent ? "받은 금액" : "갚은 금액"} v={won(amount)} />{split && <><Kv k="원금" v={won(pAmt)} /><Kv k="이자" v={won(iAmt)} /></>}{form.installmentNo != null && <Kv k="회차" v={`${form.installmentNo}회차`} />}<Kv k={lent ? "받은 날" : "갚은 날"} v={form.on && formatDate(form.on)} /><Kv k="증빙 위치" v={form.evidence} />
+        <Kv k="저장하면 남는 돈" v={v.balance != null ? won(Math.max(v.balance - principalReduction, 0)) : "확인 필요"} /></> : <>
+        {agreed ? <>
+          <AmountField id="rcv-p" label="원금" value={form.principalPart} onChange={(a) => setForm({ ...form, principalPart: a })} error={problem || undefined}
+            help={<>남은 원금 {won(v.balance)} {!!v.balance && <button type="button" className="link" onClick={() => setForm({ ...form, principalPart: v.balance!.toLocaleString("ko-KR") })}>전부 넣기</button>}</>} />
+          <AmountField id="rcv-i" className="mt-8" label="이자" value={form.interestPart} onChange={(a) => setForm({ ...form, interestPart: a })}
+            help={<>이자를 따로 정하지 않았으면 0을 넣어 주세요. 합계 <b>{won(amount)}</b></>} />
+          {form.installmentNo != null && <p className="cap mt-8">{form.installmentNo}회차로 기록해요.</p>}
+        </> : form.installmentNo != null ? <p className="sub">{form.installmentNo}회차 금액 <b>{won(amount)}</b>{form.installmentNo != null && <button type="button" className="link" onClick={() => setForm({ ...emptyForm(form.on || kst()), on: form.on || kst() })}>회차 지정 해제</button>}</p> : <AmountField id="rcv" label={lent ? "받은 금액" : "갚은 금액"} value={form.amount} onChange={(a) => setForm({ ...form, amount: a })} error={problem || undefined}
+          help={<>남은 금액 {won(v.balance)} {!!v.balance && <button type="button" className="link" onClick={() => setForm({ ...form, amount: v.balance!.toLocaleString("ko-KR") })}>전부 넣기</button>}</>} />}
+        {!agreed && form.installmentNo != null && <p className="cap mt-8">{form.installmentNo}회차로 기록해요.</p>}
         <DateField id="rcvon" className="mt-8" label={lent ? "받은 날" : "갚은 날"} value={form.on} max={today} onChange={(d) => setForm({ ...form, on: d })} />
         <div className="field mt-16"><label htmlFor="ev">증빙 위치</label><input id="ev" className="inp" value={form.evidence} placeholder="예: 은행 앱 이체 내역 1/10" maxLength={200} onChange={(e) => setForm({ ...form, evidence: e.target.value })} />
           <p className="help">어디서 확인할 수 있는지만 적어 주세요. 계좌번호는 적지 않아도 돼요.</p></div></>}
@@ -161,7 +188,8 @@ export function LoanDetail({ id }: { id: string }) {
       <Kv k="알림" v={v.preference.reminder ? REMIND[v.preference.reminder] : "아직 안 정함"} />
     </div>
     {records}
+    <LoanInstallment loan={L} onPick={pickRow} />
     {settings}{history}{sheets}
   </>, wait ? <button type="button" className="btn pri" disabled={busy || unknown} onClick={() => run(() => v15.confirmLoan(L.loan_id, mine ? "counterparty" : "owner", v.repayment_snapshot), mine || theirs ? "양쪽 확인이 끝났어요." : "내 확인을 기록했어요. 상대 확인이 남았어요.")}>{busy ? "기록 중…" : mine ? "상대도 맞다고 했어요" : "네, 맞아요"}</button>
-    : L.status === "active" ? <button type="button" className="btn pri" onClick={() => { setMsg(""); setError(""); setSheet("input"); }}>{lent ? "받은 돈 기록하기" : "갚은 돈 기록하기"}</button> : undefined);
+    : L.status === "active" ? <button type="button" className="btn pri" onClick={openInput}>{lent ? "받은 돈 기록하기" : "갚은 돈 기록하기"}</button> : undefined);
 }

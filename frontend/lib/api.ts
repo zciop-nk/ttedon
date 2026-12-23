@@ -101,8 +101,15 @@ export type Notification = { notification_id: string; code: string; kind: "actio
 export type NotificationTarget = { type: "case"; case_id: string; pass_id: string } | { type: "loan"; loan_id: string; case_id: string }
   | { type: "refund"; case_id: string; pass_id: string; expected_refund_on?: string } | { type: "pass"; pass_id: string } | { type: string; [key: string]: unknown };
 export type Loan = { loan_id: string; role: "lender" | "borrower"; counterparty_ref: string; principal: number | null; due_on: string | null;
-  interest: { kind: string; annual_rate_pct: number | null; basis_ref: string | null }; funded_status: string; terms_version: number;
-  repayment_version: number; status: string; repayments: { repayment_id: string; amount: number; on: string; evidence_ref: string; status?: string }[] };
+  interest: { kind: string; annual_rate_pct: number | null; basis_ref: string | null }; installment_count?: number | null; funded_status: string; terms_version: number;
+  repayment_version: number; status: string; repayments: { repayment_id: string; amount: number; on: string; evidence_ref: string; status?: string;
+    principal_applied?: number | null; interest_applied?: number | null; installment_no?: number | null }[] };
+export type LoanInstallmentRow = { installment_no: number; due_on: string; principal: number; interest: number | null; total: number | null;
+  remaining_principal_after: number; status: "paid" | "unpaid"; repayment_id: string | null };
+export type LoanInstallmentPlan = { loan_id: string | null; as_of: string; status: "ok" | "interest_unknown"; interest_kind: string;
+  annual_rate_pct: number | null; installment_count: number; principal: number; rows: LoanInstallmentRow[];
+  total_interest: number | null; total_amount: number | null; paid_count: number; paid_principal: number; remaining_principal: number;
+  basis: { principal_split: string; due_dates: string; interest_formula: string | null }; note: string };
 export type LoanCase = { case: { case_id: string; decision: "ACTION" | "HOLD" | "SILENT"; reasons: string[]; summary: string; checklist: string[]; created_at: string; artifact_ids?: string[] }; meta: { kind: string; invalidated: boolean; event_id?: string; recommendation?: string | null; extracted?: { intent: string; proposed_due_on?: string } } };
 export type LoanArtifact = { artifact_id: string; case_id: string; kind: string; title: string; body: string; status: string; version: number };
 export type LoanView = { loan: Loan; balance: number | null; repayment_snapshot: { version: number; hash: string };
@@ -116,9 +123,17 @@ export const v15 = {
   read: (id: string) => request<{ read: boolean }>(`/api/notifications/${encodeURIComponent(id)}/read`, { method: "POST" }),
   loans: (signal?: AbortSignal) => request<LoanView[]>("/api/loans", { signal }),
   loan: (id: string, signal?: AbortSignal) => request<LoanView>(`/api/loans/${encodeURIComponent(id)}`, { signal }),
-  createLoan: (body: { counterparty_ref: string; principal?: number; due_on?: string; interest_kind?: "none_explicit" | "agreed" | "unknown"; interest_basis?: string; funded?: boolean }) =>
+  createLoan: (body: { counterparty_ref: string; principal?: number; due_on?: string; interest_kind?: "none_explicit" | "agreed" | "unknown"; interest_basis?: string; annual_rate_pct?: number | null; installment_count?: number | null; funded?: boolean }) =>
     request<LoanView>("/api/loans", { method: "POST", body: JSON.stringify(body) }),
-  repay: (id: string, body: { amount: number; on: string; evidence_ref: string }) =>
+  // 저장한 약정 조건 수정(F05-02). 화면이 읽은 terms_version을 그대로 보낸다(다르면 409 stale)
+  updateLoanTerms: (id: string, patch: Record<string, unknown> & { expected_terms_version: number }) =>
+    request<LoanView & { case?: LoanCase }>(`/api/loans/${encodeURIComponent(id)}/terms`, { method: "PATCH", body: JSON.stringify(patch) }),
+  // 분할 상환 미리보기·저장된 계획(F05-03)
+  installmentPlanPreview: (body: { principal: number; due_on: string; interest_kind: "none_explicit" | "agreed" | "unknown"; interest_basis?: string; annual_rate_pct?: number | null; installment_count: number }) =>
+    request<LoanInstallmentPlan>("/api/loans/installment-plan", { method: "POST", body: JSON.stringify(body) }),
+  loanInstallmentPlan: (id: string, signal?: AbortSignal) =>
+    request<LoanInstallmentPlan>(`/api/loans/${encodeURIComponent(id)}/installment-plan`, { signal }),
+  repay: (id: string, body: { amount: number; on: string; evidence_ref: string; principal_applied?: number; interest_applied?: number; installment_no?: number }) =>
     request<LoanView>(`/api/loans/${encodeURIComponent(id)}/repayments`, { method: "POST", body: JSON.stringify(body) }),
   // 양측 확인: 화면이 본 상환 버전·해시를 그대로 보내요. 다르면 서버가 확인으로 세지 않아요 (S13).
   confirmLoan: (id: string, actor_role: "owner" | "counterparty", snap: { version: number; hash: string }) =>
@@ -150,6 +165,8 @@ export function errorMessage(error: unknown): string {
     rejected: "이미 거절한 요청서예요.", already_sent: "이미 모의 보낸 편지함에 저장된 요청서예요.",
     not_editable: "이 요청서는 수정할 수 없어요.", banned_words: "쓸 수 없는 문구가 있어요. 요청서 문구를 다시 확인해 주세요.",
     invalid_terms: "금액·날짜를 다시 확인해 주세요.", invalid_repayment: "받은 금액과 날짜, 증빙 위치를 확인해 주세요.",
+    invalid_installment_no: "분할 회차 번호를 다시 확인해 주세요.", duplicate_installment: "이미 기록한 회차예요. 다른 회차를 골라 주세요.",
+    no_installment_plan: "분할 상환으로 정하지 않은 약속이에요.", invalid_duplicate_check: "업종·기간을 다시 확인해 주세요.", invalid_period: "만료일이 이용 시작일보다 빨라요.",
     already_revoked: "이미 취소한 기록이에요.", nothing_to_confirm: "확인할 상환 기록이 아직 없어요.", overpaid: "남은 금액보다 많아요. 금액을 다시 확인해 주세요.",
     not_active: "진행 중인 약속에만 기록할 수 있어요.", invalid_name: "이름은 1~20자로 적어 주세요.",
     // v1.5 Wave 1~4 화면 (기억·설정·환불 확인·등록·대화)

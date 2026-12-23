@@ -169,6 +169,7 @@ export function listingFacts(l: MarketListing): string[] {
     out.push(`만료 ${formatDateKo(l.expires_on)}${l.days_left !== null && l.days_left !== undefined ? ` (${dDayLabel(l.days_left)})` : ""}`);
   }
   if (l.price_per_session !== null && l.price_per_session !== undefined) out.push(`회당 ${formatKrw(l.price_per_session)}`);
+  if (l.price_per_day !== null && l.price_per_day !== undefined) out.push(`하루 ${formatKrw(l.price_per_day)}`);
   if (l.price_per_month !== null && l.price_per_month !== undefined) out.push(`월당 ${formatKrw(l.price_per_month)}`);
   if (l.transfer_fee_known && l.transfer_fee !== null && l.transfer_fee !== undefined) out.push(`양도 수수료 ${formatKrw(l.transfer_fee)}`);
   return out;

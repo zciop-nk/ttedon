@@ -14,6 +14,7 @@ import {
   type PriceAlert, type PriceReport, type PriceSample, type Vendor,
 } from "@/lib/plan-price";
 import { formatDateKo, formatKrw } from "@/lib/v2-format";
+import { unitCompareText, unitPriceQuery, type UnitPriceResult } from "@/lib/unit-price";
 
 type List<T> = { count: number; items: T[] };
 type Data = { samples: PriceSample[]; reports: PriceReport[]; alerts: PriceAlert[]; vendors: Vendor[] };
@@ -92,6 +93,12 @@ export function PriceToolsClient() {
           <p className="cap mt-8">가격을 새로 남기거나 &lsquo;지금 가격 확인하기&rsquo;를 누르면 바로 비교해요.</p>
         </section>
 
+        <section aria-labelledby="pt-unit">
+          <h2 className="grp" id="pt-unit">하루 단가 비교</h2>
+          <p className="sub">기간제 이용권 가격을 만료일(또는 이용 기간)과 함께 적어, 하루 단가가 주변 시세보다 싼지 비교해요.</p>
+          <UnitPriceCheck industry={industry} region={place} />
+        </section>
+
         <section aria-labelledby="pt-add">
           <h2 className="grp" id="pt-add">본 가격 남기기</h2>
           <PriceForm disabled={!!busy || !place} busy={busy === "price"} onSubmit={(kind, body) => act("add", "price", async () => {
@@ -158,11 +165,58 @@ function PriceRow({ row, status, url }: { row: PriceSample | PriceReport; status
     <li className="rowlink">
       <span className="t">
         <b>{row.business_name || `${row.region} · ${row.industry}`}</b>
-        <span>{formatKrw(row.price)}{row.price_per_session != null ? ` · 1회 ${formatKrw(row.price_per_session)}` : ""}</span>
+        <span>{formatKrw(row.price)}{row.price_per_session != null ? ` · 1회 ${formatKrw(row.price_per_session)}` : ""}{row.price_per_day != null ? ` · 하루 ${formatKrw(row.price_per_day)}` : ""}</span>
         <span>{formatDateKo(row.observed_on)} 확인 · {url ? <a className="link" href={url} target="_blank" rel="noreferrer noopener">{row.source}</a> : row.source}</span>
         <span>{status}</span>
       </span>
     </li>
+  );
+}
+
+/** 하루 단가·회당 단가를 시세와 비교한다(F07-04). 결과는 서버 계산값 그대로 보여 준다. */
+function UnitPriceCheck({ industry, region }: { industry: string; region: string }) {
+  const [price, setPrice] = useState("");
+  const [expiresOn, setExpiresOn] = useState("");
+  const [durationDays, setDurationDays] = useState("");
+  const [sessions, setSessions] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [result, setResult] = useState<UnitPriceResult | null>(null);
+  const n = amountOf(price);
+  const days = durationDays.replace(/\D/g, "");
+  const ready = !!n && n > 0 && !!(expiresOn || days) || (!!n && Number(sessions) > 0);
+  async function check() {
+    if (busy || !n) return;
+    setBusy(true); setError("");
+    try {
+      const q = unitPriceQuery({ price: n, expiresOn: expiresOn || undefined, durationDays: expiresOn ? undefined : days, remainingSessions: sessions, industry, region });
+      setResult(await request<UnitPriceResult>(`/api/market/unit-price?${q}`));
+    } catch (e) { setError(failText(e)); } finally { setBusy(false); }
+  }
+  return (
+    <form onSubmit={(e: FormEvent) => { e.preventDefault(); if (ready) check(); }}>
+      <AmountField id="up-price" className="mt-12" label="이용권 가격" value={price} onChange={setPrice} max={100_000_000} placeholder="예: 300,000" />
+      <DateField id="up-exp" className="mt-12" label="만료일 (선택)" value={expiresOn} onChange={setExpiresOn} help="기간권의 남은 기간을 알면 하루 단가를 계산해요." />
+      {!expiresOn && <div className="field mt-12"><label htmlFor="up-days">또는 이용 기간 (일)</label>
+        <input id="up-days" className="inp num" inputMode="numeric" value={durationDays} maxLength={4} placeholder="예: 30"
+          onChange={(e) => setDurationDays(e.target.value.replace(/\D/g, ""))} /></div>}
+      <div className="field mt-12"><label htmlFor="up-sess">남은 횟수 (선택)</label>
+        <input id="up-sess" className="inp num" inputMode="numeric" value={sessions} maxLength={5} placeholder="예: 18"
+          onChange={(e) => setSessions(e.target.value.replace(/\D/g, ""))} /></div>
+      <button type="submit" className="btn sec mt-12" disabled={busy || !ready}>{busy ? "비교하는 중…" : "하루 단가 비교하기"}</button>
+      {error && <div className="td-err mt-12" role="alert">{error}</div>}
+      {result && <div className="mt-12">
+        <p className="sub">{result.as_of} 기준 · 입력 {formatKrw(result.input.price)}{result.input.days_left != null ? ` · ${result.input.days_left}일` : ""}{result.input.remaining_sessions != null ? ` · ${result.input.remaining_sessions}회` : ""}</p>
+        {result.status === "insufficient_input" ? <p className="sub">{result.note}</p> : (
+          <div className="kv">
+            {result.unit_prices.price_per_day != null && <><span className="k">하루 단가</span><span className="v num">{formatKrw(result.unit_prices.price_per_day)}<small>{unitCompareText(result.comparison.price_per_day)}</small></span></>}
+            {result.unit_prices.price_per_session != null && <><span className="k">1회 단가</span><span className="v num">{formatKrw(result.unit_prices.price_per_session)}<small>{unitCompareText(result.comparison.price_per_session)}</small></span></>}
+            {result.unit_prices.price_per_month != null && <><span className="k">월 단가</span><span className="v num">{formatKrw(result.unit_prices.price_per_month)}</span></>}
+          </div>
+        )}
+        <p className="cap mt-8">{result.note}</p>
+      </div>}
+    </form>
   );
 }
 
@@ -195,12 +249,14 @@ function PriceForm({ disabled, busy, onSubmit }: { disabled: boolean; busy: bool
   const [name, setName] = useState("");
   const [price, setPrice] = useState("");
   const [sessions, setSessions] = useState("");
+  const [durationDays, setDurationDays] = useState("");
   const [on, setOn] = useState(today);
   const [source, setSource] = useState("");
   const [url, setUrl] = useState("");
   const n = amountOf(price);
   const count = sessions ? Number(sessions) : undefined;
-  const ready = n != null && n > 0 && n <= 100_000_000 && !!source.trim() && !!on && on <= today && (count === undefined || (count >= 1 && count <= 10_000));
+  const days = durationDays ? Number(durationDays) : undefined;
+  const ready = n != null && n > 0 && n <= 100_000_000 && !!source.trim() && !!on && on <= today && (count === undefined || (count >= 1 && count <= 10_000)) && (days === undefined || (days >= 1 && days <= 3650));
   return (
     <form onSubmit={(e: FormEvent) => {
       e.preventDefault();
@@ -209,6 +265,7 @@ function PriceForm({ disabled, busy, onSubmit }: { disabled: boolean; busy: bool
         price: n, observed_on: on, source: source.trim(),
         ...(name.trim() ? { business_name: name.trim() } : {}),
         ...(count !== undefined ? { remaining_sessions: count } : {}),
+        ...(days !== undefined ? { duration_days: days } : {}),
         ...(kind === "public" && url.trim() ? { source_url: url.trim() } : {}),
       });
     }}>
@@ -221,6 +278,7 @@ function PriceForm({ disabled, busy, onSubmit }: { disabled: boolean; busy: bool
         <input id="pt-name" className="inp" value={name} maxLength={80} onChange={(e) => setName(e.target.value)} /></div>
       <AmountField id="pt-price" className="mt-12" label="전체 가격" value={price} onChange={setPrice} max={100_000_000} />
       <AmountField id="pt-sessions" className="mt-12" label="횟수 (선택)" unit="회" value={sessions} onChange={(v) => setSessions(v.replace(/\D/g, ""))} max={10_000} placeholder="예: 30" help="횟수를 적으면 1회 가격도 계산해요." />
+      <AmountField id="pt-days" className="mt-12" label="이용 기간 (선택)" unit="일" value={durationDays} onChange={(v) => setDurationDays(v.replace(/\D/g, ""))} max={3650} placeholder="예: 30" help="기간제 이용권이면 하루 단가도 계산해요." />
       <DateField id="pt-on" className="mt-12" label="확인한 날" value={on} onChange={setOn} max={today} />
       <div className="field mt-12"><label htmlFor="pt-source">어디서 봤나요?</label>
         <input id="pt-source" className="inp" value={source} maxLength={120} placeholder={kind === "public" ? "예: 업체 홈페이지 가격표" : "예: 방문 상담"} onChange={(e) => setSource(e.target.value)} />

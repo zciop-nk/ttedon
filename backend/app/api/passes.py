@@ -18,7 +18,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from app.approval.store import new_id, now
 from app.config import get_settings
 from app.p0b import contract_diff, ocr_guard, prevention
-from app.passes import image_prep, ocr
+from app.passes import duplicate, image_prep, ocr
 from app.passes import registration as reg
 from app.schemas import (
     IntakeConfirmIn,
@@ -109,6 +109,18 @@ def create_pass(body: PassCreate, store: Store):
     _emit_registered(store, p)
     _reevaluate_evidence_quietly(store)
     return p
+
+
+@router.post("/passes/duplicate-check")
+def duplicate_purchase_check(body: duplicate.DuplicateCheckIn, store: Store):
+    """새 이용권을 사기 전에 이미 가진 이용권과 겹치는지 확인한다 (F12-05).
+
+    업종·기간·잔여 횟수 기준의 결정형 규칙만 쓴다. 저장·결제·알림 없음.
+    """
+    try:
+        return duplicate.check(store, body.model_dump())
+    except duplicate.DuplicateError as e:
+        return JSONResponse({"error": e.code, "detail": e.detail}, status_code=e.status)
 
 
 @router.post("/passes/intake/uploads", status_code=201)

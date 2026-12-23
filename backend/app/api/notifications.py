@@ -221,6 +221,8 @@ def _visible_stored(store, it: dict) -> bool:
     code = it.get("code")
     if code in ("N09", "N10", "PASS_EXPIRY") and _pass_settled(store, target.get("pass_id")):
         return False  # 해결된 이용권의 기한 알림은 뺀다
+    if code in ("OPP_REFUND", "OPP_TRANSFER") and _pass_settled(store, target.get("pass_id")):
+        return False  # 해결된 이용권의 기회 알림은 뺀다
     if code == "N25":
         draft = store.get_draft(str(target.get("draft_id", "")))
         if draft is None or draft.status is not DraftStatus.PENDING_APPROVAL:
@@ -257,6 +259,9 @@ _ACTION_LABELS = {
     "N30": "해결 기록 보기",
     "N36": "상환일 확인하기",
     "N37": "상환일 확인하기",
+    "OPP_REFUND": "환불 기회 보기",
+    "OPP_TRANSFER": "양도 기회 보기",
+    "OPP_PRICE": "가격 기회 보기",
 }
 
 
@@ -276,6 +281,9 @@ def _route_of(target: dict) -> str | None:
         return f"/loans/{loan_id}"
     if kind in ("pass", "draft") and pass_id:
         return f"/passes/{pass_id}"
+    if kind == "opportunity":
+        route = target.get("route")
+        return str(route) if route else None
     if case_id:
         return f"/cases/{case_id}"
     if pass_id:

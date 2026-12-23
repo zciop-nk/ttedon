@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useState } from "react";
 import { ProductShell } from "@/components/product-shell";
+import { OpportunityPanel } from "@/components/opportunity-panel";
 import { PassPortfolio } from "@/components/pass-portfolio";
 import { TdIcon } from "@/components/td/icon";
 import { LoanCard, PassCard } from "@/components/td/promise-card";
@@ -53,6 +54,7 @@ function Passes() {
     {(f === "all" || f === "use") && use.length > 0 && <>{f === "all" && need.length > 0 && <SecT title="이용 중" />}<div className="stack">{use.map(p => <PassCard key={p.pass_id} p={p} all={data.passes} />)}</div></>}
     {(f === "all" || f === "done") && done.length > 0 && <>{f === "all" && <SecT title="완료" />}<div className="stack">{done.map(l => <LoanCard key={l.loan.loan_id} v={l} />)}</div></>}
     {f === "all" && <PassPortfolio passes={data.passes} />}
+    {f === "all" && <OpportunityPanel />}
     {f !== "all" && !{ need, use, done }[f].length && <p className="p dim mt-24">{none}</p>}
     <Link className="btn sec mt-24" href="/register"><TdIcon name="plus" />약속 등록하기</Link>
     <div className="mt-16"><RowLink href="/transfers" title="이용권 양도·양수" sub="넘기거나 넘겨받기 전에 조건을 확인해요" /></div>

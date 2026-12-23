@@ -3,6 +3,7 @@
 import { Suspense, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { ProductShell } from "@/components/product-shell";
+import { Chip } from "@/components/td/ui";
 import { ApiError, request } from "@/lib/api";
 import styles from "./transfer.module.css";
 
@@ -13,7 +14,7 @@ type Review = {
   next_step: string; payment_stage:string; registered:boolean|null;
   transferability: { label: string; basis: {text:string}[] };
   remaining: { duration_only:boolean; remaining_sessions: number|null; expires_on: string|null };
-  business_status: { label: string; error?:string; demo?: boolean };
+  business_status: { label: string; status?: string | null; ok?: boolean; error?:string; demo?: boolean };
   transfer_fee: { amount?: number; percent?: number; note?: string; text?:string };
   refund_note: string;
   warnings: string[];
@@ -191,7 +192,14 @@ function Report({data}:{data:Review}) {
       <h3>{data.situation==="business_transfer"?"기존 이용권":"남은 횟수와 비용"}</h3>
       <p>{data.remaining.duration_only?"기간권":left==null?"횟수 미확인":left+"회 남음"} · {data.remaining.expires_on ? data.remaining.expires_on+"까지":"만료일 미확인"}</p>
       {data.situation!=="business_transfer" && <p>{data.listing_only?"판매글에 적힌 ":""}{fee.amount!=null || fee.percent!=null ? "양도 수수료 · " : ""} {fee.amount!=null ? fee.amount.toLocaleString("ko-KR")+"원" : fee.percent!=null ? fee.percent+"%" : fee.note}</p>}
-      {data.business_status.error !== "missing_biz_reg_no" && <p className="sub">{data.business_status.demo?"연습용 조회 · 실제 영업 여부는 확인해 주세요.":data.business_status.label}</p>}
+      {data.business_status.error === "missing_biz_reg_no"
+        ? <p className="sub">사업자 상태 · 사업자등록번호를 몰라 확인하지 않았어요</p>
+        : <div aria-label="사업자 상태">
+          <Chip sm tone={!data.business_status.ok ? "amber" : data.business_status.status === "active" ? "forest" : data.business_status.status === "closed" ? "coral" : "amber"}>
+            사업자 상태 · {data.business_status.label ?? "확인하지 못했어요"}
+          </Chip>
+          <p className="sub">{data.business_status.demo ? "연습용 명부 조회예요. 실제 영업 여부는 국세청에서 확인해 주세요." : "국세청 사업자등록 상태조회 기준이에요."}</p>
+        </div>}
       {data.situation!=="business_transfer" && data.transferability.basis.map((b,i)=><blockquote key={i}>{b.text}</blockquote>)}
     </article>
     <h3>환불은 누구에게 물어보나요?</h3><p>{data.refund_note}</p>
