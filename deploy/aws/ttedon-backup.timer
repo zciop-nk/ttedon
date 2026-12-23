@@ -1,0 +1,13 @@
+# /etc/systemd/system/ttedon-backup.timer — 매일 03:15(한국시간) 백업
+# 설치는 BACKUP_RUNBOOK.md. cron(ttedon-backup.cron)과 둘 중 하나만 쓴다.
+[Unit]
+Description=매일 03:15(Asia/Seoul) 떼돈 Postgres 백업
+
+[Timer]
+OnCalendar=*-*-* 03:15:00 Asia/Seoul
+Persistent=true
+RandomizedDelaySec=300
+Unit=ttedon-backup.service
+
+[Install]
+WantedBy=timers.target

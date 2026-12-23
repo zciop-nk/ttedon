@@ -1,0 +1,16 @@
+# /etc/cron.d/ttedon-backup — 떼돈 Postgres 매일 자동 백업
+#
+# 설치:
+#   sudo install -m 644 deploy/aws/ttedon-backup.cron /etc/cron.d/ttedon-backup
+#   sudo install -m 600 deploy/aws/backup.env.example /opt/ttedon/backup.env   # 서버에 맞게 수정
+#
+# 시각 주의: Ubuntu/Debian cron은 CRON_TZ를 무시하고 서버 시간대(기본 UTC)로 돈다.
+# 아래 `15 18 * * *` 는 서버가 UTC일 때 한국시간 03:15다. `timedatectl` 로 서버 시간대를 확인하고,
+# UTC가 아니면 시각을 그에 맞게 바꾼다.
+# 시간대와 무관하게 항상 한국시간 03:15에 돌리려면 systemd 타이머(ttedon-backup.timer)를 설치한다.
+# 이 파일은 cron과 systemd 타이머 중 하나만 설치한다. 절차는 BACKUP_RUNBOOK.md.
+# 로그: /var/log/ttedon-backup.log
+SHELL=/bin/bash
+PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+
+15 18 * * * root if [ -f /opt/ttedon/backup.env ]; then set -a; . /opt/ttedon/backup.env; set +a; fi; /opt/ttedon-src/deploy/aws/backup-db.sh >> /var/log/ttedon-backup.log 2>&1
