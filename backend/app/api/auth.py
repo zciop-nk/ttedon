@@ -36,7 +36,7 @@ from app.market.registry import identities_of, purge_identities
 from app.session import COOKIE
 from app.support import service as support_service
 
-from .deps import Store, market_registry, support_registry
+from .deps import Store, market_registry, share_registry, support_registry
 
 log = logging.getLogger(__name__)
 router = APIRouter(prefix="/api", tags=["auth"])
@@ -219,6 +219,14 @@ def _callback(request: Request, provider, name: str):
             )
         except Exception:  # 로그인은 이미 끝났으므로 막지 않는다
             log.exception("게스트 문의·신고를 계정으로 옮기지 못했습니다")
+        try:
+            share_registry(request).transfer_guest(
+                guest_session_id=guest_sid,
+                user_id=user.user_id,
+                session_id=reg.session_id_for_cookie(session_id) or guest_sid,
+            )
+        except Exception:
+            log.exception("게스트 차용 공유 링크를 계정으로 옮기지 못했습니다")
 
     s = get_settings()
     target = s.auth_success_redirect or f"{_base_url(request)}/api/me"
@@ -239,6 +247,8 @@ def logout(request: Request):
             purge_identities(market_registry(request), identities_of(store))
             # 문의·신고도 접수 번호·분류·처리 상태·시각만 남긴다
             support_service.anonymize_owner(support_registry(request), session_ids=[sid])
+            # 상대에게 보낸 차용 확인 링크도 닫고 내용을 지운다
+            share_registry(request).delete_owned(session_ids=[sid])
         sessions.logout(sid)
     response = JSONResponse({"logged_out": True})
     _clear_cookie(response, COOKIE)
@@ -304,6 +314,7 @@ def delete_account(request: Request):
       결제(billing_store) 기록은 거래 기록 보존을 위해 남기되 개인식별자를 익명화한다
     - 장터(market_store)의 내 매물·희망·메시지는 지우고, 상대방의 거래 기록에서는 식별자를 뺀다
     - 문의·신고(support_store)는 접수 번호·분류·처리 상태·시각만 남기고 식별자와 내용을 지운다
+    - 차용 공유 링크(loan_share_links)는 상대 별칭·답과 함께 지워 더 열리지 않는다
     - 다른 사용자의 데이터는 건드리지 않는다
     """
     sid = request.cookies.get(COOKIE)
@@ -333,6 +344,9 @@ def delete_account(request: Request):
     support_summary = support_service.anonymize_owner(
         support_registry(request), principals=[principal], session_ids=[data_sid]
     )
+    links_deleted = share_registry(request).delete_owned(
+        user_ids=[result["user_id"]], session_ids=[data_sid]
+    )
     response = JSONResponse(
         {
             "deleted": True,
@@ -345,6 +359,7 @@ def delete_account(request: Request):
             "billing": billing_summary,
             "market": market_summary,
             "support": support_summary,
+            "loan_shares": {"links_deleted": links_deleted},
         }
     )
     _clear_cookie(response, COOKIE)

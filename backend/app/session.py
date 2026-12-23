@@ -58,14 +58,24 @@ class CapacityFull(Exception):
     """세션 자리가 없음 → 503. 기존 세션은 건드리지 않는다."""
 
 
-def _notify_expired(hook: Callable[[list[str]], None] | None, session_ids: list[str]) -> None:
-    """만료로 지운 게스트 세션을 세션 밖 저장소(문의·신고)에 알린다. 실패해도 요청은 계속한다."""
+def _notify_expired(hook: Callable[[list[str]], object] | None, session_ids: list[str]) -> None:
+    """만료로 지운 게스트 세션을 세션 밖 저장소(문의·신고·공유 링크)에 알린다. 실패해도 계속한다."""
     if hook is None or not session_ids:
         return
     try:
         hook(session_ids)
     except Exception:
         log.exception("만료된 게스트 세션 %d개의 외부 기록 정리 실패", len(session_ids))
+
+
+def expired_hooks(*hooks: Callable[[list[str]], object]) -> Callable[[list[str]], None]:
+    """여러 저장소의 정리를 ``on_guest_expired`` 하나로 묶는다. 하나가 실패해도 나머지는 돈다."""
+
+    def run(session_ids: list[str]) -> None:
+        for hook in hooks:
+            _notify_expired(hook, session_ids)
+
+    return run
 
 
 def token_hash(token: str) -> str:

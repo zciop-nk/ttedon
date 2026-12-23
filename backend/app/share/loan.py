@@ -212,14 +212,30 @@ def _ensure_active(share: dict[str, Any], moment: datetime) -> None:
         raise ShareError(410, "share_expired", "공유 링크가 만료됐어요")
 
 
+def _ensure_owner_alive(share: dict[str, Any], sessions_reg) -> None:
+    """소유자 데이터가 지워졌거나 만료됐으면 링크도 닫는다.
+
+    만료 정리는 다른 요청이 와야 돌고 실패할 수도 있어, 링크가 남아 있어도 내용을 주지 않는다.
+    """
+    sid = str(share.get("owner_session_id") or "")
+    if sid not in sessions_reg.live_session_ids({sid}):
+        raise ShareError(
+            410,
+            "share_owner_unavailable",
+            "소유자의 이용 기록이 지워졌거나 만료돼 이 링크를 더 쓸 수 없어요",
+        )
+
+
 def get_public_share(
-    registry: LoanShareRegistry, token: str, *, now: datetime | None = None
+    registry: LoanShareRegistry, token: str, *, now: datetime | None = None, sessions_reg=None
 ) -> dict[str, Any]:
     share = registry.get(token)
     if share is None:
         raise ShareError(404, "share_not_found", "공유 링크를 찾을 수 없어요")
     moment = _iso_moment(now)
     _ensure_active(share, moment)
+    if sessions_reg is not None:
+        _ensure_owner_alive(share, sessions_reg)
     updated = registry.update(
         token,
         lambda cur: {
@@ -228,7 +244,9 @@ def get_public_share(
             "last_viewed_at": moment.isoformat(),
         },
     )
-    return public_view(updated or share)
+    if updated is None:  # 읽는 사이 소유자가 지웠다
+        raise ShareError(404, "share_not_found", "공유 링크를 찾을 수 없어요")
+    return public_view(updated)
 
 
 def _stale_or_raise(share: dict[str, Any], loan: Any) -> None:
@@ -286,6 +304,7 @@ def respond_share(
     if share is None:
         raise ShareError(404, "share_not_found", "공유 링크를 찾을 수 없어요")
     _ensure_active(share, moment)
+    _ensure_owner_alive(share, sessions_reg)
     action = str(payload.get("action") or "")
     if action not in ("confirm", "request_change"):
         raise ShareError(422, "invalid_action", "응답은 confirm 또는 request_change만 가능해요")
@@ -410,11 +429,12 @@ def respond_share(
             "updated_at": moment.isoformat(),
         },
     )
-    share_after = updated or share
+    if updated is None:  # 응답하는 사이 소유자가 지웠다
+        raise ShareError(404, "share_not_found", "공유 링크를 찾을 수 없어요")
     return {
         "duplicate": False,
         "response": copy.deepcopy(response),
-        "share": public_view(share_after),
+        "share": public_view(updated),
     }
 
 
