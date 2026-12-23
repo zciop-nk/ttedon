@@ -182,6 +182,9 @@ export type SharedReport = {
   token: string;
   views: number;
   expires_at: string | null;
+  /** 유료 결제가 지금도 유효해 잠긴 항목이 모두 열린 공유본이면 true */
+  paid: boolean;
+  locked_count: number;
 };
 
 export type ClaimResult = {
@@ -860,6 +863,238 @@ export type BillingSubscriptionList = {
   real_pg_connected?: boolean;
 };
 
+/* ── B05·P-11 환불 규칙(열람 여부·5분 창) ── */
+
+export type RefundContentInfo = {
+  kind?: string | null;
+  content_id?: string | null;
+  linked_at?: string | null;
+  viewed?: boolean;
+  viewed_at?: string | null;
+  views?: number;
+};
+
+export type RefundEligibility = {
+  payment_id: string;
+  plan_id?: string | null;
+  status: string;
+  status_label?: string | null;
+  allowed: boolean;
+  decision: string;
+  reason_code?: string | null;
+  reason?: string | null;
+  http_status?: number;
+  amount_krw: number;
+  refunded_krw: number;
+  refundable_krw: number;
+  refund_amount_krw: number;
+  paid_at?: string | null;
+  window_minutes: number;
+  window_closes_at?: string | null;
+  seconds_remaining: number;
+  policy_version?: string | null;
+  content: RefundContentInfo;
+  test_mode: boolean;
+  real_payment: boolean;
+  request_endpoint?: string | null;
+};
+
+export type RefundRequestResult = {
+  payment_id: string;
+  status: string;
+  status_label?: string | null;
+  refunded_krw: number;
+  refundable_krw?: number;
+  refund_request?: {
+    allowed: boolean;
+    amount_krw: number;
+    real_refund: boolean;
+    policy_version?: string | null;
+    provider?: string | null;
+  } | null;
+  last_refund?: {
+    refund_id?: string | null;
+    amount_krw?: number;
+    real_refund?: boolean;
+    provider_cancel_id?: string | null;
+  } | null;
+  note?: string | null;
+};
+
+/* ── B09 공유 유입 이벤트 · B10 실험 ── */
+
+export type ShareEventStage = "click" | "free" | "paid";
+
+export type ShareEventResult = {
+  event_id?: string;
+  token?: string;
+  stage?: string;
+  created?: boolean;
+  duplicate?: boolean;
+  at?: string;
+};
+
+export type ExperimentAssignment = {
+  experiment: string;
+  subject_id: string;
+  variant: "A" | "B";
+  assigned_at?: string | null;
+  exposures?: number;
+  converted?: boolean;
+  created?: boolean;
+  sticky?: boolean;
+};
+
+export type ExperimentExposureResult = {
+  experiment: string;
+  variant?: string;
+  exposure_count?: number;
+  created?: boolean;
+  duplicate?: boolean;
+};
+
+export type ExperimentConversionResult = {
+  experiment: string;
+  variant?: string;
+  converted?: boolean;
+  created?: boolean;
+};
+
+/* ── B14·B15 제휴 표시 · 제휴 클릭·예약 ── */
+
+export type PartnerOffer = {
+  offer_id: string;
+  vendor_name?: string | null;
+  title?: string | null;
+  industry?: string | null;
+  region?: string | null;
+  district?: string | null;
+  neighborhood?: string | null;
+  price?: number | null;
+  link?: string | null;
+  is_affiliate: boolean;
+  affiliate_label?: string | null;
+  label?: string | null;
+  hidden?: boolean;
+  created_at?: string | null;
+};
+
+export type PartnerOfferList = {
+  count: number;
+  items: PartnerOffer[];
+  disclosure?: string | null;
+  label_policy?: string | null;
+};
+
+export type PartnerEventResult = {
+  event_id?: string;
+  offer_id?: string;
+  event_type?: string;
+  created?: boolean;
+  duplicate?: boolean;
+  at?: string | null;
+  affiliate_label?: string | null;
+};
+
+export type PartnerStats = {
+  offer_id: string;
+  clicks: number;
+  unique_click_visitors: number;
+  bookings: number;
+  conversion_rate?: number | null;
+  last_click_at?: string | null;
+  last_booking_at?: string | null;
+  events?: { event_id?: string; event_type?: string; at?: string | null; note?: string | null }[];
+};
+
+/* ── B18·B09·B10 관리자 운영 분석 ── */
+
+export type AdminAnalyticsMetric = { key: string; label: string };
+export type AdminDailyRow = { date: string; [key: string]: number | string };
+export type AdminAnalyticsDaily = {
+  days: number;
+  from: string;
+  to: string;
+  timezone: string;
+  metrics: AdminAnalyticsMetric[];
+  daily: AdminDailyRow[];
+  totals: Record<string, number>;
+  note?: string | null;
+};
+export type AdminShareFunnelRow = {
+  token?: string | null;
+  token_suffix?: string | null;
+  check_id?: string | null;
+  created_at?: string | null;
+  revoked?: boolean;
+  active?: boolean;
+  views?: number;
+  counts: Record<string, number>;
+  conversion: { click_to_free: number | null; free_to_paid: number | null; click_to_paid: number | null };
+};
+export type AdminShareFunnel = {
+  share_count: number;
+  active_share_count: number;
+  event_count: number;
+  counts: Record<string, number>;
+  conversion: { click_to_free: number | null; free_to_paid: number | null; click_to_paid: number | null };
+  shares: AdminShareFunnelRow[];
+  checks: { check_id?: string | null; share_count: number; counts: Record<string, number> }[];
+  note?: string | null;
+};
+export type AdminExperimentGroup = {
+  variant: string;
+  assigned: number;
+  exposed: number;
+  converted: number;
+  conversion_rate: number | null;
+  exposed_conversion_rate: number | null;
+};
+export type AdminExperiments = {
+  experiment_count: number;
+  experiments: {
+    experiment: string;
+    groups: AdminExperimentGroup[];
+    total_assigned: number;
+    total_exposed: number;
+    total_converted: number;
+  }[];
+  note?: string | null;
+};
+export type AdminPartners = {
+  event_count: number;
+  clicks: number;
+  unique_click_visitors: number;
+  bookings: number;
+  conversion_rate: number | null;
+  offers: { offer_id: string; vendor_name?: string | null; title?: string | null; clicks: number; bookings: number; conversion_rate: number | null }[];
+  days: { day: string; clicks: number; bookings: number }[];
+  note?: string | null;
+};
+export type AdminAnalyticsOverview = {
+  generated_at?: string | null;
+  daily: AdminAnalyticsDaily;
+  share_funnel: AdminShareFunnel;
+  experiments: AdminExperiments;
+  partners: AdminPartners;
+};
+
+/* ── F11-06 음성 위임 확인 카드 저장 ── */
+
+export type DelegationConfirmResult = {
+  confirmation_id: string;
+  status: string;
+  saved: boolean;
+  duplicate: boolean;
+  task?: {
+    task_id: string;
+    title?: string | null;
+    message?: string | null;
+    status?: string | null;
+    created_at?: string | null;
+  } | null;
+};
+
 /* ────────────────────────────── 응답 검증 ────────────────────────────── */
 
 function invalid(what: string): never {
@@ -1066,6 +1301,8 @@ function parseSharedReport(data: unknown): SharedReport {
     token: data.token,
     views: typeof data.views === "number" ? data.views : 0,
     expires_at: typeof data.expires_at === "string" ? data.expires_at : null,
+    paid: data.paid === true,
+    locked_count: typeof data.locked_count === "number" ? data.locked_count : 0,
   };
 }
 
@@ -1789,6 +2026,357 @@ function parseBillingSubscriptionList(data: unknown): BillingSubscriptionList {
   };
 }
 
+function parseRefundContent(v: unknown): RefundContentInfo {
+  if (!isObj(v)) return {};
+  return {
+    kind: optStr(v.kind),
+    content_id: optStr(v.content_id),
+    linked_at: optStr(v.linked_at),
+    viewed: v.viewed === true,
+    viewed_at: optStr(v.viewed_at),
+    views: optNum(v.views) ?? 0,
+  };
+}
+
+function parseRefundEligibility(data: unknown): RefundEligibility {
+  if (!isObj(data) || typeof data.payment_id !== "string" || typeof data.allowed !== "boolean") {
+    invalid("환불 가능 여부");
+  }
+  return {
+    payment_id: data.payment_id,
+    plan_id: optStr(data.plan_id),
+    status: optStr(data.status) ?? "",
+    status_label: optStr(data.status_label),
+    allowed: data.allowed,
+    decision: optStr(data.decision) ?? "",
+    reason_code: optStr(data.reason_code),
+    reason: optStr(data.reason),
+    http_status: optNum(data.http_status) ?? undefined,
+    amount_krw: optNum(data.amount_krw) ?? 0,
+    refunded_krw: optNum(data.refunded_krw) ?? 0,
+    refundable_krw: optNum(data.refundable_krw) ?? 0,
+    refund_amount_krw: optNum(data.refund_amount_krw) ?? 0,
+    paid_at: optStr(data.paid_at),
+    window_minutes: optNum(data.window_minutes) ?? 5,
+    window_closes_at: optStr(data.window_closes_at),
+    seconds_remaining: optNum(data.seconds_remaining) ?? 0,
+    policy_version: optStr(data.policy_version),
+    content: parseRefundContent(data.content),
+    test_mode: data.test_mode === true,
+    real_payment: data.real_payment === true,
+    request_endpoint: optStr(data.request_endpoint),
+  };
+}
+
+function parseRefundRequestResult(data: unknown): RefundRequestResult {
+  if (!isObj(data) || typeof data.payment_id !== "string" || typeof data.status !== "string") {
+    invalid("환불 신청 결과");
+  }
+  const rr = isObj(data.refund_request) ? data.refund_request : null;
+  const last = isObj(data.last_refund) ? data.last_refund : null;
+  return {
+    payment_id: data.payment_id,
+    status: data.status,
+    status_label: optStr(data.status_label),
+    refunded_krw: optNum(data.refunded_krw) ?? 0,
+    refundable_krw: optNum(data.refundable_krw) ?? undefined,
+    refund_request: rr
+      ? {
+          allowed: rr.allowed === true,
+          amount_krw: optNum(rr.amount_krw) ?? 0,
+          real_refund: rr.real_refund === true,
+          policy_version: optStr(rr.policy_version),
+          provider: optStr(rr.provider),
+        }
+      : null,
+    last_refund: last
+      ? {
+          refund_id: optStr(last.refund_id),
+          amount_krw: optNum(last.amount_krw) ?? undefined,
+          real_refund: last.real_refund === true,
+          provider_cancel_id: optStr(last.provider_cancel_id),
+        }
+      : null,
+    note: optStr(data.note),
+  };
+}
+
+function parseShareEventResult(data: unknown): ShareEventResult {
+  if (!isObj(data) || typeof data.event_id !== "string") invalid("공유 유입 기록");
+  return {
+    event_id: data.event_id,
+    token: optStr(data.token) ?? undefined,
+    stage: optStr(data.stage) ?? undefined,
+    created: data.created === true,
+    duplicate: data.duplicate === true,
+    at: optStr(data.at) ?? undefined,
+  };
+}
+
+function parseExperimentAssignment(data: unknown): ExperimentAssignment {
+  if (!isObj(data) || typeof data.experiment !== "string" || (data.variant !== "A" && data.variant !== "B")) {
+    invalid("실험 배정");
+  }
+  return {
+    experiment: data.experiment,
+    subject_id: optStr(data.subject_id) ?? "",
+    variant: data.variant,
+    assigned_at: optStr(data.assigned_at),
+    exposures: optNum(data.exposures) ?? 0,
+    converted: data.converted === true,
+    created: data.created === true,
+    sticky: data.sticky === true,
+  };
+}
+
+function parseExperimentExposureResult(data: unknown): ExperimentExposureResult {
+  if (!isObj(data) || typeof data.experiment !== "string") invalid("실험 노출 기록");
+  return {
+    experiment: data.experiment,
+    variant: optStr(data.variant) ?? undefined,
+    exposure_count: optNum(data.exposure_count) ?? 0,
+    created: data.created === true,
+    duplicate: data.duplicate === true,
+  };
+}
+
+function parseExperimentConversionResult(data: unknown): ExperimentConversionResult {
+  if (!isObj(data) || typeof data.experiment !== "string") invalid("실험 전환 기록");
+  return {
+    experiment: data.experiment,
+    variant: optStr(data.variant) ?? undefined,
+    converted: data.converted === true,
+    created: data.created === true,
+  };
+}
+
+function parsePartnerOffer(v: unknown): PartnerOffer {
+  if (!isObj(v) || typeof v.offer_id !== "string") invalid("제휴 항목");
+  return {
+    offer_id: v.offer_id,
+    vendor_name: optStr(v.vendor_name),
+    title: optStr(v.title),
+    industry: optStr(v.industry),
+    region: optStr(v.region),
+    district: optStr(v.district),
+    neighborhood: optStr(v.neighborhood),
+    price: optNum(v.price),
+    link: optStr(v.link),
+    is_affiliate: v.is_affiliate === true,
+    affiliate_label: optStr(v.affiliate_label),
+    label: optStr(v.label),
+    hidden: v.hidden === true,
+    created_at: optStr(v.created_at),
+  };
+}
+
+function parsePartnerOfferList(data: unknown): PartnerOfferList {
+  if (!isObj(data) || !Array.isArray(data.items)) invalid("제휴 항목 목록");
+  const items = data.items.map(parsePartnerOffer);
+  return {
+    count: optNum(data.count) ?? items.length,
+    items,
+    disclosure: optStr(data.disclosure),
+    label_policy: optStr(data.label_policy),
+  };
+}
+
+function parsePartnerEventResult(data: unknown): PartnerEventResult {
+  if (!isObj(data) || typeof data.event_id !== "string") invalid("제휴 기록");
+  return {
+    event_id: data.event_id,
+    offer_id: optStr(data.offer_id) ?? undefined,
+    event_type: optStr(data.event_type) ?? undefined,
+    created: data.created === true,
+    duplicate: data.duplicate === true,
+    at: optStr(data.at),
+    affiliate_label: optStr(data.affiliate_label),
+  };
+}
+
+function parsePartnerStats(data: unknown): PartnerStats {
+  if (!isObj(data) || typeof data.offer_id !== "string") invalid("제휴 통계");
+  return {
+    offer_id: data.offer_id,
+    clicks: optNum(data.clicks) ?? 0,
+    unique_click_visitors: optNum(data.unique_click_visitors) ?? 0,
+    bookings: optNum(data.bookings) ?? 0,
+    conversion_rate: optNum(data.conversion_rate),
+    last_click_at: optStr(data.last_click_at),
+    last_booking_at: optStr(data.last_booking_at),
+    events: Array.isArray(data.events)
+      ? data.events.filter(isObj).map((e) => ({
+          event_id: optStr(e.event_id) ?? undefined,
+          event_type: optStr(e.event_type) ?? undefined,
+          at: optStr(e.at),
+          note: optStr(e.note),
+        }))
+      : [],
+  };
+}
+
+function parseRateMap(v: unknown): Record<string, number> {
+  if (!isObj(v)) return {};
+  const out: Record<string, number> = {};
+  for (const [k, x] of Object.entries(v)) if (typeof x === "number") out[k] = x;
+  return out;
+}
+
+function parseAdminAnalyticsDaily(data: unknown): AdminAnalyticsDaily {
+  if (!isObj(data) || !Array.isArray(data.daily) || !Array.isArray(data.metrics)) {
+    invalid("운영 지표");
+  }
+  const daily: AdminDailyRow[] = data.daily.filter(isObj).map((row) => {
+    const out: AdminDailyRow = { date: optStr(row.date) ?? "" };
+    for (const [k, x] of Object.entries(row)) if (k !== "date" && typeof x === "number") out[k] = x;
+    return out;
+  });
+  return {
+    days: optNum(data.days) ?? daily.length,
+    from: optStr(data.from) ?? "",
+    to: optStr(data.to) ?? "",
+    timezone: optStr(data.timezone) ?? "Asia/Seoul",
+    metrics: data.metrics.filter(isObj).map((m) => ({ key: optStr(m.key) ?? "", label: optStr(m.label) ?? "" })),
+    daily,
+    totals: parseRateMap(data.totals),
+    note: optStr(data.note),
+  };
+}
+
+function parseAdminShareFunnel(data: unknown): AdminShareFunnel {
+  if (!isObj(data) || !isObj(data.counts)) invalid("공유 유입 집계");
+  const conv = isObj(data.conversion) ? data.conversion : {};
+  const rate = (x: unknown) => (typeof x === "number" ? x : null);
+  return {
+    share_count: optNum(data.share_count) ?? 0,
+    active_share_count: optNum(data.active_share_count) ?? 0,
+    event_count: optNum(data.event_count) ?? 0,
+    counts: parseRateMap(data.counts),
+    conversion: {
+      click_to_free: rate(conv.click_to_free),
+      free_to_paid: rate(conv.free_to_paid),
+      click_to_paid: rate(conv.click_to_paid),
+    },
+    shares: Array.isArray(data.shares)
+      ? data.shares.filter(isObj).map((s) => {
+          const c = isObj(s.conversion) ? s.conversion : {};
+          return {
+            token: optStr(s.token),
+            token_suffix: optStr(s.token_suffix),
+            check_id: optStr(s.check_id),
+            created_at: optStr(s.created_at),
+            revoked: s.revoked === true,
+            active: s.active === true,
+            views: optNum(s.views) ?? 0,
+            counts: parseRateMap(s.counts),
+            conversion: {
+              click_to_free: rate(c.click_to_free),
+              free_to_paid: rate(c.free_to_paid),
+              click_to_paid: rate(c.click_to_paid),
+            },
+          };
+        })
+      : [],
+    checks: Array.isArray(data.checks)
+      ? data.checks.filter(isObj).map((c) => ({
+          check_id: optStr(c.check_id),
+          share_count: optNum(c.share_count) ?? 0,
+          counts: parseRateMap(c.counts),
+        }))
+      : [],
+    note: optStr(data.note),
+  };
+}
+
+function parseAdminExperiments(data: unknown): AdminExperiments {
+  if (!isObj(data) || !Array.isArray(data.experiments)) invalid("실험 집계");
+  const rate = (x: unknown) => (typeof x === "number" ? x : null);
+  return {
+    experiment_count: optNum(data.experiment_count) ?? data.experiments.length,
+    experiments: data.experiments.filter(isObj).map((e) => ({
+      experiment: optStr(e.experiment) ?? "",
+      groups: Array.isArray(e.groups)
+        ? e.groups.filter(isObj).map((g) => ({
+            variant: optStr(g.variant) ?? "",
+            assigned: optNum(g.assigned) ?? 0,
+            exposed: optNum(g.exposed) ?? 0,
+            converted: optNum(g.converted) ?? 0,
+            conversion_rate: rate(g.conversion_rate),
+            exposed_conversion_rate: rate(g.exposed_conversion_rate),
+          }))
+        : [],
+      total_assigned: optNum(e.total_assigned) ?? 0,
+      total_exposed: optNum(e.total_exposed) ?? 0,
+      total_converted: optNum(e.total_converted) ?? 0,
+    })),
+    note: optStr(data.note),
+  };
+}
+
+function parseAdminPartners(data: unknown): AdminPartners {
+  if (!isObj(data)) invalid("제휴 집계");
+  return {
+    event_count: optNum(data.event_count) ?? 0,
+    clicks: optNum(data.clicks) ?? 0,
+    unique_click_visitors: optNum(data.unique_click_visitors) ?? 0,
+    bookings: optNum(data.bookings) ?? 0,
+    conversion_rate: typeof data.conversion_rate === "number" ? data.conversion_rate : null,
+    offers: Array.isArray(data.offers)
+      ? data.offers.filter(isObj).map((o) => ({
+          offer_id: optStr(o.offer_id) ?? "",
+          vendor_name: optStr(o.vendor_name),
+          title: optStr(o.title),
+          clicks: optNum(o.clicks) ?? 0,
+          bookings: optNum(o.bookings) ?? 0,
+          conversion_rate: typeof o.conversion_rate === "number" ? o.conversion_rate : null,
+        }))
+      : [],
+    days: Array.isArray(data.days)
+      ? data.days.filter(isObj).map((d) => ({
+          day: optStr(d.day) ?? "",
+          clicks: optNum(d.clicks) ?? 0,
+          bookings: optNum(d.bookings) ?? 0,
+        }))
+      : [],
+    note: optStr(data.note),
+  };
+}
+
+function parseAdminAnalyticsOverview(data: unknown): AdminAnalyticsOverview {
+  if (!isObj(data) || !isObj(data.daily) || !isObj(data.share_funnel) || !isObj(data.experiments)) {
+    invalid("운영 분석");
+  }
+  return {
+    generated_at: optStr(data.generated_at),
+    daily: parseAdminAnalyticsDaily(data.daily),
+    share_funnel: parseAdminShareFunnel(data.share_funnel),
+    experiments: parseAdminExperiments(data.experiments),
+    partners: parseAdminPartners(data.partners),
+  };
+}
+
+function parseDelegationConfirm(data: unknown): DelegationConfirmResult {
+  if (!isObj(data) || typeof data.confirmation_id !== "string" || typeof data.saved !== "boolean") {
+    invalid("맡긴 일 저장 결과");
+  }
+  const t = isObj(data.task) ? data.task : null;
+  return {
+    confirmation_id: data.confirmation_id,
+    status: optStr(data.status) ?? "",
+    saved: data.saved,
+    duplicate: data.duplicate === true,
+    task: t
+      ? {
+          task_id: optStr(t.task_id) ?? "",
+          title: optStr(t.title),
+          message: optStr(t.message),
+          status: optStr(t.status),
+          created_at: optStr(t.created_at),
+        }
+      : null,
+  };
+}
+
 /* ────────────────────────────── 클라이언트 ────────────────────────────── */
 
 export type V2ClientOptions = {
@@ -1971,6 +2559,39 @@ export function createV2Api(options: V2ClientOptions = {}) {
         { method: "POST", session: true, body: { payment_id: input.payment_id }, signal: opts.signal },
         parseCheckView,
       ),
+    /** B09: 공유 링크 유입 이벤트(click → free → paid). 같은 유입은 서버가 1건으로 합친다. */
+    recordShareEvent: (token: string, input: { stage: ShareEventStage; visitor_id?: string }, opts: { signal?: AbortSignal } = {}) =>
+      request<ShareEventResult>(
+        `/api/r/${encodeURIComponent(token)}/events`,
+        { method: "POST", body: input, signal: opts.signal },
+        parseShareEventResult,
+      ),
+    /** B10: 실험군 고정 배정(같은 대상은 다시 물어도 같은 군). */
+    getExperimentAssignment: (experiment: string, subjectId?: string, opts: { signal?: AbortSignal } = {}) =>
+      request<ExperimentAssignment>(
+        `/api/experiments/${encodeURIComponent(experiment)}/assignment`,
+        { query: { subject_id: subjectId }, signal: opts.signal },
+        parseExperimentAssignment,
+      ),
+    recordExperimentExposure: (experiment: string, input: { subject_id?: string; context?: string } = {}, opts: { signal?: AbortSignal } = {}) =>
+      request<ExperimentExposureResult>(
+        `/api/experiments/${encodeURIComponent(experiment)}/exposures`,
+        { method: "POST", body: input, signal: opts.signal },
+        parseExperimentExposureResult,
+      ),
+    recordExperimentConversion: (experiment: string, input: { subject_id?: string } = {}, opts: { signal?: AbortSignal } = {}) =>
+      request<ExperimentConversionResult>(
+        `/api/experiments/${encodeURIComponent(experiment)}/conversions`,
+        { method: "POST", body: input, signal: opts.signal },
+        parseExperimentConversionResult,
+      ),
+    /** F11-06: 확인 카드 → 맡긴 일로 저장(두 번 눌러도 1건). */
+    confirmDelegation: (confirmationId: string) =>
+      request<DelegationConfirmResult>(
+        `/api/agent/confirmations/${encodeURIComponent(confirmationId)}/confirm`,
+        { method: "POST", session: true },
+        parseDelegationConfirm,
+      ),
 
     /* 결제(PG 체크아웃): 결제 시도 → 결제창 → 승인 확인 */
     getBillingCheckoutReady: (opts: { signal?: AbortSignal } = {}) =>
@@ -2135,6 +2756,23 @@ export function createV2Api(options: V2ClientOptions = {}) {
 
     adminInbox: (adminToken: string) =>
       request<AdminInbox>("/api/admin/support", { adminToken }, parseAdminInbox),
+    /** B18·B09·B10 관리자 운영 분석 한 번에(일별 지표 · 공유 유입 · 실험 · 제휴). */
+    adminAnalyticsOverview: (adminToken: string, days = 14) =>
+      request<AdminAnalyticsOverview>(
+        "/api/admin/analytics/overview",
+        { adminToken, query: { days } },
+        parseAdminAnalyticsOverview,
+      ),
+    adminAnalyticsDaily: (adminToken: string, days = 14) =>
+      request<AdminAnalyticsDaily>(
+        "/api/admin/analytics/daily",
+        { adminToken, query: { days } },
+        parseAdminAnalyticsDaily,
+      ),
+    adminAnalyticsShareFunnel: (adminToken: string) =>
+      request<AdminShareFunnel>("/api/admin/analytics/share-funnel", { adminToken }, parseAdminShareFunnel),
+    adminAnalyticsExperiments: (adminToken: string) =>
+      request<AdminExperiments>("/api/admin/analytics/experiments", { adminToken }, parseAdminExperiments),
     adminUpdate: (adminToken: string, item: Pick<AdminInboxItem, "kind" | "id">, input: { status: string; text: string }) => {
       const isTicket = item.kind === "ticket";
       return request<{ notified: boolean }>(
@@ -2283,6 +2921,41 @@ export function createV2Api(options: V2ClientOptions = {}) {
         "/api/billing/subscriptions",
         { session: true, signal: opts.signal },
         parseBillingSubscriptionList,
+      ),
+    /** B05·P-11: 환불 신청 화면이 보는 판정(열람 여부·결제 후 5분 창·차단 사유). */
+    getRefundEligibility: (paymentId: string, opts: { signal?: AbortSignal } = {}) =>
+      request<RefundEligibility>(
+        `/api/billing/payments/${encodeURIComponent(paymentId)}/refund-eligibility`,
+        { session: true, signal: opts.signal },
+        parseRefundEligibility,
+      ),
+    /** B05·P-11: 환불 신청 — 서버가 규칙(열람 전 + 5분 이내)을 먼저 확인한다. */
+    requestRefund: (paymentId: string, input: { reason?: string; idempotency_key?: string } = {}, opts: { signal?: AbortSignal } = {}) =>
+      request<RefundRequestResult>(
+        `/api/billing/payments/${encodeURIComponent(paymentId)}/refund-request`,
+        { method: "POST", session: true, body: input, signal: opts.signal },
+        parseRefundRequestResult,
+      ),
+    /** B14·B15: 제휴 항목 목록(모두에게 공개, '제휴' 라벨 강제) */
+    listPartnerOffers: (opts: { signal?: AbortSignal } = {}) =>
+      request<PartnerOfferList>("/api/market/partner-offers", { session: true, signal: opts.signal }, parsePartnerOfferList),
+    recordPartnerClick: (offerId: string, input: { visitor_id?: string; source?: string } = {}) =>
+      request<PartnerEventResult>(
+        `/api/market/partner-offers/${encodeURIComponent(offerId)}/clicks`,
+        { method: "POST", session: true, body: input },
+        parsePartnerEventResult,
+      ),
+    recordPartnerBooking: (offerId: string, input: { visitor_id?: string; idempotency_key?: string; note?: string } = {}) =>
+      request<PartnerEventResult>(
+        `/api/market/partner-offers/${encodeURIComponent(offerId)}/bookings`,
+        { method: "POST", session: true, body: input },
+        parsePartnerEventResult,
+      ),
+    getPartnerStats: (offerId: string, opts: { signal?: AbortSignal } = {}) =>
+      request<PartnerStats>(
+        `/api/market/partner-offers/${encodeURIComponent(offerId)}/stats`,
+        { session: true, signal: opts.signal },
+        parsePartnerStats,
       ),
   };
 }

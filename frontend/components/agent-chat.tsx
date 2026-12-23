@@ -11,6 +11,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ProductShell } from "@/components/product-shell";
 import { TdIcon } from "@/components/td/icon";
 import { ChatCards } from "@/components/chat-cards";
+import { DelegationConfirm } from "@/components/delegation-confirm";
 import { RowLink } from "@/components/td/flow";
 import { moodOf, nextAsks } from "@/lib/chat-cards";
 import { Chip, Face, Guard, MOOD } from "@/components/td/ui";
@@ -231,10 +232,14 @@ export function AgentChat({ current, title, intro, passId, about, first, suggest
             {t.reply.blocked && <Guard tone="amber" icon="lock">{BLOCK_LABEL[t.reply.blocked.reason] ?? "이 요청은 실행하지 않아요"}. {t.reply.blocked.detail}</Guard>}
             {t.reply.pending_confirmation && !t.dismissed && (() => {
               const c = t.reply.pending_confirmation, go = confirmationScreen(c.action);
+              const isDelegate = c.action === "delegate_task";
               return <div className="rcard mt-12" role="group" aria-label="확인 카드">
                 <div className="row" style={{ gap: 6 }}><Chip tone="amber" sm>아직 바꾸지 않았어요</Chip></div>
                 <p className="sub mt-8">{c.summary}</p>
-                <p className="cap mt-8">제가 대신 바꾸지 않아요. 직접 화면에서 확인하고 정해 주세요. 이 카드는 {new Date(c.expires_at).toLocaleTimeString("ko-KR", { timeZone: "Asia/Seoul", hour: "numeric", minute: "2-digit" })}까지 유효해요.</p>
+                <p className="cap mt-8">{isDelegate
+                  ? "확인을 누르면 맡긴 일로 저장해요. 실제 전화·발송은 하지 않아요."
+                  : "제가 대신 바꾸지 않아요. 직접 화면에서 확인하고 정해 주세요."} 이 카드는 {new Date(c.expires_at).toLocaleTimeString("ko-KR", { timeZone: "Asia/Seoul", hour: "numeric", minute: "2-digit" })}까지 유효해요.</p>
+                {isDelegate && <DelegationConfirm card={c} />}
                 <div className="ra mt-12" style={{ display: "flex", gap: 8 }}>
                   {go && <Link className="btn sm sec" href={go.href}>{go.label}</Link>}
                   <button type="button" className="btn sm sec" onClick={() => setTurns((all) => all.map((x) => x.id === t.id ? { ...x, dismissed: true } : x))}>그만두기</button>

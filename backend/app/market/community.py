@@ -29,6 +29,7 @@ from pydantic import AliasChoices, BaseModel, ConfigDict, Field
 from app.approval.store import new_id
 from app.v15.common import as_date, now_kst
 
+from .registry import PARTNER_EVENT, PARTNER_OFFER
 from .service import (
     LISTING,
     STATUS_ACTIVE,
@@ -43,7 +44,8 @@ PRICE_REPORT = "market_price_report"
 PRICE_COMMENT = "market_price_comment"
 PRICE_ALERT = "market_price_alert"
 VENDOR = "market_vendor"
-PARTNER_OFFER = "market_partner_offer"
+PARTNER_EVENT_TYPES = ("click", "booking")
+PARTNER_EVENT_LABEL = {"click": "제휴 링크 클릭", "booking": "제휴 예약 기록"}
 
 PRICE_ALERT_CODE = "MARKET_PRICE_ALERT"
 AFFILIATE_LABEL = "제휴"
@@ -863,6 +865,8 @@ def create_partner_offer(store, payload: dict[str, Any]) -> dict[str, Any]:
     row = {
         "offer_id": oid,
         "kind": "partner_offer",
+        # B14: 제휴 항목은 공개 목록이다. 등록한 사람(세션)만 숨김 항목을 다시 볼 수 있다
+        "owner_id": getattr(store, "me", None),
         "vendor_name": body.vendor_name.strip(),
         "title": body.title.strip(),
         "industry": body.industry.strip(),
@@ -918,8 +922,165 @@ def list_partner_offers(store, *, include_hidden: bool = False) -> dict[str, Any
         "label_policy": (
             "제휴 항목에는 항상 '제휴' 라벨을 붙이고, 숨김 표시 항목은 응답에서 제외해요"
         ),
-        "api_only": True,
+        "disclosure": PARTNER_DISCLOSURE,
+        "api_only": False,
     }
+
+
+PARTNER_DISCLOSURE = (
+    "'제휴' 표시가 붙은 항목은 떼돈이 업체로부터 수수료를 받을 수 있는 제휴 링크예요. "
+    "가격·조건은 업체 안내가 기준이고, 정렬 순서는 제휴 여부와 상관없이 가격 오름차순이에요"
+)
+
+
+class PartnerEventIn(BaseModel):
+    """제휴 클릭·예약 기록 본문(B15). 개인정보는 받지 않는다(방문자 식별자는 임의 문자열)."""
+
+    model_config = ConfigDict(extra="forbid")
+    visitor_id: str | None = Field(default=None, max_length=120)
+    source: str | None = Field(default=None, max_length=80)
+    idempotency_key: str | None = Field(default=None, max_length=120)
+    note: str | None = Field(default=None, max_length=200)
+
+
+def _partner_offer(store, offer_id: str) -> dict[str, Any]:
+    hit = store.get_doc(PARTNER_OFFER, offer_id)
+    if hit is None:
+        raise MarketError(404, "partner_offer_not_found", "제휴 항목을 찾을 수 없어요")
+    row = dict(hit[1])
+    if row.get("hidden") and row.get("owner_id") != getattr(store, "me", None):
+        raise MarketError(404, "partner_offer_not_found", "제휴 항목을 찾을 수 없어요")
+    return row
+
+
+def _event_key(*parts: str) -> str:
+    import hashlib
+
+    return "pev-" + hashlib.sha256("|".join(parts).encode("utf-8")).hexdigest()[:24]
+
+
+def record_partner_event(
+    store,
+    offer_id: str,
+    event_type: str,
+    *,
+    visitor_id: str | None = None,
+    source: str | None = None,
+    idempotency_key: str | None = None,
+    note: str | None = None,
+) -> dict[str, Any]:
+    """B15: 제휴 클릭·예약을 기록한다.
+
+    - 클릭: 같은 방문자·같은 출처·같은 날(KST)은 1건으로 합친다(중복 0).
+    - 예약: 같은 방문자·같은 멱등키는 1건으로 합친다. 멱등키가 없으면 매번 다른 건으로 셀다.
+    """
+    if event_type not in PARTNER_EVENT_TYPES:
+        raise MarketError(
+            422, "invalid_event_type", "제휴 기록 종류는 click · booking 중 하나여야 해요"
+        )
+    offer = _partner_offer(store, offer_id)
+    moment = now_kst()
+    at = moment.isoformat()
+    day = moment.date().isoformat()
+    visitor = (visitor_id or "").strip()[:120] or "anonymous"
+    src = (source or "").strip()[:80] or None
+    key = (idempotency_key or "").strip()[:120] or None
+    if event_type == "click":
+        event_id = _event_key(offer_id, "click", visitor, src or "", day)
+    elif key is not None:
+        event_id = _event_key(offer_id, "booking", visitor, key)
+    else:
+        event_id = new_id("pev")
+    with store.lock:
+        registry = store.registry
+        existing = registry.get(PARTNER_EVENT, event_id)
+        if existing is not None:
+            return {**existing, "created": False, "duplicate": True}
+        doc = {
+            "event_id": event_id,
+            "offer_id": offer_id,
+            "event_type": event_type,
+            "event_label": PARTNER_EVENT_LABEL[event_type],
+            "vendor_name": offer.get("vendor_name"),
+            "title": offer.get("title"),
+            "is_affiliate": bool(offer.get("is_affiliate")),
+            "affiliate_label": offer.get("affiliate_label"),
+            "visitor_id": visitor,
+            "source": src,
+            "idempotency_key": key,
+            "note": (note or "").strip()[:200] or None,
+            "at": at,
+            "day": day,
+        }
+        registry.put(PARTNER_EVENT, event_id, doc)
+    return {**doc, "created": True, "duplicate": False}
+
+
+def _partner_events_for(registry, offer_id: str | None = None) -> list[dict[str, Any]]:
+    rows = [b for _k, b in registry.list(PARTNER_EVENT)]
+    if offer_id is not None:
+        rows = [r for r in rows if r.get("offer_id") == offer_id]
+    rows.sort(key=lambda r: (str(r.get("at") or ""), str(r.get("event_id") or "")))
+    return rows
+
+
+def _stats_view(rows: list[dict[str, Any]]) -> dict[str, Any]:
+    clicks = [r for r in rows if r.get("event_type") == "click"]
+    bookings = [r for r in rows if r.get("event_type") == "booking"]
+    visitors = {str(r.get("visitor_id") or "anonymous") for r in clicks}
+    rate = round(len(bookings) / len(clicks), 4) if clicks else None
+    return {
+        "clicks": len(clicks),
+        "unique_click_visitors": len(visitors),
+        "bookings": len(bookings),
+        "conversion_rate": rate,
+        "last_click_at": clicks[-1]["at"] if clicks else None,
+        "last_booking_at": bookings[-1]["at"] if bookings else None,
+    }
+
+
+def partner_offer_stats(store, offer_id: str) -> dict[str, Any]:
+    """제휴 항목 1건의 클릭·예약 수·전환율."""
+    offer = _partner_offer(store, offer_id)
+    rows = _partner_events_for(store.registry, offer_id)
+    return {
+        "offer_id": offer_id,
+        "vendor_name": offer.get("vendor_name"),
+        "title": offer.get("title"),
+        "is_affiliate": bool(offer.get("is_affiliate")),
+        "affiliate_label": offer.get("affiliate_label"),
+        **_stats_view(rows),
+        "events": rows[-20:],
+        "note": "클릭은 같은 방문자·출처·날(하루) 1건, 예약은 같은 방문자·멱등키 1건으로 합쳐요",
+    }
+
+
+def partner_event_summary(registry) -> dict[str, Any]:
+    """전체 제휴 클릭·예약 집계(운영 분석용). 항목별·일별 합계를 함께 준다."""
+    rows = _partner_events_for(registry)
+    by_offer: dict[str, list[dict[str, Any]]] = {}
+    by_day: dict[str, list[dict[str, Any]]] = {}
+    for row in rows:
+        by_offer.setdefault(str(row.get("offer_id") or ""), []).append(row)
+        by_day.setdefault(str(row.get("day") or ""), []).append(row)
+    offers = [
+        {
+            "offer_id": oid,
+            "vendor_name": (items[0].get("vendor_name") if items else None),
+            "title": (items[0].get("title") if items else None),
+            **_stats_view(items),
+        }
+        for oid, items in sorted(by_offer.items())
+    ]
+    days = [
+        {
+            "day": day,
+            "clicks": len([r for r in items if r.get("event_type") == "click"]),
+            "bookings": len([r for r in items if r.get("event_type") == "booking"]),
+        }
+        for day, items in sorted(by_day.items())
+    ]
+    return {"event_count": len(rows), "offers": offers, "days": days, **_stats_view(rows)}
 
 
 def sort_offers(
@@ -1317,6 +1478,10 @@ def render_price_report_pdf(doc: dict[str, Any]) -> bytes:
 
 __all__ = [
     "AFFILIATE_LABEL",
+    "PARTNER_DISCLOSURE",
+    "PARTNER_EVENT",
+    "PARTNER_EVENT_LABEL",
+    "PARTNER_EVENT_TYPES",
     "PARTNER_OFFER",
     "PRICE_ALERT",
     "PRICE_ALERT_CODE",
@@ -1341,6 +1506,9 @@ __all__ = [
     "list_price_samples",
     "list_vendors",
     "mask_or_fail",
+    "partner_event_summary",
+    "partner_offer_stats",
+    "record_partner_event",
     "register_vendor",
     "render_price_report_pdf",
     "sort_offers",

@@ -78,6 +78,15 @@ export function PaymentsClient() {
             <span style={{ textAlign: "right", flex: "none" }}>
               <b className="num" style={{ display: "block", fontSize: 16, fontWeight: 800 }}>{formatKrw(p.amount_krw)}</b>
               <Chip tone={toneOf(p.status)} sm>{paymentStatusLabel(p)}</Chip>
+              {(p.status === "paid" || p.status === "partially_refunded") && (p.refundable_krw ?? 0) > 0 && (
+                <Link
+                  className="cap"
+                  style={{ display: "block", marginTop: 4, textDecoration: "underline" }}
+                  href={`/settings/payments/${encodeURIComponent(p.payment_id)}/refund`}
+                >
+                  환불 신청
+                </Link>
+              )}
             </span>
           </div>
         ))}

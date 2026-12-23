@@ -1098,6 +1098,10 @@ def test_pg_cancel_does_not_record_refund_when_pg_rejects(provider_env, monkeypa
     record["status"] = "paid"
     record["real_payment"] = True
     record["test_mode"] = False
+    # 환불 규칙(P-11)이 결제 시각을 본다 — 방금 승인된 결제로 둔다
+    from app.approval.store import now
+
+    record["paid_at"] = now().isoformat()
     reg.put("payment", pid, record)
 
     r = c.post(f"/api/billing/payments/{pid}/pg-cancel", json={"reason": "환불"})

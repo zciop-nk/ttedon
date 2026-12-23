@@ -301,8 +301,16 @@ def plan_catalog(
         "plans": [dict(p) for p in PLANS],
         "plan_count": len(PLANS),
         "refund_policy_hypothesis": REFUND_POLICY_HYPOTHESIS,
+        "refund_policy_enforced": _enforced_refund_policy(),
         "prices_are_hypothesis": True,
     }
+
+
+def _enforced_refund_policy() -> dict[str, Any]:
+    """코드로 강제하는 환불 규칙(P-11). refund_rules가 service를 쓰므로 함수 안에서 읽는다."""
+    from app.billing import refund_rules
+
+    return refund_rules.REFUND_POLICY
 
 
 def _require_plan(plan_id: str) -> dict[str, Any]:
@@ -318,6 +326,21 @@ def _require_plan(plan_id: str) -> dict[str, Any]:
 
 
 # ---------------------------------------------------------------- 공개 모양
+
+
+def _public_content(payment: dict[str, Any]) -> dict[str, Any] | None:
+    """결제에 묶인 유료 결과와 열람 기록(없으면 None)."""
+    content = payment.get("content")
+    if not isinstance(content, dict) or not content:
+        return None
+    return {
+        "kind": content.get("kind"),
+        "content_id": content.get("content_id"),
+        "linked_at": content.get("linked_at"),
+        "viewed": bool(content.get("viewed_at")),
+        "viewed_at": content.get("viewed_at"),
+        "views": int(content.get("views") or 0),
+    }
 
 
 def _public_payment(payment: dict[str, Any]) -> dict[str, Any]:
@@ -360,6 +383,7 @@ def _public_payment(payment: dict[str, Any]) -> dict[str, Any]:
         "failed_at": payment.get("failed_at"),
         "cancelled_at": payment.get("cancelled_at"),
         "refunded_at": payment.get("refunded_at"),
+        "content": _public_content(payment),
         "status_history": list(payment.get("status_history") or []),
         "hypothesis": True,
         "note": (

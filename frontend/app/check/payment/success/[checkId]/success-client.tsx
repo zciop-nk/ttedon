@@ -13,6 +13,7 @@ import { useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { SignalBadge, V2Shell } from "@/components/v2";
 import { ReportPdfButton } from "../../../report-pdf-button";
+import { CHECKOUT_EXPERIMENT } from "@/lib/experiments";
 import { describeCheckoutError, parsePaymentReturn, type CheckoutErrorInfo } from "@/lib/checkout-flow";
 import { describeV2Error, v2Api, V2ApiError, type CheckView } from "@/lib/v2-api";
 import { formatDateKo } from "@/lib/v2-format";
@@ -89,6 +90,8 @@ export function PaymentSuccessClient({ checkId }: { checkId: string }) {
           return;
         }
         setPhase({ kind: "done", paymentId, view });
+        // B10 전환 실험: 결제 확인·잠금 해제까지 끝나면 전환으로 기록한다(실패해도 화면은 그대로).
+        void v2Api.recordExperimentConversion(CHECKOUT_EXPERIMENT).catch(() => {});
       } catch (err) {
         if (controller.signal.aborted) return;
         const info =
@@ -172,6 +175,14 @@ export function PaymentSuccessClient({ checkId }: { checkId: string }) {
               화면의 연락처로 보내 주세요.
             </p>
             <ReportPdfButton checkId={checkId} />
+            <div className="v2-row v2-mt12">
+              <Link
+                className="v2-btn v2-btn--outline v2-btn--sm"
+                href={`/settings/payments/${encodeURIComponent(phase.paymentId)}/refund`}
+              >
+                환불 신청
+              </Link>
+            </div>
           </section>
 
           <div className="v2-row v2-mt24">
