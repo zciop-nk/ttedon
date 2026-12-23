@@ -9,7 +9,8 @@
  */
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
-import { BasisTag, DisclaimerLine, LedgerCard, MoneyRow, SignalBadge, V2Shell } from "@/components/v2";
+import { DisclaimerLine, LedgerCard, MoneyRow, SignalBadge, V2Shell } from "@/components/v2";
+import { SecHead, Sticker } from "@/components/td/v41";
 import {
   describeV2Error,
   v2Api,
@@ -53,6 +54,10 @@ const PACE_SOURCE_LABEL: Record<string, string> = {
   insufficient_data: "기록 부족",
 };
 
+type FilterKey = "all" | "passes" | "loans" | "refunds" | "risk";
+/** 요약 칸용 짧은 금액: 만 원 단위로 떨어지면 "576만 원", 아니면 원 단위 그대로. 서버 값은 그대로 두고 표기만 줄여요. */
+const shortKrw = (v: number) => v === 0 ? "0원" : v % 10000 === 0 ? `${(v / 10000).toLocaleString("ko-KR")}만 원` : formatKrw(v);
+
 const INVALID_WEEKLY: V2ErrorInfo = {
   status: 0,
   code: "invalid_input",
@@ -67,6 +72,7 @@ export function TwinClient() {
   const [passId, setPassId] = useState("");
   const [weeklyInput, setWeeklyInput] = useState("");
   const [simState, setSimState] = useState<SimState>({ kind: "idle" });
+  const [filter, setFilter] = useState<FilterKey>("all");
   const simAbort = useRef<AbortController | null>(null);
   const passIdRef = useRef("");
 
@@ -141,16 +147,7 @@ export function TwinClient() {
   const summary = summaryState.kind === "ready" ? summaryState.summary : null;
 
   return (
-    <V2Shell where="내 돈 미리보기" width="wide">
-      <header className="v2-pagehead">
-        <span className="v2-eyebrow">내 돈 미리보기</span>
-        <h1 className="v2-h1">내 돈을 분야별로 따로, 있는 그대로 보여 드려요</h1>
-        <p className="v2-lead">
-          이용권 남은 횟수·받을 차용금·갚을 차용금·환불 예정액은 서로 다른 돈이라 하나로 합치지 않아요. 자주 쓰거나 덜 쓰면 30일·90일
-          뒤 무엇이 얼마나 달라지는지 미리 보여 드려요.
-        </p>
-      </header>
-
+    <V2Shell tab current="/twin" width="wide" title="내 돈">
       {summaryState.kind === "loading" && (
         <div className="v2-state" role="status" aria-live="polite">
           <span className="v2-state__icon" aria-hidden="true">
@@ -182,179 +179,153 @@ export function TwinClient() {
         </div>
       )}
 
-      {summary && (
-        <div className="v2-cols">
-          <div>
-            <div className="v2-notice v2-notice--info" role="note">
-              <b>분야별로 따로, 합산하지 않아요</b>
-              <span>
-                이용권 남은 횟수·받을 차용금·갚을 차용금·환불 예정액·만료 위험은 서로 다른 돈이라 하나로 합치지 않아요. 각 칸의
-                합계와 근거 번호만 따로 봐 주세요.
-              </span>
-            </div>
+      {summary && (() => {
+        const secs: { key: FilterKey; num: string; title: string; section: TwinSection<unknown>; empty: string; items: ReactNode }[] = [
+          { key: "passes", num: "01", title: "이용권", section: summary.passes_remaining_value as TwinSection<unknown>, empty: "등록된 이용권이 없어요.", items: <PassSection section={summary.passes_remaining_value} /> },
+          { key: "loans", num: "02", title: "받을 차용금", section: summary.loans_receivable as TwinSection<unknown>, empty: "아직 빌려준 돈 기록이 없어요.", items: <LoanSection section={summary.loans_receivable} /> },
+          { key: "loans", num: "02", title: "갚을 차용금", section: summary.loans_payable as TwinSection<unknown>, empty: "아직 빌린 돈 기록이 없어요.", items: <LoanSection section={summary.loans_payable} /> },
+          { key: "refunds", num: "03", title: "환불 예정액", section: summary.refunds_expected as TwinSection<unknown>, empty: "아직 환불 예정 기록이 없어요.", items: <RefundSection section={summary.refunds_expected} /> },
+          { key: "risk", num: "04", title: "30일 만료 위험", section: summary.at_risk_30d as TwinSection<unknown>, empty: "30일 안에 만료되는 이용권이 없어요.", items: <RiskSection section={summary.at_risk_30d} /> },
+        ];
+        const shown = secs.filter((s) => filter === "all" || s.key === filter);
+        const counts: Record<FilterKey, number> = {
+          all: summary.passes_remaining_value.count + summary.loans_receivable.count + summary.loans_payable.count + summary.refunds_expected.count + summary.at_risk_30d.count,
+          passes: summary.passes_remaining_value.count,
+          loans: summary.loans_receivable.count + summary.loans_payable.count,
+          refunds: summary.refunds_expected.count,
+          risk: summary.at_risk_30d.count,
+        };
+        return <>
+          <div className="v41-strip-head">
+            <Sticker tone="sun">진짜 받은 돈부터</Sticker>
+            <span className="v41-st-date num">기준일 {formatDateKo(summary.as_of) || "미확인"}</span>
+          </div>
 
-            <div className="v2-mt16">
-              <LedgerCard
-                eyebrow="분야별로 따로 보기"
-                title="내 돈 미리보기"
-                meta={
-                  <>
-                    <span>기준일 {formatDateKo(summary.as_of) || "미확인"}</span>
-                    <span>만든 날 {formatDateKo(summary.generated_at) || "미확인"}</span>
-                  </>
-                }
-                footer={
-                  <>
-                    <DisclaimerLine text="모든 금액은 남은 횟수 단순 환산 같은 (추정) 값이에요. 실제 환불액·양도 대금·청구액이 아니고, 서로 다른 분야를 합산하지 않아요." />
-                    <p className="v2-micro v2-mt8">근거 번호를 함께 적어 두었어요. 원본 기록에서 같은 번호를 찾아 확인할 수 있어요.</p>
-                  </>
-                }
-                closeMark="— 분야별로 따로 —"
-              >
-                <PassSection section={summary.passes_remaining_value} />
-                <LoanSection section={summary.loans_receivable} empty="아직 빌려준 돈 기록이 없어요." />
-                <LoanSection section={summary.loans_payable} empty="아직 빌린 돈 기록이 없어요." />
-                <RefundSection section={summary.refunds_expected} />
-                <RiskSection section={summary.at_risk_30d} />
-              </LedgerCard>
+          <div className="v41-strip" role="group" aria-label="분야별 요약 — 합산하지 않아요">
+            <div>
+              <span className="v41-st-l">이용권 남은 가치</span>
+              <b className="v41-st-v num">{valued(summary.passes_remaining_value) ? shortKrw(summary.passes_remaining_value.total_krw) : "—"}</b>
+              <span className="v41-st-b"><i className="chip amber sm">추정</i> {summary.passes_remaining_value.count}건</span>
+            </div>
+            <div>
+              <span className="v41-st-l">받을 차용금</span>
+              <b className="v41-st-v num">{valued(summary.loans_receivable) ? shortKrw(summary.loans_receivable.total_krw) : "—"}</b>
+              <span className="v41-st-b"><i className="chip amber sm">추정</i> {summary.loans_receivable.count}건</span>
+            </div>
+            <div>
+              <span className="v41-st-l">갚을 차용금</span>
+              <b className="v41-st-v num">{valued(summary.loans_payable) ? shortKrw(summary.loans_payable.total_krw) : "—"}</b>
+              <span className="v41-st-b"><i className="chip blue sm">예정</i> {summary.loans_payable.count}건</span>
             </div>
           </div>
 
-          <div>
-            <section aria-labelledby="sim-title">
-              <div className="v2-sec__head">
-                <h2 className="v2-h2" id="sim-title">쓰는 만큼, 덜 쓰면 어떨까요</h2>
+          <div className="v41-legend">
+            <span><i className="chip forest sm">확정</i> 실제로 확인된 돈</span>
+            <span><i className="chip amber sm">추정</i> 남은 횟수 단순 환산</span>
+            <span><i className="chip blue sm">예정</i> 앞으로 갚거나 받을 돈</span>
+          </div>
+          <p className="v41-legend-note">성격이 다른 금액이라 하나로 더하지 않았어요. 칸마다 따로 봐 주세요.</p>
+
+          <div className="v41-chips" role="group" aria-label="분야 고르기">
+            {([["all", "전체"], ["passes", "이용권"], ["loans", "차용"], ["refunds", "환불"], ["risk", "만료 위험"]] as [FilterKey, string][]).map(([k, label]) => (
+              <button key={k} type="button" className="v41-chip" aria-pressed={filter === k} onClick={() => setFilter(k)}>
+                {label} <b className="num">{counts[k]}</b>
+              </button>
+            ))}
+          </div>
+
+          {shown.map((s, i) => {
+            const has = s.section.count > 0 && s.section.items.length > 0;
+            const v = valued(s.section);
+            return (
+              <section key={`${s.key}-${s.title}`} className="v41-sec" aria-label={s.title}>
+                <SecHead num={String(i + 1).padStart(2, "0")} title={`${s.title} ${s.section.count}건`}
+                  right={has && v ? `합계 ${formatKrw(s.section.total_krw)}` : has ? "계산할 수 없어요" : undefined} />
+                {has ? <div className="v41-list">{s.items}</div> : <p className="v2-p v41-empty">{s.empty}</p>}
+                {has && s.section.basis && <p className="v2-micro v41-basis">{s.section.basis}</p>}
+                {has && <p className="v2-micro v41-ref">근거 번호:{" "}<span className="v2-ref">{s.section.record_ids.length ? s.section.record_ids.join(", ") : "없음"}</span></p>}
+              </section>
+            );
+          })}
+
+          <p className="v2-micro v41-sep">{summary.separation_note}</p>
+          <DisclaimerLine text="모든 금액은 남은 횟수 단순 환산 같은 (추정) 값이에요. 실제 환불액·양도 대금·청구액이 아니고, 서로 다른 분야를 합산하지 않아요." />
+
+          <section aria-labelledby="sim-title" className="v41-sim">
+            <SecHead num={String(shown.length + 1).padStart(2, "0")} title={<span id="sim-title">쓰는 만큼, 덜 쓰면 어떨까요</span>} right="(예상)" />
+            {passes.length === 0 ? (
+              <div className="v2-state">
+                <h2>미리 볼 이용권이 없어요</h2>
+                <p>이용권을 등록하면 자주 쓸 때·덜 쓸 때 30일·90일 뒤 달라지는 금액과 본전까지 필요한 주당 횟수를 보여 드려요.</p>
+                <Link className="v2-btn v2-btn--outline v2-btn--sm" href="/register">
+                  이용권 등록하기
+                </Link>
               </div>
+            ) : (
+              <>
+                <form className="v2-sim-controls" onSubmit={submitWeekly} noValidate>
+                  <div className="v2-field">
+                    <label className="v2-label" htmlFor="sim-pass">이용권</label>
+                    <select id="sim-pass" className="v2-select" value={passId} onChange={(e) => changePass(e.target.value)}>
+                      {passes.map((p) => (
+                        <option key={p.record_id} value={p.record_id}>
+                          {p.label} · {p.product_name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="v2-field">
+                    <label className="v2-label" htmlFor="sim-weekly">주당 사용 횟수 (선택)</label>
+                    <input id="sim-weekly" className="v2-input v2-num" type="number" inputMode="decimal" min={0} step="0.5" placeholder="기록으로 계산"
+                      value={weeklyInput} onChange={(e) => setWeeklyInput(e.target.value)} />
+                  </div>
+                  <button type="submit" className="v2-btn v2-btn--sm" disabled={simState.kind === "loading" || !passId}>
+                    {simState.kind === "loading" ? "미리 보는 중…" : "이 횟수로 미리 보기"}
+                  </button>
+                </form>
+                <p className="v2-help">
+                  주당 사용 횟수를 비워 두면 계약일·사용 기록에서 계산해요. 기록이 부족하면 숫자를 지어내지 않고 ‘모름’으로 남겨요.
+                </p>
 
-              {passes.length === 0 ? (
-                <div className="v2-state">
-                  <h2>미리 볼 이용권이 없어요</h2>
-                  <p>이용권을 등록하면 자주 쓸 때·덜 쓸 때 30일·90일 뒤 달라지는 금액과 본전까지 필요한 주당 횟수를 보여 드려요.</p>
-                  <Link className="v2-btn v2-btn--outline v2-btn--sm" href="/register">
-                    이용권 등록하기
-                  </Link>
-                </div>
-              ) : (
-                <>
-                  <form className="v2-sim-controls" onSubmit={submitWeekly} noValidate>
-                    <div className="v2-field">
-                      <label className="v2-label" htmlFor="sim-pass">이용권</label>
-                      <select
-                        id="sim-pass"
-                        className="v2-select"
-                        value={passId}
-                        onChange={(e) => changePass(e.target.value)}
-                      >
-                        {passes.map((p) => (
-                          <option key={p.record_id} value={p.record_id}>
-                            {p.label} · {p.product_name}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                    <div className="v2-field">
-                      <label className="v2-label" htmlFor="sim-weekly">주당 사용 횟수 (선택)</label>
-                      <input
-                        id="sim-weekly"
-                        className="v2-input v2-num"
-                        type="number"
-                        inputMode="decimal"
-                        min={0}
-                        step="0.5"
-                        placeholder="기록으로 계산"
-                        value={weeklyInput}
-                        onChange={(e) => setWeeklyInput(e.target.value)}
-                      />
-                    </div>
-                    <button type="submit" className="v2-btn v2-btn--sm" disabled={simState.kind === "loading" || !passId}>
-                      {simState.kind === "loading" ? "미리 보는 중…" : "이 횟수로 미리 보기"}
-                    </button>
-                  </form>
-                  <p className="v2-help">
-                    주당 사용 횟수를 비워 두면 계약일·사용 기록에서 계산해요. 기록이 부족하면 숫자를 지어내지 않고 ‘모름’으로 남겨요.
+                {simState.kind === "loading" && (
+                  <p className="v2-p v2-mt12" role="status" aria-live="polite">
+                    자주 쓸 때·덜 쓸 때 30일·90일 뒤 달라지는 금액을 미리 보고 있어요.
                   </p>
+                )}
 
-                  {simState.kind === "loading" && (
-                    <p className="v2-p v2-mt12" role="status" aria-live="polite">
-                      자주 쓸 때·덜 쓸 때 30일·90일 뒤 달라지는 금액을 미리 보고 있어요.
-                    </p>
-                  )}
-
-                  {simState.kind === "error" && (
-                    <div className="v2-notice v2-mt12" role="alert">
-                      <b>{simState.error.title}</b>
-                      <span>{simState.error.detail}</span>
-                      <div className="v2-row v2-mt8">
-                        <button type="button" className="v2-btn v2-btn--outline v2-btn--sm" onClick={() => simulate(passId, weeklyInput)}>
-                          다시 시도
-                        </button>
-                      </div>
+                {simState.kind === "error" && (
+                  <div className="v2-notice v2-mt12" role="alert">
+                    <b>{simState.error.title}</b>
+                    <span>{simState.error.detail}</span>
+                    <div className="v2-row v2-mt8">
+                      <button type="button" className="v2-btn v2-btn--outline v2-btn--sm" onClick={() => simulate(passId, weeklyInput)}>
+                        다시 시도
+                      </button>
                     </div>
-                  )}
+                  </div>
+                )}
 
-                  {simState.kind === "ready" && <SimulationResult result={simState.result} passId={passId} />}
-                </>
-              )}
-            </section>
-          </div>
-        </div>
-      )}
+                {simState.kind === "ready" && <SimulationResult result={simState.result} passId={passId} />}
+              </>
+            )}
+          </section>
+        </>;
+      })()}
     </V2Shell>
   );
 }
 
 /* ───────────────────────── 분야별 분리 집계 섹션 ───────────────────────── */
 
-function valuedCount(section: TwinSection<unknown>): number {
-  return Math.max(section.count - (section.unknown_count ?? 0), 0);
-}
+/* ───────────────────────── 분야별 분리 집계 행 ───────────────────────── */
 
-function SectionBlock({
-  label,
-  section,
-  empty,
-  children,
-}: {
-  label: string;
-  section: TwinSection<unknown>;
-  empty: string;
-  children: ReactNode;
-}) {
-  const hasItems = section.count > 0 && section.items.length > 0;
-  const valued = valuedCount(section);
-  const totalAmount = hasItems && valued > 0 ? section.total_krw : null;
-  return (
-    <div className="v2-twin-sec">
-      <div className="v2-twin-sec__top">
-        <h3 className="v2-twin-sec__label">{label}</h3>
-        <BasisTag basis="estimated" />
-        <span className="v2-cap">
-          {section.count}건{section.unknown_count ? ` · 모름 ${section.unknown_count}건` : ""}
-        </span>
-        {section.not_added_to_any_total && <SignalBadge level="neutral" label="다른 합계에 더하지 않음" />}
-      </div>
-      <div className="v2-twin-sec__total">
-        <MoneyRow
-          label={`${label} 합계`}
-          amountKrw={totalAmount}
-          nullText={hasItems ? "계산할 수 없어요" : "아직 기록이 없어요"}
-          sub={!hasItems ? empty : undefined}
-          note={section.basis}
-        />
-      </div>
-      {hasItems && <div className="v2-twin-items">{children}</div>}
-      {section.note && <p className="v2-micro v2-mt8">{section.note}</p>}
-      <p className="v2-micro v2-mt8">
-        근거 번호:{" "}
-        <span className="v2-ref">{section.record_ids.length ? section.record_ids.join(", ") : "없음"}</span>
-      </p>
-    </div>
-  );
+function valued(section: TwinSection<unknown>): number {
+  return Math.max(section.count - (section.unknown_count ?? 0), 0);
 }
 
 function PassSection({ section }: { section: TwinSection<TwinPassItem> }) {
   return (
-    <SectionBlock label="이용권 남은 횟수 추정가치" section={section} empty="등록된 이용권이 없어요.">
+    <>
       {section.items.map((it) => (
         <MoneyRow
           key={it.record_id}
@@ -371,13 +342,13 @@ function PassSection({ section }: { section: TwinSection<TwinPassItem> }) {
           note={it.basis}
         />
       ))}
-    </SectionBlock>
+    </>
   );
 }
 
-function LoanSection({ section, empty }: { section: TwinSection<TwinLoanItem>; empty: string }) {
+function LoanSection({ section }: { section: TwinSection<TwinLoanItem> }) {
   return (
-    <SectionBlock label={section.label} section={section} empty={empty}>
+    <>
       {section.items.map((it) => (
         <MoneyRow
           key={it.record_id}
@@ -393,13 +364,13 @@ function LoanSection({ section, empty }: { section: TwinSection<TwinLoanItem>; e
           note={it.basis}
         />
       ))}
-    </SectionBlock>
+    </>
   );
 }
 
 function RefundSection({ section }: { section: TwinSection<TwinRefundItem> }) {
   return (
-    <SectionBlock label={section.label} section={section} empty="아직 환불 예정 기록이 없어요.">
+    <>
       {section.items.map((it, i) => (
         <MoneyRow
           key={`${it.record_id ?? "refund"}-${i}`}
@@ -415,13 +386,13 @@ function RefundSection({ section }: { section: TwinSection<TwinRefundItem> }) {
           note={it.basis}
         />
       ))}
-    </SectionBlock>
+    </>
   );
 }
 
 function RiskSection({ section }: { section: TwinSection<TwinRiskItem> }) {
   return (
-    <SectionBlock label={section.label} section={section} empty="30일 안에 만료되는 이용권이 없어요.">
+    <>
       {section.items.map((it) => (
         <MoneyRow
           key={it.record_id}
@@ -437,7 +408,7 @@ function RiskSection({ section }: { section: TwinSection<TwinRiskItem> }) {
           note={it.basis}
         />
       ))}
-    </SectionBlock>
+    </>
   );
 }
 

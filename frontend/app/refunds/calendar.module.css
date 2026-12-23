@@ -20,13 +20,13 @@ button.day:hover { background: var(--mint-100); }
 .n b { position: relative; font-weight: 600; }
 .today b { font-weight: 800; color: var(--ink); }
 .n svg { position: absolute; inset: -7px -8px; width: 46px; height: 42px; }
-.tag { display: block; padding: 0 2px 0 3px; border-radius: 4px; font-size: 10.5px; line-height: 17px; font-weight: 700; letter-spacing: -.07em; word-spacing: -1.5px; text-align: left; white-space: nowrap; overflow: hidden; }
-.refund { background: var(--forest-700); color: #fff; }
-.loan { background: #cbe59b; color: var(--lime-ink); }
-.bill { background: #ffd9ca; color: var(--coral-ink); }
-.expire { background: #d9ded5; color: var(--ink-2); }
+.tag { display: block; padding: 0 2px 0 3px; border-radius: 4px; font-size: 12px; line-height: 17px; font-weight: 700; letter-spacing: -.07em; word-spacing: -1.5px; text-align: left; white-space: nowrap; overflow: hidden; }
+.refund { background: var(--brand); color: var(--on-brand); }
+.loan { background: var(--lime-100); color: var(--lime-ink); }
+.bill { background: var(--coral-100); color: var(--due); }
+.expire { background: var(--bg-2); color: var(--ink-2); }
 .over { opacity: .5; text-decoration: line-through; }
-.more { font-size: 10.5px; line-height: 16px; font-weight: 700; letter-spacing: -.05em; color: var(--ink-3); white-space: nowrap; }
+.more { font-size: 12px; line-height: 16px; font-weight: 700; letter-spacing: -.05em; color: var(--ink-3); white-space: nowrap; }
 
 .agenda { display: grid; grid-template-columns: 40px minmax(0, 1fr); gap: 8px; padding: 6px 0; }
 .date { padding-top: 12px; text-align: center; color: var(--ink-3); }
@@ -44,4 +44,4 @@ button.day:hover { background: var(--mint-100); }
 .when { display: flex; flex-direction: column; align-items: center; gap: 2px; margin: -4px 0 16px; text-align: center; font-size: 14px; color: var(--ink-3); }
 .when > span:first-child { font-size: 40px; line-height: 1.1; color: var(--crayon-red); filter: url(#crayon-soft); }
 .when ~ .item + .item { margin-top: 6px; }
-@media (max-width: 359px) { .tag, .more { font-size: 9.5px; } .cal { margin-inline: calc(var(--g) * -1); padding-inline: 2px; border-radius: 0; } .week, .row { gap: 0; } .peek { right: 16px; } }
+@media (max-width: 359px) { .tag, .more { font-size: 12px; } .cal { margin-inline: calc(var(--g) * -1); padding-inline: 2px; border-radius: 0; } .week, .row { gap: 0; } .peek { right: 16px; } }

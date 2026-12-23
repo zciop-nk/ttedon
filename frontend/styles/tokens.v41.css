@@ -1,0 +1,238 @@
+/*
+ * 떼돈 브랜드 시스템 v4.1 — tokens.v41.css (2026-12-23 확정 · Next.js 적용)
+ * =====================================================================
+ * 기준: zciop-nk/ttedon main 99a4d78 / frontend/styles/tokens.css (v1.5 소프트 포레스트)
+ * 사용: 확정 전에는 import 하지 않는다. 확정 시 app/globals.css에서
+ *       @import "../styles/tokens.css";
+ *       @import "../styles/tokens.v41.css";   ← 이 파일을 tokens.css '뒤'에 둔다.
+ *
+ * 원칙
+ *  - 기존 토큰 이름(--brand, --ink, --surface, --due, --radius-* …)을 그대로 재정의해
+ *    101개 기존 화면이 코드 수정 없이 v4.1 색·모서리로 바뀌게 한다(이름 삭제 0).
+ *  - 새 브랜드 장치는 --v41-* 이름으로만 추가한다(스티커·번호 배지·인장·워드마크).
+ *  - 글자 두께·크기는 기존 화면별 CSS(v15-app.css, v2.css …)가 들고 있으므로
+ *    이 파일은 "토큰"만 준다. 활자 이식은 NEXTJS_V41_INTEGRATION_PLAN.md §4의 클래스 수정 목록대로.
+ *  - 웹폰트: app/layout.tsx 의 next/font/local 변수 --font-suit 를 --font-pretendard 대신 1순위로.
+ *    (SUIT Variable 100~900 · SIL OFL 1.1 · app/fonts/SUIT-Variable.subset.woff2)
+ */
+
+:root {
+  /* ── 1) 색: 소프트 포레스트 유지 ───────────────────────────── */
+  --bg: #F7F8F4;
+  --bg-2: #ECEfe6;
+  --card: #FCFBF6;              /* v1.5 #fff → v4.1 종이 톤 */
+  --line: #D5DDD0;
+  --line-2: #E3E9DE;
+
+  --mint-50: #F2F7EC;
+  --mint-100: #E4EEDC;          /* --brand-tint */
+  --mint-200: #CFE2BF;
+  --mint-300: #A9CB90;
+
+  --forest-950: #0A2A1B;
+  --forest-900: #0D3824;
+  --forest-800: #0F3A30;        /* v4.1 brand-strong (버튼 밑면·강조) */
+  --forest-700: #174C40;        /* 확정 브랜드 */
+  --forest-600: #1D7444;
+  --forest-500: #2A8C51;
+
+  /* CHARACTER STUDIO 악센트 — 장식 전용 (본문 글자·상태색 금지) */
+  --lime: #C8EE6A;              /* 스티커·번호 배지·워드마크 한 톨 */
+  --lime-100: #EEF8CF;          /* 라임 소프트 — 블롭·형광펜 */
+  --lime-ink: #17331A;
+  --sun: #FFD25E;
+  --sun-100: #FFF3D2;
+  --sun-ink: #4A3400;
+  --coral: #F0602E;
+  --coral-ink: #B93E0B;         /* --due */
+  --coral-100: #FBE6DA;
+  --coral-50: #FFF6F1;
+  --amber: #F6B51E;
+  --amber-ink: #8A5A00;         /* --hold */
+  --amber-100: #FBEFD2;
+  --red: #C8352A;
+  --red-100: #FCE8E5;
+  --sky: #DCEAF6;
+  --sky-ink: #2E4C66;
+
+  /* 글자 */
+  --ink: #172522;
+  --ink-2: #2F4038;             /* 본문 문단 (v1.5 #343f37 → 조금 진하게) */
+  --ink-3: #4A5A52;             /* 보조 설명 — 종이 대비 6:1↑ */
+  --ink-4: #65736B;             /* 캡션·번호 (v1.5 #616c65) */
+  --ink-5: #B8BFB4;
+  --focus: #174C40;
+
+  /* ── 2) 의미 토큰 재연결 ─────────────────────────────────── */
+  --surface: var(--card);
+  --surface-2: var(--bg);
+  --brand: var(--forest-700);
+  --brand-strong: var(--forest-800);
+  --brand-tint: var(--mint-100);
+  --on-brand: #FCFBF6;
+  --ink-sub: var(--ink-3);
+  --ink-mute: var(--ink-4);
+  --highlight: #FFE3A3;
+  --due: var(--coral-ink);
+  --due-tint: var(--coral-100);
+  --hold: var(--amber-ink);
+  --hold-tint: var(--amber-100);
+  --quiet: #55645C;
+  --quiet-tint: #E9EDE8;
+  --quiet-hover: var(--line);
+  --danger: var(--red);
+  --danger-tint: var(--red-100);
+  --scrim: rgba(10, 42, 27, 0.42);
+
+  /* ── 3) 모서리: v4.1 (버튼 10 · 카드 12 · 히어로 16 · 종이 3) ── */
+  --r-xs: 6px;
+  --r-sm: 8px;
+  --r-md: 10px;
+  --r-lg: 12px;
+  --r-xl: 16px;
+  --radius-xs: 6px;
+  --radius-sm: 8px;
+  --radius-md: 10px;
+  --radius-lg: 12px;
+  --radius-xl: 16px;
+  --radius-sheet: 16px;
+  --radius-full: 999px;
+
+  /* ── 4) 그림자: 하드 섀도 중심 (v1.5 소프트 그림자는 카드에만 남김) ── */
+  --sh-1: 0 1px 2px rgba(16, 46, 26, 0.05), 0 2px 8px rgba(16, 46, 26, 0.04);
+  --sh-2: 0 2px 4px rgba(16, 46, 26, 0.05), 0 10px 24px rgba(16, 46, 26, 0.08);
+  --sh-3: 0 20px 48px rgba(10, 38, 22, 0.18);
+  --shadow-card: var(--sh-1);
+  --shadow-pop: var(--sh-2);
+  --shadow-sheet: var(--sh-3);
+
+  /* ── 5) 간격·레이아웃 ─────────────────────────────────────── */
+  --g: 18px;                    /* 390 좌우 거터 (320: 14px) */
+  --sp: 16px;
+  --gap: 12px;
+  --section-gap: 34px;
+  --btn-h: 56px;                /* 주 버튼 56 (v1.5 52 → 56) */
+  --tabbar-h: 76px;
+  --v41-content-max: 740px;
+  --v41-doc-max: 660px;
+  --bp-sm: 600px;
+  --bp-md: 900px;
+  --bp-lg: 1000px;
+  --content-max: 1120px;
+
+  /* ── 6) 부르는 방식 ───────────────────────────────────────── */
+  --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+  --v41-press-ms: 120ms;
+
+  /* ── 7) v4.1 브랜드 장치 토큰 (새 이름) ──────────────────── */
+  --v41-font: var(--font-suit, "SUIT Variable"), "SUIT", -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Noto Sans KR", sans-serif;
+  --v41-shadow-cta: 0 4px 0 #0E332A;
+  --v41-shadow-cta-pressed: 0 2px 0 #0E332A;
+  --v41-shadow-sticker: 2px 2px 0 #172522;
+  --v41-shadow-card: 3px 3px 0 var(--brand-tint);
+  --v41-shadow-hero: 4px 4px 0 var(--brand-tint);
+  --v41-shadow-paper: 5px 5px 0 #E1E7DA;
+  --v41-shadow-tab-center: 2px 3px 0 var(--brand);
+  --v41-sticker-radius: 6px;
+  --v41-sticker-rotate: -2.5deg;
+  --v41-seal-rotate: -5deg;
+  --v41-badge-size: 27px;
+  --v41-badge-radius: 8px;
+  --v41-seal-size: 86px;
+  --v41-paper-band: 6px;
+
+  /* 활자 토큰 (컴포넌트에서 font: var(--v41-type-display) 형태로 사용) */
+  --v41-type-display: 850 32px/1.22 var(--v41-font);
+  --v41-type-screen-title: 850 26px/1.2 var(--v41-font);
+  --v41-type-doc-title: 850 27px/1.24 var(--v41-font);
+  --v41-type-section: 800 20px/1.3 var(--v41-font);
+  --v41-type-list: 700 17px/1.36 var(--v41-font);
+  --v41-type-body: 600 16px/1.58 var(--v41-font);
+  --v41-type-secondary: 550 14px/1.55 var(--v41-font);
+  --v41-type-doc-body: 550 15px/1.7 var(--v41-font);
+  --v41-type-amount: 850 32px/1.2 var(--v41-font);
+  --v41-type-button: 800 16.5px/1.2 var(--v41-font);
+  --v41-type-tab: 700 13px/1.2 var(--v41-font);
+  --v41-track-tight: -0.03em;
+  --v41-track-title: -0.024em;
+  --v41-track-section: -0.018em;
+}
+
+/* 320px 컨테이너/뷰포트 보정치 (컨테이너 쿼리를 쓸 수 없는 기존 화면용 미디어 폴백) */
+@media (max-width: 359px) {
+  :root {
+    --g: 14px;
+    --v41-type-display: 850 27px/1.22 var(--v41-font);
+    --v41-type-screen-title: 850 23px/1.2 var(--v41-font);
+    --v41-type-doc-title: 850 23px/1.24 var(--v41-font);
+    --v41-type-section: 800 18.5px/1.3 var(--v41-font);
+    --v41-type-list: 700 16.5px/1.36 var(--v41-font);
+    --v41-type-amount: 850 25px/1.2 var(--v41-font);
+    --v41-type-button: 800 16px/1.2 var(--v41-font);
+    --v41-type-tab: 700 12.5px/1.2 var(--v41-font);
+  }
+}
+
+/* ── 8) opt-in 프리미티브 (v4.1 클래스 · 기존 화면은 쓰는 곳만 교체) ── */
+.v41-sticker {
+  display: inline-flex; align-items: center; gap: 4px;
+  min-height: 30px; padding: 3px 10px;
+  border: 1.5px solid var(--ink); border-radius: var(--v41-sticker-radius);
+  background: var(--lime); color: var(--lime-ink);
+  font: 850 13px/1.25 var(--v41-font); letter-spacing: -0.01em; text-align: left;
+  box-shadow: var(--v41-shadow-sticker); transform: rotate(var(--v41-sticker-rotate));
+}
+.v41-sticker[data-tone="sun"] { background: var(--sun); color: var(--sun-ink); }
+.v41-sticker[data-tone="coral"] { background: var(--coral); color: #FFF7F2; }
+.v41-sticker[data-tone="paper"] { background: var(--paper, #FCFBF6); color: var(--ink); }
+
+.v41-badge {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: var(--v41-badge-size); height: var(--v41-badge-size);
+  border: 1.5px solid var(--ink); border-radius: var(--v41-badge-radius);
+  background: var(--lime); color: var(--lime-ink);
+  font: 850 12px/1 var(--v41-font); letter-spacing: 0.02em;
+}
+
+.v41-btn-primary {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  height: var(--btn-h); padding: 0 20px;
+  border-radius: var(--radius-md); background: var(--brand); color: var(--on-brand);
+  font: var(--v41-type-button); letter-spacing: -0.012em;
+  box-shadow: var(--v41-shadow-cta);
+  transition: transform var(--v41-press-ms) var(--ease), box-shadow var(--v41-press-ms) var(--ease);
+}
+.v41-btn-primary:active { transform: translateY(2px); box-shadow: var(--v41-shadow-cta-pressed); }
+
+.v41-hl { background: linear-gradient(transparent 56%, var(--lime-100) 56%); padding: 0 2px; }
+
+.v41-seal {
+  position: relative; flex: none; width: var(--v41-seal-size); height: var(--v41-seal-size);
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  border: 2.2px solid var(--brand); border-radius: 5px;
+  color: var(--brand); font: 850 13.5px/1.15 var(--v41-font); text-align: center;
+  transform: rotate(var(--v41-seal-rotate));
+}
+.v41-seal::before { content: ""; position: absolute; inset: 4px; border: 1.2px solid var(--brand); border-radius: 2px; }
+.v41-seal small { font-size: 12px; font-weight: 750; margin-top: 2px; }
+
+.v41-paper {
+  position: relative; overflow: hidden;
+  padding: 24px 18px 18px;
+  background: var(--card); border: 1.5px solid var(--ink); border-radius: 3px;
+  box-shadow: var(--v41-shadow-paper);
+}
+.v41-paper::before { content: ""; position: absolute; left: 0; right: 0; top: 0; height: var(--v41-paper-band); background: var(--brand); }
+
+/* Tailwind 4 색 매핑 추가 (globals.css의 @theme inline 안에 넣거나 이 블록을 그대로 둔다) */
+@theme inline {
+  --color-v41-lime: var(--lime);
+  --color-v41-lime-soft: var(--lime-100);
+  --color-v41-lime-ink: var(--lime-ink);
+  --color-v41-sun: var(--sun);
+  --color-v41-sun-ink: var(--sun-ink);
+  --color-v41-sky: var(--sky);
+  --color-v41-sky-ink: var(--sky-ink);
+  --font-v41: var(--v41-font);
+}

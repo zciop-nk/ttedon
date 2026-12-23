@@ -65,11 +65,6 @@ export function Guard({ children, icon = "shield", tone = "" }: { children: Reac
   return <div className={`guard ${tone}`}><TdIcon name={icon} /><div>{children}</div></div>;
 }
 
-/** 서버 기능이 아직 없어 예시 데이터로 보여 주는 화면 표시. */
-export function Preview({ what }: { what: string }) {
-  return <div className="td-preview" role="note"><TdIcon name="eye" /><div><b>미리보기 화면 · 아직 연결 안 됨</b>{what}</div></div>;
-}
-
 export function Bar({ ratio }: { ratio: number }) {
   return <div className="bar"><i style={{ width: `${Math.max(0, Math.min(1, ratio)) * 100}%` }} /></div>;
 }

@@ -155,9 +155,9 @@ export function CheckClient() {
   const steps = analysisSteps(phase, error !== null && phase === "idle");
 
   return (
-    <V2Shell where="비회원 안심 점검">
+    <V2Shell tab current="/check" back="/" width="narrow" title="떼돈 체크" action={<span className="chip forest">무료</span>}>
       <header className="v2-pagehead">
-        <span className="v2-eyebrow">떼돈 체크 · 로그인 없이</span>
+        <span className="v2-eyebrow">로그인 없이 · 무료 점검</span>
         <h1 className="v2-h1">계약서, 서명 전에 위험 조항부터 볼까요?</h1>
         <p className="v2-lead">
           계약서·양도 글의 문장을 붙여넣으면 위약금·양도 제한·자동갱신·휴회·만료 위험을 확인해요. 무료로는 주의 건수와 1건을
@@ -271,7 +271,7 @@ export function CheckClient() {
 
           <div className="v2-mt16">
             <LedgerCard
-              eyebrow="안심 점검 결과 · 무료 미리보기"
+              eyebrow="안심 점검 결과 · 무료"
               title="계약서 사전 점검"
               docNo={view.check_id}
               meta={
@@ -360,7 +360,7 @@ export function CheckClient() {
               다른 계약서 점검하기
             </button>
             <Link className="v2-btn v2-btn--outline v2-btn--sm" href="/twin">
-              내 돈 미리보기
+              내 돈 보기
             </Link>
           </div>
         </div>
