@@ -53,7 +53,7 @@ class Settings(BaseSettings):
 
     langsmith_tracing: bool = False
     langsmith_api_key: str = ""
-    langsmith_project: str = "langsmith-kch"
+    langsmith_project: str = "ttedon-v2"
 
     # 국세청 사업자 상태조회 (공공데이터포털, 무료). 비우면 가짜 명부로 돈다 (app/bizstatus)
     nts_service_key: str = ""
@@ -214,6 +214,10 @@ class Settings(BaseSettings):
     guest_check_ttl_s: int = Field(default=1800, ge=30, le=86400)
     # PG 결제 Webhook 서명 검증 비밀값(HMAC-SHA256). 비우면 Webhook을 받지 않는다(fail-closed)
     billing_webhook_secret: str = ""
+    # 토스페이먼츠 웹훅 보안 키(개발자센터 > 웹훅). 비우면 /webhook/toss가 503 fail-closed
+    toss_payments_webhook_secret: str = ""
+    # 포트원 V2 웹훅 시크릿(whsec_...). 비우면 /api/billing/webhook/portone은 503 fail-closed
+    portone_webhook_secret: str = ""
     # GET /api/usage/summary 관리자 전체 집계용 X-Admin-Token 값. 비우면 관리자 조회 비활성
     usage_admin_token: str = ""
     pending_confirmation_ttl_s: int = 600  # 확인 카드 유효 시간(10분)

@@ -88,9 +88,10 @@ def test_env_example_covers_every_settings_field():
     text = ENV_EXAMPLE.read_text(encoding="utf-8")
     _, every = _assignment_keys(text)
     assert _settings_env_names() <= every, sorted(_settings_env_names() - every)
-    assert len(Settings.model_fields) == 105  # 새 필드를 넣으면 .env.example·이 숫자도 같이 갱신
+    assert len(Settings.model_fields) == 107  # 새 필드를 넣으면 .env.example·이 숫자도 같이 갱신
     # 5056cc5(101) + Track BCD 2(GUEST_CHECK_TTL_S·BILLING_WEBHOOK_SECRET)
     # + 평가 2.2 핫픽스 2(CHECK_ANALYZE_RATE_LIMIT_PER_MIN/HOUR)
+    # + Track PG 어댑터 2(TOSS_PAYMENTS_WEBHOOK_SECRET·PORTONE_WEBHOOK_SECRET)
 
 
 def test_env_example_covers_os_environ_keys_and_aliases():

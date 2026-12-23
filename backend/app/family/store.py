@@ -101,6 +101,18 @@ class FamilyRegistry:
                 out.append(body)
         return out
 
+    def delete(self, collection: str, key: str) -> bool:
+        """레코드 1건을 지운다(계정 삭제 시 그룹 해체·초대 토큰 삭제)."""
+        if self.pool is None:
+            with self.lock:
+                return self._data[collection].pop(key, None) is not None
+        with self.lock, self.pool.connection() as conn:
+            cur = conn.execute(
+                "DELETE FROM family_store WHERE collection = %s AND key = %s",
+                (collection, key),
+            )
+            return bool(cur.rowcount)
+
     def clear(self) -> None:
         if self.pool is None:
             with self.lock:

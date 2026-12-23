@@ -104,7 +104,7 @@ def test_make_chat_model_exports_langsmith_env_only_when_key_and_tracing(monkeyp
 
     assert os.environ["LANGSMITH_TRACING"] == "true"
     assert os.environ["LANGSMITH_API_KEY"] == "lsv2-test"
-    assert os.environ["LANGSMITH_PROJECT"] == "langsmith-kch"
+    assert os.environ["LANGSMITH_PROJECT"] == "ttedon-v2"
 
 
 # ---------------- Luna 성공 경로 ----------------
@@ -152,7 +152,7 @@ def test_run_chat_uses_luna_reply_with_readonly_context(monkeypatch):
     assert cfg["run_name"] == "voice_luna_chat"
     assert "voice" in cfg["tags"] and "luna_chat" in cfg["tags"]
     assert cfg["metadata"]["model"] == "gpt-6-luna"
-    assert cfg["metadata"]["project"] == "langsmith-kch"
+    assert cfg["metadata"]["project"] == "ttedon-v2"
     assert cfg["metadata"]["temperature_sent"] is False
 
 

@@ -242,3 +242,24 @@ def test_duplicate_trace_id_is_not_looked_up(monkeypatch):
     assert result["verified"] == 0 and result["reported"] == 1
     assert result["mismatched"] == ["same", "same"]
     assert not live.trace_report_complete(result)
+
+
+def test_gpt_6_luna_uses_provisional_price_not_unknown(no_keys, no_model, capsys):
+    code, report = run(["--model", "openai:gpt-6-luna", "--representative", "--dry-run"], capsys)
+    assert code == 2  # 키가 없어서 준비 완료는 아니다
+    assert "unknown_model_price" not in report["cost"]["refusals"]
+    assert report["cost"]["price_provisional"] is True
+    assert report["cost"]["price_per_mtok"] == {
+        "input": 0.10,
+        "cached_input": 0.10,
+        "output": 0.50,
+    }
+    assert report["cost"]["worst_case_usd"] == 0.03024
+
+
+def test_env_price_override_wins_and_parses_spaces(no_keys, no_model, capsys, monkeypatch):
+    monkeypatch.setenv("LIVE_PRICE_PER_MTOK", " 0.10 , 0.50 ")
+    _code, report = run(["--model", "openai:gpt-6-luna", "--representative", "--dry-run"], capsys)
+    assert report["cost"]["price_provisional"] is False
+    assert report["cost"]["price_source"].startswith("--price-per-mtok")
+    assert report["cost"]["price_per_mtok"]["output"] == 0.5

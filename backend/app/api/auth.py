@@ -25,8 +25,12 @@ from app.auth import (
     make_provider,
     new_pkce_pair,
 )
+from app.billing import service as billing_service
+from app.billing.store import BillingRegistry
 from app.config import get_settings
 from app.connectors import tokens as connector_tokens
+from app.family import service as family_service
+from app.family.store import FamilyRegistry
 from app.session import COOKIE
 
 from .deps import Store
@@ -249,6 +253,24 @@ def _revoke_stored_tokens(request: Request, sid: str | None) -> tuple[bool, bool
         return True, False
 
 
+def _family_registry(request: Request) -> FamilyRegistry:
+    reg = getattr(request.app.state, "family_registry", None)
+    if reg is None:
+        pool = getattr(getattr(request.app.state, "sessions", None), "pool", None)
+        reg = FamilyRegistry(pool)
+        request.app.state.family_registry = reg
+    return reg
+
+
+def _billing_registry(request: Request) -> BillingRegistry:
+    reg = getattr(request.app.state, "billing_registry", None)
+    if reg is None:
+        pool = getattr(getattr(request.app.state, "sessions", None), "pool", None)
+        reg = BillingRegistry(pool)
+        request.app.state.billing_registry = reg
+    return reg
+
+
 @router.delete("/account")
 def delete_account(request: Request):
     """로그인한 계정과 연결된 모든 데이터를 서버에서 지운다 (되돌릴 수 없음).
@@ -256,6 +278,8 @@ def delete_account(request: Request):
     - 게스트는 대상이 아니다(DELETE /api/session). 로그인하지 않았으면 401 login_required
     - 저장된 Google 연결 토큰의 권한 철회(revoke)를 먼저 시도하고, 성공 여부와 무관하게
       본인 소유 세션 데이터 전부와 계정(users)·OAuth 연결(oauth_accounts)·로그인 토큰을 지운다
+    - 세션 저장소 밖의 가족(family_store) 데이터는 그룹 해체·구성원 익명화·공유 철회로 정리,
+      결제(billing_store) 기록은 거래 기록 보존을 위해 남기되 개인식별자를 익명화한다
     - 다른 사용자의 데이터는 건드리지 않는다
     """
     sid = request.cookies.get(COOKIE)
@@ -273,6 +297,11 @@ def delete_account(request: Request):
             {"error": "login_required", "detail": "로그인한 계정만 삭제할 수 있어요"},
             status_code=401,
         )
+    principal = f"user:{result['user_id']}"
+    family_summary = family_service.purge_principal(_family_registry(request), principal=principal)
+    billing_summary = billing_service.anonymize_principal(
+        _billing_registry(request), principal=principal
+    )
     response = JSONResponse(
         {
             "deleted": True,
@@ -281,6 +310,8 @@ def delete_account(request: Request):
             "oauth_accounts": result["oauth_accounts"],
             "revoke_attempted": attempted,
             "tokens_revoked": revoked,
+            "family": family_summary,
+            "billing": billing_summary,
         }
     )
     _clear_cookie(response, COOKIE)

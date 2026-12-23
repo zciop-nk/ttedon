@@ -37,11 +37,15 @@ import os
 import sqlite3
 import statistics
 import subprocess
+import sys
 from collections import Counter
 from datetime import UTC, datetime
 from pathlib import Path
 
-FIXTURES = Path(__file__).resolve().parents[1] / "tests/fixtures/personal"
+BACKEND_ROOT = Path(__file__).resolve().parents[1]
+if str(BACKEND_ROOT) not in sys.path:  # cd backend && uv run python scripts/... 로 바로 실행되게
+    sys.path.insert(0, str(BACKEND_ROOT))
+FIXTURES = BACKEND_ROOT / "tests/fixtures/personal"
 FIXTURE_FILES = (
     "classification.json",
     "classification_holdout.json",
@@ -61,6 +65,17 @@ PRICES_PER_MTOK = {
     "openai:gpt-4o-mini": {"input": 0.15, "cached_input": 0.075, "output": 0.60},
 }
 PRICE_SOURCE = "OpenAI model page (gpt-4o-mini), retrieved 2026-12-16; listed as deprecated"
+# gpt-6-luna 임시 추정 단가 — 2026-12-22 학원 안내 0.10 / 0.50 USD per 1M tokens를 옮긴 값이다.
+# 실제 청구 금액이 아니므로 .env 의 LIVE_PRICE_PER_MTOK 또는 --price-per-mtok 가 있으면
+# 그 값이 우선한다.
+# 단가가 없는 알 수 없는 유료 모델은 이 표에 없으면 여전히 거절(unknown_model_price)된다.
+PROVISIONAL_PRICES_PER_MTOK = {
+    "openai:gpt-6-luna": {"input": 0.10, "cached_input": 0.10, "output": 0.50},
+}
+PROVISIONAL_PRICE_SOURCE = (
+    "provisional estimate (학원 안내 0.10/0.50 USD per 1M tokens, 2026-12-23) — not an actual bill"
+)
+REPO_ROOT = BACKEND_ROOT.parent
 # Offline test doubles only: init_chat_model cannot route this provider name to any API,
 # so nothing can be spent; their usage is priced at 0 and labelled as such.
 OFFLINE_PROVIDERS = frozenset({"fake"})
@@ -165,10 +180,40 @@ def price_for(model_name, override=None):
         )
     if model_name in PRICES_PER_MTOK:
         return PRICES_PER_MTOK[model_name], PRICE_SOURCE
+    if model_name in PROVISIONAL_PRICES_PER_MTOK:
+        return dict(PROVISIONAL_PRICES_PER_MTOK[model_name]), PROVISIONAL_PRICE_SOURCE
     provider = model_name.split(":", 1)[0] if ":" in model_name else None
     if provider in OFFLINE_PROVIDERS:
         return {"input": 0.0, "cached_input": 0.0, "output": 0.0}, "offline test double"
     return None, "unknown model price; pass --price-per-mtok in,out"
+
+
+def load_env_price() -> str | None:
+    """LIVE_PRICE_PER_MTOK 를 환경변수 → 저장소 밖/안 .env 순서로 찾는다(CLI 실행 때만).
+
+    .env.example을 복사해 .env를 만든 사람이 uv run으로 스크립트를 돌릴 때
+    정상 설정이 로드되지 않아 unknown_model_price로 막히는 일을 막는다.
+    이미 있는 환경변수는 절대 덮어쓰지 않는다.
+    """
+    value = (os.environ.get("LIVE_PRICE_PER_MTOK") or "").strip()
+    if value:
+        return value
+    try:
+        from dotenv import dotenv_values
+    except Exception:  # noqa: BLE001 — dotenv가 없으면 환경변수만 쓴다
+        return None
+    for path in (REPO_ROOT / ".env", BACKEND_ROOT / ".env"):
+        if not path.is_file():
+            continue
+        try:
+            found = (
+                dotenv_values(path, encoding="utf-8-sig").get("LIVE_PRICE_PER_MTOK") or ""
+            ).strip()
+        except Exception:  # noqa: BLE001 — 망가진 .env는 환경변수만 쓴다
+            continue
+        if found:
+            return found
+    return None
 
 
 def per_call_worst_usd(price):
@@ -730,7 +775,8 @@ def main(argv=None):
         "--price-per-mtok",
         default=os.environ.get("LIVE_PRICE_PER_MTOK"),
         help="in,out USD per 1M tokens for a model without a price in PRICES_PER_MTOK "
-        "(or env LIVE_PRICE_PER_MTOK). gpt-6-luna has no verified public price here.",
+        "(or env LIVE_PRICE_PER_MTOK / .env). gpt-6-luna has a provisional estimate "
+        "(0.10,0.50 — not an actual bill); unknown paid models are still refused.",
     )
     parser.add_argument(
         "--budget-ledger",
@@ -745,7 +791,7 @@ def main(argv=None):
     override = None
     if args.price_per_mtok is not None:
         try:
-            override = tuple(float(v) for v in args.price_per_mtok.split(","))
+            override = tuple(float(v.strip()) for v in str(args.price_per_mtok).split(","))
         except ValueError:
             override = ()
         if len(override) != 2 or not all(math.isfinite(v) and v >= 0 for v in override):
@@ -804,7 +850,12 @@ def main(argv=None):
     }
     price, source = price_for(args.model, override)
     bound = prompt_upper_bound(ids)
-    cost = {"price_per_mtok": price, "price_source": source, "prompt_upper_bound": bound}
+    cost = {
+        "price_per_mtok": price,
+        "price_source": source,
+        "price_provisional": source == PROVISIONAL_PRICE_SOURCE,
+        "prompt_upper_bound": bound,
+    }
     refusals = []
     if price is None:
         refusals.append("unknown_model_price")
@@ -970,4 +1021,9 @@ def _emit(report, args):
 
 
 if __name__ == "__main__":
+    # CLI 실행 때만 .env의 LIVE_PRICE_PER_MTOK를 읽어 argparse 기본값으로 넘긴다(환경변수 우선).
+    if not (os.environ.get("LIVE_PRICE_PER_MTOK") or "").strip():
+        file_price = load_env_price()
+        if file_price:
+            os.environ["LIVE_PRICE_PER_MTOK"] = file_price
     raise SystemExit(main())

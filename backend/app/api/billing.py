@@ -13,12 +13,16 @@
 - POST   /api/billing/subscriptions                      구독 시작(구독 플랜만)
 - DELETE /api/billing/subscriptions/{subscription_id}   해지(다음 결제일까지 이용·이후 청구 없음)
 - POST   /api/billing/subscriptions/{subscription_id}/cancel
-- POST   /api/billing/webhook                           PG Webhook(서명 검증 + event_id 멱등)
+- POST   /api/billing/webhook              PG Webhook(레거시·내부 서명 sha256=<hex> + event_id 멱등)
+- POST   /api/billing/webhook/toss         토스페이먼츠 공식 웹훅(서명 v1:<base64>, 5분 창)
+- POST   /api/billing/webhook/portone      포트원 V2 웹훅(Standard Webhooks, 5분 창)
 
 실제 PG는 연결되지 않았다. 상태를 바꾸는 결제·구독 요청은 ``PAYMENT_TEST_MODE=true``에서만
 동작하고 기본(false)에서는 ``501 payment_not_configured``다. 카탈로그·조회는 언제나 읽을 수 있다.
 Webhook은 ``BILLING_WEBHOOK_SECRET``으로 서명(X-Webhook-Signature: sha256=<hex>)을 검증하고,
-비밀값이 비어 있으면 503 webhook_not_configured(fail-closed)다.
+비밀값이 비어 있으면 503 webhook_not_configured(fail-closed)다. 토스·포트원 어댑터는
+각각 ``TOSS_PAYMENTS_WEBHOOK_SECRET``·``PORTONE_WEBHOOK_SECRET``을 쓰고 같은 원칙(미설정 503,
+서명 불일치·타임스탬프 만료 401)을 따른다.
 """
 
 from __future__ import annotations
@@ -33,6 +37,18 @@ from pydantic import AliasChoices, BaseModel, ConfigDict, Field
 from app.billing import service as billing_service
 from app.billing.service import BillingError
 from app.billing.store import BillingRegistry
+from app.billing.webhook_adapters import (
+    PORTONE_ID_HEADER,
+    PORTONE_SIGNATURE_HEADER,
+    PORTONE_TIMESTAMP_HEADER,
+    TOSS_SIGNATURE_HEADER,
+    TOSS_TIME_HEADER,
+    WebhookAdapterError,
+    normalize_portone_event,
+    normalize_toss_event,
+    verify_portone_signature,
+    verify_toss_signature,
+)
 from app.config import get_settings
 from app.session import COOKIE
 
@@ -352,6 +368,122 @@ def cancel_billing_subscription(subscription_id: str, request: Request):
 
 def _webhook_secret() -> str:
     return (getattr(get_settings(), "billing_webhook_secret", "") or "").strip()
+
+
+def _toss_webhook_secret() -> str:
+    return (getattr(get_settings(), "toss_payments_webhook_secret", "") or "").strip()
+
+
+def _portone_webhook_secret() -> str:
+    return (getattr(get_settings(), "portone_webhook_secret", "") or "").strip()
+
+
+def _adapter_err(e: WebhookAdapterError, *, provider: str) -> JSONResponse:
+    extra = {k: v for k, v in e.extra.items() if k != "provider"}
+    return _err(e.status, e.code, e.detail, provider=provider, **extra)
+
+
+def _parse_webhook_json(raw: bytes) -> dict[str, Any] | JSONResponse:
+    try:
+        payload = json.loads(raw.decode("utf-8"))
+    except (UnicodeDecodeError, ValueError):
+        return _err(422, "invalid_payload", "Webhook 본문이 JSON이 아니에요")
+    if not isinstance(payload, dict):
+        return _err(422, "invalid_payload", "Webhook 본문은 JSON 객체여야 해요")
+    return payload
+
+
+def _apply_provider_event(
+    request: Request, event: dict[str, Any] | None, *, provider: str
+) -> JSONResponse | dict[str, Any]:
+    if event is None:
+        return {
+            "provider": provider,
+            "received": True,
+            "processed": False,
+            "ignored": True,
+            "ignored_reason": "status_change_not_mapped",
+        }
+    try:
+        result = billing_service.apply_webhook_event(_registry(request), event)
+    except BillingError as e:
+        return _fail(e)
+    return {**result, "provider": provider}
+
+
+@router.post("/billing/webhook/toss")
+async def toss_billing_webhook(request: Request):
+    """토스페이먼츠 공식 웹훅 — ``v1:<base64>`` 서명 + 5분 전송 시각 창을 검증한다.
+
+    비밀값(``TOSS_PAYMENTS_WEBHOOK_SECRET``)이 비어 있으면 503 fail-closed.
+    서명 불일치·헤더 누락·전송 시각 만료는 모두 401 ``invalid_signature``(+``reason``)다.
+    """
+    secret = _toss_webhook_secret()
+    if not secret:
+        return _err(
+            503,
+            "webhook_not_configured",
+            "토스페이먼츠 웹훅 비밀값(TOSS_PAYMENTS_WEBHOOK_SECRET)이 없어 처리하지 않아요",
+            provider="toss",
+            real_pg_connected=False,
+        )
+    raw = await request.body()
+    try:
+        verify_toss_signature(
+            secret,
+            raw,
+            request.headers.get(TOSS_SIGNATURE_HEADER),
+            request.headers.get(TOSS_TIME_HEADER),
+        )
+    except WebhookAdapterError as e:
+        return _adapter_err(e, provider="toss")
+    payload = _parse_webhook_json(raw)
+    if isinstance(payload, JSONResponse):
+        return payload
+    try:
+        event = normalize_toss_event(payload)
+    except WebhookAdapterError as e:
+        return _adapter_err(e, provider="toss")
+    return _apply_provider_event(request, event, provider="toss")
+
+
+@router.post("/billing/webhook/portone")
+async def portone_billing_webhook(request: Request):
+    """포트원 V2 공식 웹훅 — Standard Webhooks.
+
+    헤더는 ``webhook-id``·``webhook-timestamp``·``webhook-signature``다.
+
+    비밀값(``PORTONE_WEBHOOK_SECRET``)이 비어 있으면 503 fail-closed.
+    서명 불일치·헤더 누락·타임스탬프 만료는 모두 401 ``invalid_signature``(+``reason``)다.
+    """
+    secret = _portone_webhook_secret()
+    if not secret:
+        return _err(
+            503,
+            "webhook_not_configured",
+            "포트원 웹훅 비밀값(PORTONE_WEBHOOK_SECRET)이 설정되지 않아 이벤트를 처리하지 않아요",
+            provider="portone",
+            real_pg_connected=False,
+        )
+    raw = await request.body()
+    try:
+        verify_portone_signature(
+            secret,
+            raw,
+            request.headers.get(PORTONE_ID_HEADER),
+            request.headers.get(PORTONE_TIMESTAMP_HEADER),
+            request.headers.get(PORTONE_SIGNATURE_HEADER),
+        )
+    except WebhookAdapterError as e:
+        return _adapter_err(e, provider="portone")
+    payload = _parse_webhook_json(raw)
+    if isinstance(payload, JSONResponse):
+        return payload
+    try:
+        event = normalize_portone_event(payload, webhook_id=request.headers.get(PORTONE_ID_HEADER))
+    except WebhookAdapterError as e:
+        return _adapter_err(e, provider="portone")
+    return _apply_provider_event(request, event, provider="portone")
 
 
 @router.post("/billing/webhook")
