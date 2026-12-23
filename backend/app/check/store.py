@@ -37,6 +37,16 @@ CREATE TABLE IF NOT EXISTS public_checks (
     PRIMARY KEY (collection, key)
 )
 """
+# 비회원 점검 임시 캐시(TTL)의 PostgreSQL 공유 테이블 (DATABASE_URL이 있을 때)
+GUEST_SCHEMA = """
+CREATE TABLE IF NOT EXISTS guest_checks (
+    check_id text PRIMARY KEY,
+    body jsonb NOT NULL,
+    access_hash text,
+    expires_at double precision NOT NULL,
+    created_at double precision NOT NULL
+)
+"""
 
 
 class CheckRegistry:
@@ -134,9 +144,12 @@ def _token_hash(token: str | None) -> str | None:
 
 
 class GuestCheckCache:
-    """비회원 점검 임시 캐시(메모리 전용·TTL). 영속 저장하지 않는다.
+    """비회원 점검 임시 캐시(TTL·소유 토큰 바인딩). 영속 저장하지 않는다.
 
-    - 저장: ``put(record, access_token)`` — 만료 시각(monotonic)과 소유 토큰 해시를 함께 둔다
+    - pool이 없으면 프로세스 메모리에만 둔다(기본, 테스트·키 없는 시연).
+    - pool(PostgreSQL)이 있으면 ``guest_checks`` 공유 테이블에 둔다 — 여러 워커·재시작을 넘어
+      같은 TTL·소유 토큰 규칙을 유지한다(디스크 영속이 아니라 TTL이 지나면 만료·삭제된다).
+    - 저장: ``put(record, access_token)`` — 만료 시각과 소유 토큰 해시를 함께 둔다
     - 조회: ``get(check_id, access_token)`` → ("ok"|"expired"|"missing", record|None)
       토큰이 없거나 다르면 "missing"으로 본다(존재 여부를 흘리지 않는다)
     - 만료된 항목은 410을 알려 줄 수 있게 잠시(grace) 두었다가 정리한다
@@ -150,13 +163,21 @@ class GuestCheckCache:
         ttl_s: int = 1800,
         *,
         max_entries: int = 2000,
-        clock: Callable[[], float] = time.monotonic,
+        clock: Callable[[], float] | None = None,
+        pool: Any = None,
     ) -> None:
         self.ttl_s = max(int(ttl_s), 1)
         self.max_entries = max(int(max_entries), 1)
+        self.pool = pool
+        # 메모리는 monotonic, PostgreSQL은 벽시계(epoch)를 쓴다 — 워커 사이·재시작 뒤에도 같은 시각.
+        if clock is None:
+            clock = time.time if pool is not None else time.monotonic
         self.clock = clock
         self.lock = threading.RLock()
         self._data: dict[str, dict[str, Any]] = {}
+        if pool is not None:
+            with pool.connection() as conn:
+                conn.execute(GUEST_SCHEMA)
 
     def _purge_locked(self) -> None:
         now = self.clock()
@@ -172,6 +193,18 @@ class GuestCheckCache:
             overflow = len(self._data) - self.max_entries
             for cid, _e in order[:overflow]:
                 self._data.pop(cid, None)
+
+    def _pg_purge(self, conn, now: float) -> None:
+        conn.execute("DELETE FROM guest_checks WHERE expires_at < %s", (now - self.GRACE_S,))
+
+    def _pg_purge_overflow(self, conn, now: float) -> None:
+        # 상한 초과: 만료된 것 → 오래된 것부터 지운다 (살아 있는 최신 max_entries건만 유지)
+        conn.execute(
+            "DELETE FROM guest_checks WHERE check_id IN ("
+            " SELECT check_id FROM guest_checks ORDER BY (expires_at > %s) DESC, created_at DESC"
+            " OFFSET %s)",
+            (now, self.max_entries),
+        )
 
     def put(
         self,
@@ -193,29 +226,60 @@ class GuestCheckCache:
         rec["storage"] = "ephemeral_guest_ttl"
         rec["expires_at"] = expires_iso
         rec["ttl_s"] = ttl
-        with self.lock:
-            self._data[rec["check_id"]] = {
-                "record": rec,
-                "access_hash": _token_hash(access_token),
-                "expires_at": expires_at,
-                "created_at": now,
-            }
-            self._purge_locked()
+        if self.pool is None:
+            with self.lock:
+                self._data[rec["check_id"]] = {
+                    "record": rec,
+                    "access_hash": _token_hash(access_token),
+                    "expires_at": expires_at,
+                    "created_at": now,
+                }
+                self._purge_locked()
+            return copy.deepcopy(rec)
+        with self.lock, self.pool.connection() as conn:
+            conn.execute(
+                "INSERT INTO guest_checks"
+                " (check_id, body, access_hash, expires_at, created_at)"
+                " VALUES (%s, %s, %s, %s, %s) ON CONFLICT (check_id) DO UPDATE SET"
+                " body = EXCLUDED.body, access_hash = EXCLUDED.access_hash,"
+                " expires_at = EXCLUDED.expires_at, created_at = EXCLUDED.created_at",
+                (rec["check_id"], Jsonb(rec), _token_hash(access_token), expires_at, now),
+            )
+            self._pg_purge(conn, now)
+            self._pg_purge_overflow(conn, now)
         return copy.deepcopy(rec)
 
+    def _pg_row(self, check_id: str, *, lock: bool = False):
+        sql = "SELECT body, access_hash, expires_at FROM guest_checks WHERE check_id = %s"
+        if lock:
+            sql += " FOR UPDATE"
+        with self.pool.connection() as conn:
+            return conn.execute(sql, (check_id,)).fetchone()
+
     def get(self, check_id: str, access_token: str | None) -> tuple[str, dict[str, Any] | None]:
-        with self.lock:
-            self._purge_locked()
-            entry = self._data.get(check_id)
-            if entry is None:
-                return "missing", None
-            supplied = _token_hash(access_token)
-            stored = entry.get("access_hash")
-            if not supplied or not stored or not secrets.compare_digest(supplied, stored):
-                return "missing", None
-            if self.clock() >= entry["expires_at"]:
-                return "expired", None
-            return "ok", copy.deepcopy(entry["record"])
+        if self.pool is None:
+            with self.lock:
+                self._purge_locked()
+                entry = self._data.get(check_id)
+                if entry is None:
+                    return "missing", None
+                supplied = _token_hash(access_token)
+                stored = entry.get("access_hash")
+                if not supplied or not stored or not secrets.compare_digest(supplied, stored):
+                    return "missing", None
+                if self.clock() >= entry["expires_at"]:
+                    return "expired", None
+                return "ok", copy.deepcopy(entry["record"])
+        row = self._pg_row(check_id)
+        if row is None:
+            return "missing", None
+        body, stored, expires_at = row
+        supplied = _token_hash(access_token)
+        if not supplied or not stored or not secrets.compare_digest(supplied, str(stored)):
+            return "missing", None
+        if self.clock() >= float(expires_at):
+            return "expired", None
+        return "ok", copy.deepcopy(dict(body))
 
     def update(
         self,
@@ -223,24 +287,49 @@ class GuestCheckCache:
         access_token: str | None,
         fn: Callable[[dict[str, Any]], dict[str, Any]],
     ) -> tuple[str, dict[str, Any] | None]:
-        with self.lock:
-            entry = self._data.get(check_id)
-            if entry is None:
+        if self.pool is None:
+            with self.lock:
+                entry = self._data.get(check_id)
+                if entry is None:
+                    return "missing", None
+                supplied = _token_hash(access_token)
+                stored = entry.get("access_hash")
+                if not supplied or not stored or not secrets.compare_digest(supplied, stored):
+                    return "missing", None
+                if self.clock() >= entry["expires_at"]:
+                    return "expired", None
+                nxt = fn(copy.deepcopy(entry["record"]))
+                entry["record"] = copy.deepcopy(nxt)
+                return "ok", copy.deepcopy(nxt)
+        # 여러 워커가 동시에 같은 점검을 바꾸면 한 줄씩 직렬화한다 (SELECT ... FOR UPDATE)
+        with self.lock, self.pool.connection() as conn:
+            row = conn.execute(
+                "SELECT body, access_hash, expires_at FROM guest_checks"
+                " WHERE check_id = %s FOR UPDATE",
+                (check_id,),
+            ).fetchone()
+            if row is None:
                 return "missing", None
+            body, stored, expires_at = row
             supplied = _token_hash(access_token)
-            stored = entry.get("access_hash")
-            if not supplied or not stored or not secrets.compare_digest(supplied, stored):
+            if not supplied or not stored or not secrets.compare_digest(supplied, str(stored)):
                 return "missing", None
-            if self.clock() >= entry["expires_at"]:
+            if self.clock() >= float(expires_at):
                 return "expired", None
-            nxt = fn(copy.deepcopy(entry["record"]))
-            entry["record"] = copy.deepcopy(nxt)
+            nxt = fn(copy.deepcopy(dict(body)))
+            conn.execute(
+                "UPDATE guest_checks SET body = %s WHERE check_id = %s", (Jsonb(nxt), check_id)
+            )
             return "ok", copy.deepcopy(nxt)
 
     def delete(self, check_id: str) -> bool:
         """승계·만료·삭제 때 임시 레코드를 실제로 지운다."""
-        with self.lock:
-            return self._data.pop(check_id, None) is not None
+        if self.pool is None:
+            with self.lock:
+                return self._data.pop(check_id, None) is not None
+        with self.lock, self.pool.connection() as conn:
+            cur = conn.execute("DELETE FROM guest_checks WHERE check_id = %s", (check_id,))
+            return cur.rowcount > 0
 
     def pop_for_claim(self, check_id: str) -> tuple[str, dict[str, Any] | None]:
         """로그인 계정 승계 전용 1회 소비 — 성공하면 임시 레코드를 즉석에서 지운다(원자적).
@@ -248,40 +337,68 @@ class GuestCheckCache:
         승계는 로그인한 사용자가 check_id(1회용 승계 토큰)를 제시하는 방식도 허용한다.
         다른 조회(GET·공유·PDF)는 반드시 소유 브라우저 쿠키가 있어야 한다.
         """
-        with self.lock:
-            entry = self._data.get(check_id)
-            if entry is None:
+        if self.pool is None:
+            with self.lock:
+                entry = self._data.get(check_id)
+                if entry is None:
+                    return "missing", None
+                if self.clock() >= entry["expires_at"]:
+                    return "expired", None
+                rec = copy.deepcopy(entry["record"])
+                self._data.pop(check_id, None)
+                return "ok", rec
+        with self.lock, self.pool.connection() as conn:
+            row = conn.execute(
+                "SELECT body, expires_at FROM guest_checks WHERE check_id = %s FOR UPDATE",
+                (check_id,),
+            ).fetchone()
+            if row is None:
                 return "missing", None
-            if self.clock() >= entry["expires_at"]:
+            body, expires_at = row
+            if self.clock() >= float(expires_at):
                 return "expired", None
-            rec = copy.deepcopy(entry["record"])
-            self._data.pop(check_id, None)
-            return "ok", rec
+            conn.execute("DELETE FROM guest_checks WHERE check_id = %s", (check_id,))
+            return "ok", copy.deepcopy(dict(body))
 
     def peek(self, check_id: str) -> dict[str, Any] | None:
         """소유 토큰 검사 없이 서버 내부용(공유 리포트 paid 재평가)으로 현재 레코드를 본다.
 
         외부 응답에 직접 싣지 않는다. 만료된 레코드는 None.
         """
-        with self.lock:
-            entry = self._data.get(check_id)
-            if entry is None:
-                return None
-            if self.clock() >= entry["expires_at"]:
-                return None
-            return copy.deepcopy(entry["record"])
+        if self.pool is None:
+            with self.lock:
+                entry = self._data.get(check_id)
+                if entry is None:
+                    return None
+                if self.clock() >= entry["expires_at"]:
+                    return None
+                return copy.deepcopy(entry["record"])
+        row = self._pg_row(check_id)
+        if row is None or self.clock() >= float(row[2]):
+            return None
+        return copy.deepcopy(dict(row[0]))
 
     def exists(self, check_id: str) -> bool:
-        with self.lock:
-            return check_id in self._data
+        if self.pool is None:
+            with self.lock:
+                return check_id in self._data
+        return self._pg_row(check_id) is not None
 
     def count(self) -> int:
-        with self.lock:
-            return len(self._data)
+        if self.pool is None:
+            with self.lock:
+                return len(self._data)
+        with self.pool.connection() as conn:
+            row = conn.execute("SELECT count(*) FROM guest_checks").fetchone()
+        return int(row[0]) if row else 0
 
     def clear(self) -> None:
-        with self.lock:
-            self._data = {}
+        if self.pool is None:
+            with self.lock:
+                self._data = {}
+            return
+        with self.lock, self.pool.connection() as conn:
+            conn.execute("DELETE FROM guest_checks")
 
 
-__all__ = ["GUEST_ACCESS_COOKIE", "CheckRegistry", "GuestCheckCache"]
+__all__ = ["GUEST_ACCESS_COOKIE", "GUEST_SCHEMA", "CheckRegistry", "GuestCheckCache"]

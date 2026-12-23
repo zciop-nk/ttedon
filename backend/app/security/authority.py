@@ -204,6 +204,45 @@ def tool_capability(tool_name: str) -> str | None:
     return None
 
 
+def principal_for_pass(store, pass_id: str | None) -> str | None:
+    """이용권 주인(member_id)을 권한 주체(principal)로 쓴다. 확인할 수 없으면 None(fail-closed)."""
+    if not pass_id:
+        return None
+    try:
+        p = store.get_pass(pass_id)
+    except Exception:  # noqa: BLE001 — 주인을 확인할 수 없는 저장소는 권한 주체 없음으로 본다
+        return None
+    member = getattr(p, "member", None) if p is not None else None
+    mid = getattr(member, "member_id", None)
+    return str(mid) if mid else None
+
+
+def enforce_tool_call(
+    store,
+    *,
+    tool_name: str,
+    principal: str | None,
+    origin: str,
+    args: dict[str, Any] | None = None,
+    target: str | None = None,
+    origin_ref: str | None = None,
+) -> dict[str, Any] | None:
+    """도구 실행 진입 지점 공용 창구 — 부작용 도구면 1회성 user_direct 동의(grant)를 검사한다.
+
+    부작용 없는 읽기 도구(tool_capability→None)는 그대로 None을 돌려주고,
+    권한이 필요한 도구는 grant가 없으면 AuthorityError(403 authority_required)를 던진다.
+    principal이 없으면 401 principal_required로 막는다(fail-closed).
+    """
+    return AuthorityGate(store).authorize_tool_call(
+        tool_name=tool_name,
+        principal=principal or "",
+        origin=origin,
+        args=args,
+        target=target,
+        origin_ref=origin_ref,
+    )
+
+
 class AuthorityGate:
     """도구·행동 실행 전에 사용자 동의(1회성 grant)를 검증한다."""
 
@@ -382,6 +421,8 @@ __all__ = [
     "AuthorityGate",
     "canonical_fingerprint",
     "classify_origin",
+    "enforce_tool_call",
     "is_untrusted",
+    "principal_for_pass",
     "tool_capability",
 ]
