@@ -63,6 +63,18 @@
 | `OPENAI_API_KEY` | 운영 LLM 쓸 때 | 서버 `.env`에만 |
 | `GOOGLE_OAUTH_CLIENT_ID` / `GOOGLE_OAUTH_CLIENT_SECRET` | 로그인 켤 때 | 둘 다 있어야 켜짐 |
 | `BILLING_WEBHOOK_SECRET` | 선택 | 레거시/내부 웹훅 HMAC. 비어도 서버는 뜸(웹훅 503). PG 연동 때 `openssl rand -hex 32` 값 |
+| `NTS_SERVICE_KEY` | 선택 | 국세청 사업자 상태 조회. 비면 '연결 대기' |
+| `CONSUMER_AGENCY_API_URL` | 선택 | 소비자원 피해구제. 키는 `NTS_SERVICE_KEY`를 같이 쓴다 |
+| `KAKAO_REST_API_KEY` | 선택 | 업체·지역 검색 |
+| `LAW_API_OC` | 선택 | 국가법령정보 최신 조문 조회 |
+| `USAGE_ADMIN_TOKEN` | 문의에 답할 때 | `/admin/support`에 들어가는 키. 직접 정한 영문·숫자 24자 이상 |
+
+`ttedon-keys`는 마지막에 두 가지를 묻는다. `y`라고 답할 때만 바뀐다.
+
+- `SCHEDULER_ENABLED=true`: 마감·환불 확인을 5분마다 자동으로 돌린다. 모델은 부르지 않는다.
+- `VAPID_PUBLIC_KEY`/`VAPID_PRIVATE_KEY`/`VAPID_SUBJECT`: 휴대폰·브라우저 푸시 키를 서버에서 만든다. 켜면 알림을 허용한 이용자에게 실제 푸시가 간다.
+
+> 이미 만든 서버의 `ttedon-keys`는 예전 복사본이다. 새 코드를 받은 뒤 `sudo install -m 755 /opt/ttedon-src/deploy/aws/keys.sh /usr/local/bin/ttedon-keys`로 바꾼다.
 
 실제 PG 계약 뒤 서버 `/opt/ttedon/.env`에 **직접** 추가(저장소·이 문서에 값 금지):
 
@@ -75,7 +87,6 @@ PORTONE_STORE_ID=...               # portone 결제창
 PORTONE_CHANNEL_KEY=...            # portone 결제창
 TOSS_PAYMENTS_WEBHOOK_SECRET=...   # 토스페이먼츠 개발자센터 웹훅 보안 키 (/api/billing/webhook/toss)
 PORTONE_WEBHOOK_SECRET=whsec_...   # 포트원 V2 웹훅 시크릿 (/api/billing/webhook/portone)
-# 선택: USAGE_ADMIN_TOKEN, NTS_SERVICE_KEY, LAW_API_OC, VAPID_PUBLIC_KEY/VAPID_PRIVATE_KEY(짝)
 ```
 
 운영 비용 한도 기본값(`config.py`, 필요하면 `.env`에서 조정):

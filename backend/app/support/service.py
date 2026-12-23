@@ -42,6 +42,19 @@ REPORT_CATEGORIES = ("abuse", "dispute", "fraud", "spam", "other")
 ABUSE_SLA_HOURS = 48
 DISPUTE_SLA_HOURS = 24
 REPORT_STATUSES = ("received", "dispute_received", "reviewing", "resolved", "rejected")
+OPEN_STATUSES = ("received", "in_progress", "dispute_received", "reviewing")
+ADMIN_DONE_LIMIT = 50
+
+# 알림 문구에 쓰는 상태 이름
+_STATUS_LABEL = {
+    "received": "접수됨",
+    "in_progress": "확인 중",
+    "answered": "답변 완료",
+    "resolved": "해결됨",
+    "closed": "종료",
+    "reviewing": "확인 중",
+    "rejected": "반려됨",
+}
 
 SUPPORT_RECEIVED_CODE = "SUPPORT_RECEIVED"
 SUPPORT_REPLY_CODE = "SUPPORT_REPLY"
@@ -131,6 +144,46 @@ def _notify(
         "meta": {"idempotency_key": notification_id, **(meta or {})},
     }
     return nstore.put_notification(store, record)
+
+
+def _editable(reg, collection: str, key: str) -> dict[str, Any]:
+    """담당자가 처리할 접수 건. 작성자가 지운 건은 답을 받을 사람이 없으므로 막는다."""
+    row = reg.get(collection, key)
+    if row is None:
+        raise SupportError(404, "not_found", "접수 건을 찾을 수 없어요")
+    if row.get("anonymized_at"):
+        raise SupportError(
+            409, "record_anonymized", "작성자가 계정이나 기록을 지워 내용이 삭제된 접수 건이에요"
+        )
+    return row
+
+
+# ---------------------------------------------------------------- 담당자 화면
+
+
+def admin_inbox(reg) -> dict[str, Any]:
+    """담당자가 볼 문의·신고 전체. 처리할 건은 기한이 급한 순, 끝난 건은 최근 순으로 자른다.
+
+    작성자 식별자는 싣지 않고 계정인지 비회원인지만 알린다.
+    """
+    rows = [
+        {
+            **view(row),
+            "owner_kind": str(row.get(f"{who}_principal") or "").split(":", 1)[0],
+            "anonymized": bool(row.get("anonymized_at")),
+        }
+        for collection, who, view in (
+            (COLLECTION_TICKET, "owner", _ticket_view),
+            (COLLECTION_REPORT, "reporter", _report_view),
+        )
+        for row in reg.list(collection)
+    ]
+    is_open = [r["status"] in OPEN_STATUSES and not r["anonymized"] for r in rows]
+    todo = [r for r, o in zip(rows, is_open, strict=True) if o]
+    done = [r for r, o in zip(rows, is_open, strict=True) if not o]
+    todo.sort(key=lambda r: str(r["sla_due_at"] or ""))
+    done.sort(key=lambda r: str(r["updated_at"] or ""), reverse=True)
+    return {"open": todo, "done": done[:ADMIN_DONE_LIMIT], "done_total": len(done)}
 
 
 # ---------------------------------------------------------------- 문의 티켓
@@ -228,8 +281,7 @@ def update_ticket_status(
     sessions: Any = None,
 ) -> dict[str, Any]:
     """담당자 처리 상태 변경. 바뀌면 작성자 세션에 답변 알림을 넣는다."""
-    row = reg.get(COLLECTION_TICKET, ticket_id)
-    if row is None:
+    if reg.get(COLLECTION_TICKET, ticket_id) is None:
         raise SupportError(404, "ticket_not_found", "문의를 찾을 수 없어요")
     try:
         body = TicketStatusIn.model_validate(payload)
@@ -239,23 +291,25 @@ def update_ticket_status(
     if status not in TICKET_STATUSES:
         raise SupportError(422, "invalid_status", f"허용되지 않은 상태예요: {status}")
     now = now_kst()
-    events = list(row.get("events") or [])
     reply = _mask(body.reply, label="답변", max_len=2000) if body.reply else None
-    events.append(
-        {
-            "event_id": new_id("tev"),
-            "status": status,
-            "reply": reply,
-            "at": now.isoformat(),
-            "actor": "staff",
-        }
-    )
-    row["events"] = events
-    row["status"] = status
-    row["updated_at"] = now.isoformat()
-    if status == "resolved":
-        row["resolved_at"] = now.isoformat()
-    reg.put(COLLECTION_TICKET, ticket_id, row)
+    with reg.lock:  # 계정 삭제가 지운 내용을 옛 사본으로 덮어쓰지 않게 읽기와 저장을 묶는다
+        row = _editable(reg, COLLECTION_TICKET, ticket_id)
+        events = list(row.get("events") or [])
+        events.append(
+            {
+                "event_id": new_id("tev"),
+                "status": status,
+                "reply": reply,
+                "at": now.isoformat(),
+                "actor": "staff",
+            }
+        )
+        row["events"] = events
+        row["status"] = status
+        row["updated_at"] = now.isoformat()
+        if status == "resolved":
+            row["resolved_at"] = now.isoformat()
+        reg.put(COLLECTION_TICKET, ticket_id, row)
 
     notified = False
     if reply:
@@ -267,7 +321,7 @@ def update_ticket_status(
             notification_id=f"ntf-support-reply-{ticket_id}-{len(events)}",
             code=SUPPORT_REPLY_CODE,
             title="문의에 답변이 왔어요",
-            body=f"문의 번호 {ticket_id} · 상태 {status}. 앱에서 답변을 확인해 주세요.",
+            body=(f"문의 번호 {ticket_id} · {_STATUS_LABEL[status]}. 앱에서 답변을 확인해 주세요."),
             target={"type": "support_ticket", "ticket_id": ticket_id},
             meta={"status": status, "has_reply": True},
         )
@@ -401,8 +455,7 @@ def update_report_status(
     payload: dict[str, Any],
     sessions: Any = None,
 ) -> dict[str, Any]:
-    row = reg.get(COLLECTION_REPORT, report_id)
-    if row is None:
+    if reg.get(COLLECTION_REPORT, report_id) is None:
         raise SupportError(404, "report_not_found", "신고를 찾을 수 없어요")
     try:
         body = ReportStatusIn.model_validate(payload)
@@ -414,24 +467,26 @@ def update_report_status(
             422, "invalid_status", "처리 상태는 reviewing·resolved·rejected 중 하나예요"
         )
     now = now_kst()
-    events = list(row.get("events") or [])
     resolution = (
         _mask(body.resolution, label="처리 결과", max_len=1000) if body.resolution else None
     )
-    events.append(
-        {
-            "event_id": new_id("rev"),
-            "status": status,
-            "resolution": resolution,
-            "at": now.isoformat(),
-        }
-    )
-    row["events"] = events
-    row["status"] = status
-    row["updated_at"] = now.isoformat()
-    if status in ("resolved", "rejected"):
-        row["resolved_at"] = now.isoformat()
-    reg.put(COLLECTION_REPORT, report_id, row)
+    with reg.lock:  # 문의와 같은 이유로 읽기와 저장을 묶는다
+        row = _editable(reg, COLLECTION_REPORT, report_id)
+        events = list(row.get("events") or [])
+        events.append(
+            {
+                "event_id": new_id("rev"),
+                "status": status,
+                "resolution": resolution,
+                "at": now.isoformat(),
+            }
+        )
+        row["events"] = events
+        row["status"] = status
+        row["updated_at"] = now.isoformat()
+        if status in ("resolved", "rejected"):
+            row["resolved_at"] = now.isoformat()
+        reg.put(COLLECTION_REPORT, report_id, row)
     owner_store = None
     if sessions is not None and row.get("reporter_session_id"):
         owner_store = sessions.store_for_session_id(str(row["reporter_session_id"]))
@@ -440,7 +495,7 @@ def update_report_status(
         notification_id=f"ntf-report-status-{report_id}-{len(events)}",
         code=REPORT_STATUS_CODE,
         title="신고 처리 상태가 바뀌었어요",
-        body=f"접수 번호 {report_id} · 상태 {status}.",
+        body=f"접수 번호 {report_id} · {_STATUS_LABEL[status]}.",
         target={"type": "support_report", "report_id": report_id},
         meta={"status": status, "sla_due_at": row.get("sla_due_at")},
     )
@@ -524,7 +579,8 @@ def admin_token_matches(provided: str | None, configured: str | None) -> bool:
     configured = str(configured or "")
     if provided is None or not configured:
         return False
-    return secrets.compare_digest(provided, configured)
+    # str끼리는 ASCII가 아니면 TypeError가 나므로 바이트로 비교한다
+    return secrets.compare_digest(provided.encode("utf-8"), configured.encode("utf-8"))
 
 
 __all__ = [
@@ -533,6 +589,7 @@ __all__ = [
     "REPORT_STATUSES",
     "SupportError",
     "TICKET_STATUSES",
+    "admin_inbox",
     "admin_token_matches",
     "anonymize_owner",
     "anonymize_sessions",

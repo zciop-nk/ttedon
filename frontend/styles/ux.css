@@ -78,11 +78,11 @@
 
 /* ───── 버튼·고르기 ───── */
 .td .btn { height: 52px; border-radius: var(--r-md); font-size: 16px; }
-.td .btn:active { transform: none; opacity: 0.92; }
+.td .btn:not(:disabled):active { transform: none; opacity: 0.92; }
 .td .btn.pri { background: var(--forest-700); box-shadow: none; }
-.td .btn.pri:hover { background: var(--forest-800); }
+@media (hover: hover) { .td .btn.pri:hover { background: var(--forest-800); } }
 .td .btn.sec { border: 1px solid #c4ccbf; color: var(--ink); }
-.td .btn.sec:hover { background: var(--bg); }
+@media (hover: hover) { .td .btn.sec:hover { background: var(--bg); } }
 .td .btn.text { height: 44px; color: var(--forest-700); font-size: 15px; }
 .td .btn.sm { height: 48px; font-size: 15px; border-radius: var(--r-md); }
 .td .btn.xs { height: 44px; font-size: 14px; border-radius: var(--r-sm); }

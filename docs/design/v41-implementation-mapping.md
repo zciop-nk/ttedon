@@ -24,7 +24,7 @@
 
 - `frontend/app/fonts/SUIT-Variable.woff2` + `SUIT-OFL.txt`, `frontend/app/layout.tsx` — Pretendard 정적 4종 → **SUIT Variable(100~900)** 1종. Pretendard 파일은 롤백용으로 보관만 하고 불러오지 않음. Playwright에서 `document.fonts` 로드 확인: `suit 100 900`.
 - `frontend/styles/tokens.v41.css` (확정 토큰 그대로) + `frontend/styles/v41.css` (v4.1 적용 층) — 기존 `.td`·`.v2`·`.sj` 클래스 위에 활자(본문 16/600, 제목 26/850, 히어로 32/850), 1.5px 먹 테두리, 하드 섀도, 56px 주 버튼, 종이(#FCFBF6) 면, 4px 간격을 덧씌움. `app/globals.css`에서 모든 기존 스타일 뒤에 import해 `rc5.css`의 색 덮어쓰기를 v4.1 토큰으로 되돌림.
-- `frontend/components/td/brand.tsx` — 도장체 **워드마크**(`BrandWordmark`, viewBox 132×48·stroke 6·라임 점)와 **떼콩 심볼**(`BrandSymbol`). 앱바·로그인·공유 점검서 앱바·`app/icon.svg`(파비콘)에 적용.
+- `frontend/components/td/brand.tsx` — 떼콩이 함께 있는 그림 **워드마크**(`BrandWordmark`, `public/brand/ttedon-wordmark.webp`). 앱바·로그인·공유 점검서 앱바에 적용. 파비콘은 `app/icon.png`·`favicon.ico`·`apple-icon.png`. 2026-12-23에 도장체 SVG와 `BrandSymbol`을 대신했다.
 - `frontend/components/td/v41.tsx` — `Sticker`(화면당 1개)·`NumBadge`(01~)·`Seal`·`Paper`·`SecHead` 프리미티브.
 - `frontend/components/product-shell.tsx` — 5탭 IA `홈 · 내 돈 · 떼돈(/agent, 가운데 떼콩 원 58px) · 장터 · 맡긴 일`, 앱바 워드마크·알림·아바타(→`/me`), 본문 최대 740px.
 - `frontend/components/v2/V2Shell.tsx` — `/twin`·`/market`·`/check`는 5탭 `ProductShell` 안으로 넣고, `/r/[token]`만 문서용 앱바(워드마크+화면 이름) 유지. "2.0" 배지 제거.

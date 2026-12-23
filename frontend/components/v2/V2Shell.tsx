@@ -37,7 +37,7 @@ export function V2Shell({
       <header className="v2-appbar">
         <div className="v2-appbar__in">
           <Link href="/" className="v2-brand" aria-label="떼돈 홈">
-            <BrandWordmark className="wm-word" />
+            <BrandWordmark />
           </Link>
           <span className="v2-appbar__where">{where}</span>
         </div>

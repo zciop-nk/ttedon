@@ -29,9 +29,10 @@ body { font-family: var(--v41-font); font-feature-settings: "tnum" 1; }
 .td .appbar.left { padding: 0 10px 0 4px; gap: 0; }
 .td .appbar h1 { font-size: 20px; font-weight: 850; letter-spacing: -.02em; color: var(--ink); }
 .td .appbar.left h1 { font-size: 26px; font-weight: 850; letter-spacing: -.024em; line-height: 1.2; padding-left: 6px; }
-.td .appbar .wordmark { height: 30px; margin-left: 4px; color: var(--ink); }
-.wordmark .wm-word { height: 30px; width: auto; display: block; }
-.wordmark .wm-dot { fill: var(--lime); }
+.td .appbar .wordmark { height: 48px; margin-left: 4px; }
+.wordmark .wm-word { height: 48px; width: auto; display: block; }
+.td .login .lg-top { height: auto; padding-top: 12px; }
+.td .login .lg-wm .wm-word { height: 64px; }
 .td .ib { width: 44px; height: 44px; border-radius: 10px; color: var(--ink); }
 .td .ib svg.i { width: 24px; height: 24px; stroke-width: 1.9; }
 .td .ib.avatar { border: 1.5px solid var(--ink); background: var(--card); border-radius: 9px; font-size: 15px; font-weight: 850; color: var(--ink); }
@@ -107,12 +108,12 @@ body { font-family: var(--v41-font); font-feature-settings: "tnum" 1; }
   font-size: 16.5px; font-weight: 800; letter-spacing: -.012em;
   transition: transform .12s var(--ease), box-shadow .12s var(--ease), background .2s;
 }
-.td .btn:active { transform: translateY(2px); }
+.td .btn:not(:disabled):active { transform: translateY(2px); }
 .td .btn.pri, .td .btn.pri:not(.xs,.sm) {
   background: var(--brand); color: var(--on-brand); box-shadow: var(--v41-shadow-cta);
 }
-.td .btn.pri:active { transform: translateY(2px); box-shadow: var(--v41-shadow-cta-pressed); }
-.td .btn.pri:hover { background: var(--brand-strong); }
+.td .btn.pri:not(:disabled):active { transform: translateY(2px); box-shadow: var(--v41-shadow-cta-pressed); }
+@media (hover: hover) { .td .btn.pri:not(:disabled):hover { background: var(--brand-strong); } }
 .td .btn.sec { background: var(--card); color: var(--brand-strong); border: 1.5px solid var(--brand); box-shadow: none; }
 .td .btn.ghost { background: var(--brand-tint); color: var(--brand-strong); }
 .td .btn.text { height: 44px; font-size: 15px; font-weight: 700; color: var(--ink-2); text-decoration: underline; text-underline-offset: 4px; text-decoration-color: var(--line); }
@@ -333,7 +334,8 @@ body { font-family: var(--v41-font); font-feature-settings: "tnum" 1; }
 .td-menu nav a[aria-current="page"] { background: var(--brand-tint); color: var(--brand-strong); font-weight: 750; }
 
 /* ───────────── /check · /r · /market · /twin (v2 클래스 v4.1 스킨) ───────────── */
-.v2 {
+/* 탭이 있는 화면(ProductShell)은 .v2가 아니라 .td 안에 있다. 둘 다에 줘야 테두리·면·강조색이 빠지지 않는다 */
+.v2, .td {
   --v2-brand: var(--brand); --v2-brand-strong: var(--brand-strong); --v2-brand-tint: var(--brand-tint);
   --v2-mint-50: #F5F9EF; --v2-mint-100: var(--brand-tint); --v2-mint-300: #A9CB90;
   --v2-bg: var(--bg); --v2-card: var(--card); --v2-paper: var(--card);
@@ -344,13 +346,14 @@ body { font-family: var(--v41-font); font-feature-settings: "tnum" 1; }
   --v2-danger: var(--danger); --v2-danger-100: var(--danger-tint); --v2-highlight: var(--lime-100);
   --v2-focus: var(--focus); --v2-lime: var(--lime);
   --v2-r-sm: 8px; --v2-r-md: 10px; --v2-r-lg: 12px; --v2-btn: 56px;
+}
+.v2 {
   font-family: var(--v41-font); font-weight: 600; font-feature-settings: "tnum" 1;
 }
 .v2-appbar { height: 60px; background: var(--bg); border-bottom: 0; backdrop-filter: none; }
 .v2-appbar__in { padding: 0 18px; }
 .v2-brand { color: var(--ink); gap: 8px; }
-.v2-brand .wm-word { height: 28px; width: auto; }
-.v2-brand .wm-dot { fill: var(--lime); }
+.v2-brand .wm-word { height: 46px; width: auto; }
 .v2-brand__badge { display: none; }
 .v2-appbar__where { font-size: 15px; font-weight: 750; color: var(--ink-2); }
 .v2-shell { max-width: var(--v41-content-max); padding: 4px 18px 40px; }
@@ -359,6 +362,8 @@ body { font-family: var(--v41-font); font-feature-settings: "tnum" 1; }
 .v2-pagehead { margin: 6px 0 18px; }
 .v2-eyebrow { font-size: 14px; font-weight: 800; color: var(--brand); margin-bottom: 8px; background: linear-gradient(transparent 56%, var(--lime-100) 56%); padding: 0 2px; }
 .v2-h1 { font-size: 32px; line-height: 1.22; font-weight: 850; letter-spacing: -.03em; color: var(--ink); }
+.v2-h1, .v2-h2 { text-wrap: balance; }
+.v2-lead, .v2-p, .v2-micro { text-wrap: pretty; }
 .v2-lead { margin-top: 12px; font-size: 16px; line-height: 1.58; font-weight: 600; color: var(--ink-2); }
 .v2-h2 { font-size: 22px; line-height: 1.3; font-weight: 850; letter-spacing: -.024em; }
 .v2-h3 { font-size: 19px; line-height: 1.34; font-weight: 800; letter-spacing: -.018em; }
@@ -371,13 +376,17 @@ body { font-family: var(--v41-font); font-feature-settings: "tnum" 1; }
 
 /* 버튼 */
 .v2-btn { min-height: 56px; padding: 0 20px; border-radius: 10px; background: var(--brand); color: var(--on-brand); font-size: 16.5px; font-weight: 800; letter-spacing: -.012em; box-shadow: var(--v41-shadow-cta); }
-.v2-btn:hover { background: var(--brand-strong); }
-.v2-btn:active { transform: translateY(2px); box-shadow: var(--v41-shadow-cta-pressed); }
+/* 누를 때는 .td .btn과 같은 움직임. 못 누르는 버튼은 움직이지 않고, 터치 뒤에 hover 색이 남지 않게 한다 */
+.v2-btn { transition: transform .12s var(--ease), box-shadow .12s var(--ease), background .2s; }
+@media (hover: hover) { .v2-btn:hover { background: var(--brand-strong); } }
+.v2-btn:not(:disabled, [aria-disabled="true"]):active { transform: translateY(2px); }
+.v2-btn:active { box-shadow: var(--v41-shadow-cta-pressed); }
 .v2-btn--outline { border: 1.5px solid var(--brand); background: var(--card); color: var(--brand-strong); box-shadow: none; }
-.v2-btn--outline:hover { background: var(--brand-soft); }
+@media (hover: hover) { .v2-btn--outline:hover { background: var(--brand-soft); } }
+.v2-btn--outline:active, .v2-btn--sec:active { background: var(--brand-soft); box-shadow: none; }
 .v2-btn--sec { border: 1.5px solid var(--line); background: var(--brand-soft); color: var(--brand-strong); box-shadow: none; }
 .v2-btn--sm { min-height: 48px; padding: 0 16px; font-size: 15.5px; font-weight: 750; border-radius: 9px; }
-.v2-btn:disabled, .v2-btn[aria-disabled="true"] { background: var(--bg-2); color: var(--ink-4); box-shadow: none; }
+.v2-btn:disabled, .v2-btn[aria-disabled="true"] { background: var(--bg-2); color: var(--ink-4); border-color: transparent; box-shadow: none; }
 .v2-linkbtn { font-size: 15px; font-weight: 750; color: var(--brand); text-decoration: underline; text-underline-offset: 3px; }
 
 /* 입력칸 */
@@ -413,7 +422,11 @@ body { font-family: var(--v41-font); font-feature-settings: "tnum" 1; }
 /* 장터 매물 리스트 행 */
 .v2-listing { padding: 16px 0; border-bottom: 1px solid var(--line); }
 .v2-listing__name { font-size: 18px; font-weight: 800; letter-spacing: -.014em; }
+/* 글자 위아래로 누르는 자리를 넓힌다. 보이는 자리는 그대로다 */
+.v2-listing__name a { display: block; margin: -11px 0; padding: 11px 0; }
 .v2-listing__meta { font-size: 14px; font-weight: 550; color: var(--ink-3); }
+/* 항목 사이 가운뎃점은 앞 항목에 붙여, 줄이 바뀌어도 점으로 시작하는 줄이 없게 한다 */
+.v2-listing__meta > span:not(:last-child)::after { content: "·"; margin-left: 8px; color: var(--ink-4); }
 .v2-listing__tags { gap: 6px; }
 .v2-price { font-size: 22px; font-weight: 850; letter-spacing: -.02em; }
 .v2-price__label { font-size: 13px; font-weight: 650; color: var(--ink-3); }
@@ -464,8 +477,8 @@ body { font-family: var(--v41-font); font-feature-settings: "tnum" 1; }
 .v2-table td.v2-num { font-weight: 750; }
 .v2-item__headline { font-size: 17px; font-weight: 800; }
 .v2-item__summary { font-size: 15px; font-weight: 600; }
-.v2-quote { font-size: 15px; line-height: 1.66; font-weight: 550; }
-.v2-quote__tag { font-size: 12.5px; font-weight: 800; }
+.v2-quote { font-size: 15px; line-height: 1.66; font-weight: 550; background: var(--bg); }
+.v2-quote__tag { display: block; width: fit-content; padding: 1px 7px; font-size: 12.5px; font-weight: 800; }
 .v2-cols > div > .v2-notice:first-child { margin-bottom: 4px; }
 
 /* 체크 결제 (PG 결제창 연결 · 성공/실패 복귀) */
@@ -551,8 +564,8 @@ body { font-family: var(--v41-font); font-feature-settings: "tnum" 1; }
 @media (max-width: 359px) {
   .td .appbar.left h1 { font-size: 23px; }
   .td .calm h2 { font-size: 27px; }
-  .td .appbar .wordmark { height: 27px; }
-  .wordmark .wm-word { height: 27px; }
+  .td .appbar .wordmark { height: 42px; }
+  .wordmark .wm-word { height: 42px; }
   .td .tabbar > a { font-size: 12.5px; }
   .td .tabbar > a.agent .orb { width: 54px; height: 54px; margin-left: -27px; }
   .td .tabbar > a.agent .orb img { width: 40px; height: 40px; }

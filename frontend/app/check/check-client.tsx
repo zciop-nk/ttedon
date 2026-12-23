@@ -282,7 +282,7 @@ export function CheckClient() {
         <span className="v2-eyebrow">로그인 없이 · 무료 점검</span>
         <h1 className="v2-h1">계약서, 서명 전에 위험 조항부터 볼까요?</h1>
         <p className="v2-lead">
-          계약서·양도 글의 문장을 붙여넣으면 위약금·양도 제한·자동갱신·휴회·만료 위험을 확인해요. 무료로는 주의 건수와 1건을
+          계약서나 양도 글의 문장을 붙여넣으면 위약금, 양도 제한, 자동갱신, 휴회, 만료 위험을 확인해요. 무료로는 주의 건수와 1건을
           먼저 보여 드려요.
         </p>
         <div className="v2-row" style={{ marginTop: 12, flexWrap: "wrap" }}>

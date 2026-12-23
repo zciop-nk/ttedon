@@ -50,7 +50,7 @@ export function CheckItemBlock({ item }: { item: CheckItem }) {
       {item.evidence.map((ev, i) => (
         <blockquote key={`${ev.clause_id}-${i}`} className="v2-quote">
           <span className="v2-quote__tag">
-            조항 {ev.clause_id}
+            조항 {ev.clause_id.replace(/^c(?=\d+$)/, "")}
             {ev.title ? ` · ${ev.title}` : ""}
           </span>
           <mark>{ev.quote}</mark>
