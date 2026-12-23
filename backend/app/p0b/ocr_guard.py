@@ -28,8 +28,11 @@ from app.approval.store import now as _now
 _DASH = "[-\u2010\u2011\u2012\u2013\u2014\u2212]"
 _RRN = re.compile(rf"(?<!\d)(\d{{6}})\s*{_DASH}\s*([1-8]\d{{6}})(?!\d)")
 _CARD = re.compile(rf"(?<!\d)(?:\d{{4}}(?:{_DASH}| )?){{3}}\d{{4}}(?!\d)")
+# 하이픈·공백 없는 휴대전화(01012345678)도 잡되, 글자·하이픈으로 이어진 식별자 안쪽은 보지 않는다.
+# 예: goal-7c0196527955(UUID hex 12자리)의 019-652-7955처럼 보이는 숫자열은 개인정보가 아니다.
 _PHONE = re.compile(
-    rf"(?<!\d)(01[016789]){_DASH}?[ .]?{_DASH}?(\d{{3,4}}){_DASH}?[ .]?{_DASH}?(\d{{4}})(?!\d)"
+    rf"(?<![0-9A-Za-z_-])(01[016789]){_DASH}?[ .]?{_DASH}?(\d{{3,4}})"
+    rf"{_DASH}?[ .]?{_DASH}?(\d{{4}})(?![0-9A-Za-z_])"
 )
 _EMAIL = re.compile(r"([A-Za-z0-9._%+-]+)@([A-Za-z0-9.-]+\.[A-Za-z]{2,})")
 _ACCOUNT = re.compile(rf"(?<!\d)(\d{{2,6}}){_DASH}(\d{{2,6}}){_DASH}(\d{{3,8}})(?!\d)")
