@@ -59,7 +59,7 @@ export function FamilyAliasClient() {
       <>
         <div className="v2-row" style={{ marginTop: 4 }}><Sticker tone="lime">가족끼리만 보여요</Sticker></div>
         <State face={SCENE.empty} title="아직 가족 그룹이 없어요">
-          가족 그룹을 만들면 동의한 항목만 골라서 공유할 수 있어요. 언제든 바로 철회돼요.
+          가족 그룹을 만들면 고른 항목만 공유할 수 있어요. 언제든 끊을 수 있어요.
         </State>
         <CreateGroup onDone={(g) => { setMsg(`‘${g.name ?? "우리 가족"}’ 그룹을 만들었어요. 아래에서 초대 링크를 만들 수 있어요.`); setState({ ...state, overview: { ...overview, count: overview.count + 1, groups: [g] } }); }} onFail={setFail} busy={busy} setBusy={setBusy} />
       </>
@@ -81,7 +81,7 @@ export function FamilyAliasClient() {
                 setMsg(`${updated.alias ?? "이름"}님을 ‘${updated.alias ?? "이름"}’으로 저장했어요.`);
                 setFail("");
               }} onMinor={(updated, revoked) => {
-                setMsg(`${memberName(updated)}님을 ${updated.is_minor ? "미성년" : "성인"}으로 저장했어요.${revoked ? ` 보호자 동의가 없던 공유 ${revoked}건은 바로 철회했어요.` : ""}`);
+                setMsg(`${memberName(updated)}님을 ${updated.is_minor ? "미성년" : "성인"}으로 저장했어요.${revoked ? ` 보호자 동의가 없던 공유 ${revoked}건은 바로 끊었어요.` : ""}`);
                 setFail("");
                 setTick((n) => n + 1);
               }} onFail={(text) => { setFail(text); setMsg(""); }} busy={busy} setBusy={setBusy} />
@@ -100,7 +100,7 @@ export function FamilyAliasClient() {
           <InviteBox group={group} onFail={setFail} busy={busy} setBusy={setBusy} />
         )}
         {group.role !== "owner" && <p className="cap mt-16">초대 링크는 가족 대표만 만들 수 있어요.</p>}
-        <p className="cap mt-12">별칭은 상대가 나를 부르는 이름에도 함께 쓰여요. 언제든 바꿀 수 있어요.</p>
+        <p className="cap mt-12">가족에게도 이 이름으로 보여요. 언제든 바꿀 수 있어요.</p>
       </>
     )}
   </>);
@@ -198,7 +198,7 @@ function EditMember({ group, member, onSaved, onMinor, onFail, busy, setBusy }: 
             <div className="mt-16">
               <p className="cap">{member.is_minor
                 ? "미성년 가족이에요. 보호자가 동의한 이용권만 볼 수 있고, 이용 기록은 바꿀 수 없어요."
-                : "미성년으로 바꾸면 보호자 동의가 없는 공유와 이용 기록 권한이 있는 공유는 바로 철회돼요."}</p>
+                : "미성년으로 바꾸면 보호자 동의가 없거나 이용 기록을 바꿀 수 있는 공유는 바로 끊겨요."}</p>
               <button type="button" className="btn sec sm mt-8" disabled={busy !== null} onClick={toggleMinor}>
                 {busy === `minor-${member.member_id}` ? "저장 중…" : member.is_minor ? "성인으로 바꾸기" : "미성년으로 바꾸기"}
               </button>
@@ -238,7 +238,7 @@ function InviteBox({ group, onFail, busy, setBusy }: { group: FamilyGroup; onFai
       <h2 className="grp" id="family-invite">가족 초대</h2>
       {!url ? (
         <>
-          <p className="sub">1회용 초대 링크를 만들어 가족에게 보내면, 그 사람은 자기 계정으로 들어와 동의한 항목만 볼 수 있어요.</p>
+          <p className="sub">초대 링크를 가족에게 보내 주세요. 가족은 공유한 항목만 볼 수 있어요. 링크는 한 번만 쓸 수 있어요.</p>
           <button type="button" className="btn sec mt-12" disabled={busy !== null} onClick={create}>{busy === "invite" ? "링크를 만드는 중…" : "초대 링크 만들기"}</button>
         </>
       ) : (

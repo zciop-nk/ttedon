@@ -40,7 +40,7 @@ export function LedgerCard({
   children,
   total,
   footer,
-  closeMark = "— 떼돈 —",
+  closeMark = "떼돈",
   plain = false,
 }: {
   /** 문서 종류 꼬리표 (예: "안심 점검 결과") */

@@ -88,8 +88,8 @@ export function RefundCalendar() {
       {byDay.size ? [...byDay].map(([d, l]) => <div className={s.agenda} key={d}>
         <div className={`${s.date} ${d === today ? s.isToday : ""}`}><b>{Number(d.slice(8))}</b><span>{WEEK[new Date(`${d}T00:00:00Z`).getUTCDay()]}</span></div>
         <div className={s.items}>{l.map((e) => <Item key={e.key} e={e} />)}</div></div>)
-        : <p className="p dim">{cur.m}월은 아직 하얘요. 옆으로 넘겨 다른 달을 볼 수 있어요.</p>}</section>
-    <p className="help mt-24">계좌는 보지 않아요. 직접 알려 준 날짜와 금액만 표시해요.</p>
+        : <p className="p dim">{cur.m}월에는 일정이 없어요.</p>}</section>
+    <p className="help mt-24">계좌는 보지 않아요. 직접 알려 주신 날짜와 금액이에요.</p>
 
     <div className="sj"><Sheet open={!!day && list.length > 0} title={day ? dayName(day) : ""} onClose={() => setDay(null)}>
       <div className="td"><p className={s.when}><span className="crayon-type">{day && whenLabel(day, today)}</span><span>일정 {list.length}개</span></p>{list.map((e) => <Item key={e.key} e={e} />)}</div>

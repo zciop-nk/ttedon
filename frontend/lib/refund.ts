@@ -22,7 +22,7 @@ export function refundView(c: RefundCheck | null): RefundView {
     case "not_received":
       return { stage: "not_received", tone: "coral", title: "아직 못 받았어요", sub: "받지 못한 걸로 기록했어요. 아래 순서로 다음 행동을 고를 수 있어요. 새 예정일을 받으면 다시 적어 주세요.", resolved: false, canAnswer: true, canReplan: true };
     case "later":
-      return { stage: "later", tone: "line", title: `${day(c.snooze_until)}에 다시 여쭤볼게요`, sub: "확인되지 않은 건 받지 못한 것과 달라요. 그 전에 확인되면 지금 바로 답해도 돼요.", resolved: false, canAnswer: true, canReplan: true };
+      return { stage: "later", tone: "line", title: `${day(c.snooze_until)}에 다시 여쭤볼게요`, sub: "그 전에 확인되면 언제든 답해 주세요.", resolved: false, canAnswer: true, canReplan: true };
     case "superseded":
       return { stage: "superseded", tone: "line", title: "정정 공지로 새 사건이 생겼어요", sub: "이 사건의 예정일은 더 묻지 않아요. 최신 사건에서 확인해 주세요.", resolved: false, canAnswer: false, canReplan: false };
     default:
@@ -52,7 +52,7 @@ export function refundAmounts(c: RefundCheck | null): RefundAmountRow[] {
   // received_amount는 지금까지 받은 누적 수령액, remaining_amount는 최초 예상액 − 누적 수령액이에요.
   // (회차별 수령액·누적은 history[].received_amount / history[].received_total에 따로 남아요.)
   const replanned = c.history.length > 0 && c.status === "waiting";
-  if (c.expected_refund_amount != null) rows.push({ key: "initial", label: "처음 예상한 환불액", value: c.expected_refund_amount, small: "남은 수업 단순 환산 · 실제 환급액과 다를 수 있어요" });
+  if (c.expected_refund_amount != null) rows.push({ key: "initial", label: "처음 예상한 환불액", value: c.expected_refund_amount, small: "남은 수업만큼의 금액 · 실제 환불액과 다를 수 있어요" });
   if (c.received_amount != null) rows.push({ key: "received", label: c.status === "received" ? "받은 금액 (합계)" : "지금까지 받은 금액 (합계)", value: c.received_amount });
   if (c.remaining_amount != null && c.status !== "received") rows.push({ key: "remaining", label: "아직 못 받은 금액", value: c.remaining_amount });
   if (replanned) rows.push({ key: "next_due", label: "다음 예정일", value: day(c.expected_refund_on) });

@@ -80,10 +80,10 @@ export function VoiceSettings({ compact = false, onSaved }: { compact?: boolean;
         </div>;
       })}
     </div>
-    <div className="tgl mt-8"><span className="t"><b id="pv-l">중요한 일은 먼저 말 걸기</b><span>확인이 꼭 필요한 알림만, 같은 일은 한 번만 말해요. 소리는 재생 버튼을 눌렀을 때만 나와요.</span></span>
+    <div className="tgl mt-8"><span className="t"><b id="pv-l">중요한 일은 먼저 말 걸기</b><span>꼭 필요한 알림만 한 번 말해요. 재생 버튼을 눌러야 소리가 나요.</span></span>
       <button type="button" role="switch" className="switch" aria-checked={prefs.proactive_voice} aria-labelledby="pv-l" disabled={!!busy}
         onClick={() => save({ proactive_voice: !prefs.proactive_voice }, prefs.proactive_voice ? "먼저 말 걸기를 껐어요." : "중요한 일이 생기면 홈에서 먼저 알려 드릴게요.")} /></div>
-    <div className="tgl"><span className="t"><b id="pr-l">소리로는 금액·이름 빼고 말하기</b><span>사람 많은 곳에서도 돈 얘기가 크게 들리지 않게 기본으로 켜 두었어요.</span></span>
+    <div className="tgl"><span className="t"><b id="pr-l">소리로는 금액·이름 빼고 말하기</b><span>밖에서 돈 얘기가 들리지 않게 켜 두었어요.</span></span>
       <button type="button" role="switch" className="switch" aria-checked={prefs.privacy === "summary"} aria-labelledby="pr-l" disabled={!!busy}
         onClick={() => save({ privacy: prefs.privacy === "summary" ? "full" : "summary" }, prefs.privacy === "summary" ? "금액과 이름도 소리로 읽어요." : "소리로는 금액·이름 없이 건수와 날짜만 말해요.")} /></div>
     {note && <p className="cap mt-8" role="status">{note}</p>}

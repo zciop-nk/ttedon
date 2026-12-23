@@ -5,6 +5,8 @@ import {
   MAX_LIFE_CHANGES,
   describeLifeDelta,
   lifeOptionLabel,
+  lifePercent,
+  lifeSteps,
   previewCombinedFactor,
   toggleLifeChange,
 } from "./life-scenario.ts";
@@ -134,4 +136,11 @@ test("describeLifeDelta: 더 나올 때·덜 나올 때·같을 때·모를 때�
   assert.equal(unknown.tone, "none");
   assert.equal(unknown.headline, "계산할 수 없어요");
   assert.equal(unknown.sessions, null);
+});
+
+test("lifeSteps: 앞에서 줄어든 횟수에 다음 비율을 적용해 단계마다 퍼센트로 보여 준다", () => {
+  assert.deepEqual(lifeSteps(["job_change", "childcare"]).map((s) => `${s.label} ${s.percent}`), ["이직·취업 70%", "육아·돌봄 42%"]);
+  assert.deepEqual(lifeSteps(["nope"]), []);
+  assert.equal(lifePercent(1.3), "130%");
+  assert.equal(lifePercent(0.168), "16.8%");
 });

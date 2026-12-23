@@ -36,8 +36,8 @@ export function ProactiveVoiceCard() {
       <div style={{ flex: 1 }}><b style={{ fontSize: 15 }}>먼저 알려 드릴 일이 있어요</b><p className="sub" style={{ marginTop: 2 }}>{it.script}</p></div>
     </div>
     <div className="btn-row mt-12">
-      <button type="button" className="btn sec sm" onClick={done}>괜찮아요</button>
-      <button type="button" className="btn pri sm" disabled={state === "loading"} onClick={play}>{state === "loading" ? "불러오는 중…" : state === "playing" ? "멈추기" : "들어 보기"}</button>
+      <button type="button" className="btn ghost sm" onClick={done}>괜찮아요</button>
+      <button type="button" className="btn sec sm" disabled={state === "loading"} onClick={play}>{state === "loading" ? "불러오는 중…" : state === "playing" ? "멈추기" : "들어 보기"}</button>
     </div>
     <p className="cap mt-8">{it.privacy === "summary" ? "소리로는 금액·이름 없이 말해요." : "금액과 이름도 소리로 읽어요."} <Link href="/settings">설정에서 끄기</Link></p>
     {note && <p className="cap mt-4" role="status">{note}</p>}

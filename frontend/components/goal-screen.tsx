@@ -97,7 +97,7 @@ export function GoalScreen({ id }: { id: string }) {
     </div>}
     <div className="sj"><Sheet open={!!ask} title={ask === "pause" ? "잠시 멈출까요?" : "맡긴 일을 그만둘까요?"} onClose={() => { if (!busy) setAsk(null); }}
       footer={<><Button variant="outline" disabled={!!busy} onClick={() => setAsk(null)}>돌아가기</Button><Button disabled={!!busy} onClick={() => ask && act(ask)}>{busy ? "처리 중이에요" : ask === "pause" ? "멈추기" : "그만두기"}</Button></>}>
-      <div className="td"><p className="p">{ask === "pause" ? "다시 이어 가기 전까지 확인도, 알림도, 요청서 준비도 하지 않아요. 지금까지 한 일은 그대로 남아요." : "더 이상 확인하거나 요청서를 준비하지 않아요. 지금까지의 기록과 승인한 요청서는 남아요. 되돌릴 수 없고, 필요하면 새로 맡겨야 해요."}</p></div>
+      <div className="td"><p className="p">{ask === "pause" ? "다시 시작할 때까지 확인·알림·요청서 준비를 모두 쉬어요. 지금까지 한 일은 남아요." : "이제 확인하거나 요청서를 준비하지 않아요. 지금까지의 기록은 남아요. 되돌릴 수 없지만 새로 맡길 수 있어요."}</p></div>
     </Sheet></div>
   </>, cta);
 }

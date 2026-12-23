@@ -5,7 +5,7 @@ import { errorMessage, p0b } from "@/lib/api";
 
 const REL = [
   { value: "family", label: "가족" }, { value: "friend", label: "친구" }, { value: "colleague", label: "동료·업무" },
-  { value: "acquaintance", label: "지인" }, { value: "other", label: "기타" }, { value: "unknown", label: "관계 미확인" },
+  { value: "acquaintance", label: "지인" }, { value: "other", label: "기타" }, { value: "unknown", label: "관계 모름" },
 ];
 
 export function LoanRelation({ loanId }: { loanId: string }) {
@@ -31,7 +31,7 @@ export function LoanRelation({ loanId }: { loanId: string }) {
   }
   return <section aria-label="차용 관계와 말투">
     <h3 className="lbl-s">어떤 사이인가요?</h3>
-    <p className="cap">{known ? `저장된 관계: ${REL.find((r) => r.value === rel)?.label ?? rel}` : "관계를 아직 몰라요. 추측하지 않고 기본 말투를 써요."}</p>
+    <p className="cap">{known ? `저장된 관계: ${REL.find((r) => r.value === rel)?.label ?? rel}` : "관계를 알려 주시면 말투를 맞춰 드려요."}</p>
     <div className="opts mt-8" role="group" aria-label="차용 관계">
       {REL.map((r) => <button key={r.value} type="button" className="opt" disabled={busy} aria-pressed={rel === r.value} onClick={() => pick(r.value)}>{r.label}</button>)}
     </div>

@@ -29,9 +29,8 @@ export function ListingApplyClient({ id }: { id: string }) {
   return (
     <V2Shell tab current="/market" back={id ? `/market/listings/${encodeURIComponent(id)}/detail` : "/market"} width="mid" title="신청">
       <header className="v2-pagehead">
-        <span className="v2-eyebrow">장터 · 신청</span>
         <h1 className="v2-h1">이 매물에 신청할까요?</h1>
-        <p className="v2-lead">신청하면 판매자에게 알림이 가요. 판매자가 수락하면 대화와 가격 협의를 시작할 수 있어요.</p>
+        <p className="v2-lead">신청하면 판매자에게 알려 드려요. 수락하면 대화하고 가격도 정할 수 있어요.</p>
       </header>
 
       <DealSteps now={1} />
@@ -58,7 +57,7 @@ export function ListingApplyClient({ id }: { id: string }) {
             <section className="v2-mt12" aria-label="신청할 매물">
               <div className="v2-row">
                 <span className="v2-badge v2-badge--neutral">{l.industry}</span>
-                <span className="v2-cap">{listingWhere(l) || "지역 미기재"}</span>
+                <span className="v2-cap">{listingWhere(l) || "지역 모름"}</span>
               </div>
               <h2 className="v2-h2 v2-mt8">{listingTitle(l)}</h2>
               <p className="v2-p">희망가 {asking === null ? "가격 미정" : formatKrw(asking)}{l.remaining_sessions !== null && l.remaining_sessions !== undefined ? ` · 남은 ${l.remaining_sessions}회` : ""}</p>
@@ -75,7 +74,7 @@ export function ListingApplyClient({ id }: { id: string }) {
                 <div className="v2-field">
                   <label className="v2-label" htmlFor="apply-message">판매자에게 남길 말 (선택)</label>
                   <textarea id="apply-message" className="v2-textarea v2-textarea--short" value={message} maxLength={500} disabled={busy} placeholder="예) 평일 저녁에 센터에서 만날 수 있어요." onChange={(e) => setMessage(e.target.value)} />
-                  <p className="v2-help">전화번호·메신저 아이디는 적지 마세요. 가릴 수 없는 연락처가 있으면 신청이 접수되지 않아요.</p>
+                  <p className="v2-help">전화번호나 메신저 아이디는 적지 마세요. 연락처가 있으면 신청할 수 없어요.</p>
                 </div>
                 <ErrorNotice error={error} />
                 <div className="v2-form__actions v41-stack">
@@ -85,7 +84,7 @@ export function ListingApplyClient({ id }: { id: string }) {
                 </div>
               </form>
             )}
-            <p className="v2-micro v2-mt12">신청 전에 센터 양도 조건과 남은 기간을 꼭 확인해 주세요. 신청만으로 돈이 오가지 않아요.</p>
+            <p className="v2-micro v2-mt12">신청해도 돈이 나가지 않아요. 센터 양도 조건과 남은 기간은 꼭 확인해 주세요.</p>
           </>
         );
       })()}

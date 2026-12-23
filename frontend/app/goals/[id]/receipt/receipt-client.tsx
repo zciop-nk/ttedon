@@ -57,17 +57,17 @@ export function GoalReceiptClient({ id }: { id: string }) {
         <DocRow k="확인 도구" v={n.toolsUsed === 0 ? "기록 없음" : `${n.toolsUsed}번 시도 · ${n.toolsOk}번 확인`} small={n.toolsFailed > 0 ? `확인하지 못한 기록 ${n.toolsFailed}건` : undefined} />
         <DocRow k="요청서" v={`${n.draftsPrepared}건 준비 · ${n.draftsApproved}건 승인`} />
         <DocRow k="지나온 기록" v={`${n.historyCount}건`} small={n.replans > 0 ? `계획을 ${n.replans}번 바꿨어요` : undefined} />
-        <DocRow k="만든 날" v={g.created_at ? formatDate(g.created_at) : "미기재"} />
+        <DocRow k="만든 날" v={g.created_at ? formatDate(g.created_at) : "없음"} />
       </div>
       <div className="v41-doc-foot">
-        <p className="v41-doc-fine">확인된 금액은 성격이 달라 하나로 더하지 않아요. ‘내 돈’ 요약에서 이용권·차용·환불을 분야별로 따로 봐 주세요.</p>
+        <p className="v41-doc-fine">금액은 종류가 달라서 더하지 않았어요. ‘내 돈’에서 하나씩 볼 수 있어요.</p>
         <span className="v41-doc-stamp">
           <Seal small={asOf ? formatDate(asOf).replace(/\s/g, "") : undefined}>{n.finished ? "완료 확인" : "진행 기록"}</Seal>
         </span>
       </div>
     </Paper>
     <DocNote face={n.finished ? "E23" : "E16"}>
-      {n.finished ? "끝까지 챙긴 기록만 적었어요. 승인한 요청서와 기록은 맡긴 일 화면에 그대로 남아요." : "아직 진행 중이에요. 완료되면 완료 도장이 찍히고 숫자가 마무리돼요."}
+      {n.finished ? "다 끝났어요. 승인한 요청서와 기록은 맡긴 일에 남아 있어요." : "아직 진행 중이에요. 끝나면 완료 도장을 찍어 드려요."}
     </DocNote>
 
     <div className="btn-row mt-20">

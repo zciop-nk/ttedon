@@ -126,7 +126,7 @@
 .td .task .steps i.on { background: var(--forest-700); }
 .td .task .steps em { margin-left: 8px; font-style: normal; font-size: 13px; color: var(--ink-3); }
 .td .mine { display: flex; align-items: center; justify-content: space-between; padding: 4px 0 12px; }
-.td .mine h2 { font-size: 24px; font-weight: 800; letter-spacing: -.035em; }
+.td .mine h2 { font-size: 24px; font-weight: 800; letter-spacing: -.02em; }
 .td .mine p { margin-top: 4px; font-size: 14px; color: var(--ink-3); }
 .td .mine img { width: 92px; }
 .td .danger { color: var(--red); }
@@ -166,7 +166,7 @@
 .td .dr-sheet { padding: 16px 0 4px; min-height: 196px; }
 .td .dr-sheet .hd { display: flex; justify-content: space-between; align-items: baseline; font-size: 14px; color: var(--ink-3); }
 .td .dr-sheet .hd b { font-size: 15px; color: var(--ink-2); }
-.td .dr-sheet .val { display: flex; align-items: center; gap: 8px; margin-top: 4px; font-size: 22px; font-weight: 800; letter-spacing: -.03em; color: var(--ink); overflow-wrap: anywhere; }
+.td .dr-sheet .val { display: flex; align-items: center; gap: 8px; margin-top: 4px; font-size: 22px; font-weight: 800; letter-spacing: -.02em; color: var(--ink); overflow-wrap: anywhere; }
 .td .dr-sheet .org { margin-top: 4px; font-size: 13px; color: var(--ink-3); }
 .td .dr-sheet .why { margin-top: 8px; font-size: 15px; line-height: 1.6; color: var(--ink-2); }
 .td .dr-sheet .act { display: flex; gap: 8px; margin-top: 16px; }
@@ -212,7 +212,7 @@
 .td .cc .h { display: block; font-size: 15px; }
 .td .cc.sum > div:not(.acts) { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-top: 10px; }
 .td .cc.sum div > span { font-size: 14px; color: var(--ink-3); } .td .cc.sum small { display: block; font-size: 13px; }
-.td .cc.sum strong { font-size: 22px; font-weight: 800; letter-spacing: -.035em; color: var(--ink); white-space: nowrap; }
+.td .cc.sum strong { font-size: 22px; font-weight: 800; letter-spacing: -.02em; color: var(--ink); white-space: nowrap; }
 .td .cc > p { margin-top: 10px; font-size: 13px; color: var(--ink-3); }
 .td .cc .acts { display: flex; gap: 20px; margin: 4px 0 -8px; }
 .td .cc .acts :is(a, button) { display: inline-flex; align-items: center; min-height: 44px; font-size: 14px; font-weight: 700; color: var(--forest-700); }
@@ -222,7 +222,7 @@
 .td .cc.list { padding: 4px 16px; }
 .td .cc.list > a { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 60px; padding: 10px 0; }
 .td .cc.list .t { flex: 1; min-width: 0; } .td .cc.list .t b, .td .cc.list .t > span { display: block; } .td .cc.list .t > span { font-size: 13px; color: var(--ink-3); }
-.td .cc.list .n { flex: none; font-size: 20px; font-weight: 800; letter-spacing: -.03em; } .td .cc.list small { margin-left: 2px; font-size: 13px; font-weight: 600; color: var(--ink-3); letter-spacing: 0; }
+.td .cc.list .n { flex: none; font-size: 20px; font-weight: 800; letter-spacing: -.02em; } .td .cc.list small { margin-left: 2px; font-size: 13px; font-weight: 600; color: var(--ink-3); letter-spacing: 0; }
 .td .cc .mini { display: block; height: 5px; margin-top: 6px; border-radius: 3px; background: #fff; } .td .cc .mini em { display: block; height: 100%; border-radius: 3px; background: var(--lime); }
 .td .cc.list .all { justify-content: center; min-height: 44px; font-size: 14px; font-weight: 700; color: var(--forest-700); }
 .td .trail { display: flex; align-items: center; gap: 4px; margin-top: 8px; font-size: 13px; color: var(--ink-3); } .td .trail svg.i { width: 16px; height: 16px; color: var(--forest-700); stroke-width: 3; filter: url(#crayon-soft); }
@@ -230,9 +230,9 @@
 /* ── 핵심 숫자: 화면마다 가장 중요한 값은 28px 이상 ── */
 .td .body .keys .kv { display: block; padding: 0 0 20px; border: 0; }
 .td .body .keys .kv .k { display: block; font-size: 14px; color: var(--ink-3); }
-.td .body .keys .kv .v { display: block; text-align: left; font-size: 30px; font-weight: 800; letter-spacing: -.035em; line-height: 1.25; color: var(--ink); }
+.td .body .keys .kv .v { display: block; text-align: left; font-size: 30px; font-weight: 800; letter-spacing: -.02em; line-height: 1.25; color: var(--ink); }
 .td .body .keys .kv .v small { margin-top: 4px; font-size: 14px; font-weight: 500; letter-spacing: 0; line-height: 1.5; color: var(--ink-3); }
-.td .body .fig { font-size: 28px; letter-spacing: -.035em; line-height: 1.3; } .td .body .fig small { font-size: 15px; letter-spacing: -.01em; }
+.td .body .fig { font-size: 28px; letter-spacing: -.02em; line-height: 1.3; } .td .body .fig small { font-size: 15px; letter-spacing: -.01em; }
 .td .answer { font-size: 16px; line-height: 1.6; font-weight: 500; } .td .answer strong { font-weight: 800; } .td .answer > div:first-child { font-weight: 600; }
 .td .chip { font-size: 13px; }
 
@@ -243,7 +243,7 @@
 .td .note .who img { width: 44px; }
 .td .note .tx { flex: 1; min-width: 0; }
 .td .note .open { display: block; width: 100%; text-align: left; }
-.td .note .open b { display: block; margin: 2px 0; font-size: 16px; line-height: 1.4; }
+.td .note .open b { display: block; margin: 2px 0; font-size: 16px; line-height: 1.5; }
 .td .note .open .sub { display: block; }
 .td .note .un { display: inline-block; width: 7px; height: 7px; margin-left: 6px; border-radius: 50%; background: var(--coral); vertical-align: middle; }
 .td .note .do { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
@@ -307,9 +307,9 @@ html[data-input="pointer"] :is(.td, .sj, .td-menu) :focus, html[data-input="poin
 .td :is(button, a, summary, label), .sj :is(button, a) { -webkit-tap-highlight-color: transparent; }
 
 @media (max-width: 359px) {
-  .td .tabbar a { font-size: 11px; letter-spacing: -.04em; }
+  .td .tabbar a { font-size: 12px; letter-spacing: -.02em; }
   .td .dr-sheet .act { flex-wrap: wrap; }
   .td .calm img { width: 92px; }
 }
 @media (prefers-reduced-motion: reduce) { .td-menu[open], .crayon path, .td .state img, .sj .sj-dd .dd-menu, .td .dr-mark.on, .td .talk-stage.listening .mic.big { animation: none; } .td .dr-paper { transition: none; } }
-.td .rowlink > .t b .danger { display: inline; font-size: 15px; line-height: 1.4; color: var(--red); }
+.td .rowlink > .t b .danger { display: inline; font-size: 15px; line-height: 1.5; color: var(--red); }

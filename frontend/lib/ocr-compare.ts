@@ -97,18 +97,18 @@ export function ocrStatusInfo(intake: { parser?: string; ocr_status?: string | n
   }
   if (status === "stub_text" || status == null) {
     return { label: "일부 글자만 자동으로 옮겼어요", tone: "amber", isRealOcr: false,
-      honest: "정해진 규칙으로 찾은 글자만 옮겼어요. 사진 속 글자를 읽은 건 아니에요." };
+      honest: "문서에서 찾은 글자만 옮겼어요. 사진 속 글자는 읽지 않았어요." };
   }
   if (status === "ocr_pending") {
     return { label: "사진 글자를 읽지 못했어요", tone: "coral", isRealOcr: false,
-      honest: "지금 서버는 사진 속 글자를 읽을 수 없어요. 읽은 척 채우지 않았으니 직접 입력해 주세요." };
+      honest: "지금은 사진 속 글자를 읽을 수 없어요. 직접 입력해 주세요." };
   }
   if (status === "unavailable") {
     return { label: "사진 글자를 읽지 못했어요", tone: "coral", isRealOcr: false,
-      honest: "글자를 읽는 기능이 이 서버에 연결되어 있지 않아요. 직접 입력해 주세요." };
+      honest: "지금은 글자를 읽을 수 없어요. 직접 입력해 주세요." };
   }
   return { label: "글자를 읽다가 멈췄어요", tone: "coral", isRealOcr: false,
-    honest: "글자를 읽지 못했어요. 다른 값으로 대신 채우지 않았어요. 다시 찍거나 직접 입력해 주세요." };
+    honest: "글자를 읽지 못했어요. 다시 찍거나 직접 입력해 주세요." };
 }
 
 /** 서버가 붙이는 안내 가운데 읽는 방식을 설명하는 말. 화면 위가 아니라 '어떻게 읽었나요?'에만 보여요. */

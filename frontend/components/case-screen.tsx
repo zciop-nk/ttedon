@@ -164,7 +164,7 @@ export function CaseScreen({ id }: { id: string }) {
 
   if (!data) return <ProductShell current="/cases" back="/" title="확인하는 중"><div className="td-case">
     {error ? feedback : <>
-      <Lead face="E07" title="내 이용권과 대조하고 있어요.">{slow ? "평소보다 오래 걸리고 있어요. 이 화면을 닫아도 계속 확인해요." : fallback ? "연결이 느려서 2초마다 다시 확인하고 있어요." : "끝난 단계만 표시해요. 닫아도 계속 확인해요."}</Lead>
+      <Lead face="E07" title="내 이용권과 맞춰 보고 있어요.">{slow ? "평소보다 오래 걸리고 있어요. 이 화면을 닫아도 계속 확인해요." : fallback ? "연결이 느려서 2초마다 다시 확인하고 있어요." : "끝난 단계만 표시해요. 닫아도 계속 확인해요."}</Lead>
       <section aria-label="확인 진행 상황" role="status"><TaskTimeline groups={[{ title: "끝낸 일", steps: events.filter((e) => STEPS.includes(e.step as typeof STEPS[number])).map((e) => ({ key: e.step, state: "done" as const, title: STEP_LABELS[STEPS.indexOf(e.step as typeof STEPS[number])] })) }]} /></section></>}
   </div></ProductShell>;
 
@@ -185,7 +185,7 @@ export function CaseScreen({ id }: { id: string }) {
     {data.supersedes_case_id && <CorrectionImpact caseId={id} />}
     {dead && <div className="guard amber mt-16"><div><b>전에 만든 요청서는 승인할 수 없어요.</b> 목표나 기록이 바뀌었어요. 같은 소식을 다시 넣으면 지금 기준으로 새로 준비해요.{changes.length > 0 && <><br />바뀐 것 · {changes.join(", ")}</>}<br />
       <Link className="link" href={`/notices/new?pass=${encodeURIComponent(data.pass_id)}`}>받은 소식 다시 넣기<TdIcon name="right" /></Link></div></div>}
-    {latestCase && !error && <div className="guard amber mt-16"><div><b>정정 공지로 다시 판단했어요.</b> 이 사건의 요청서는 더 이상 승인할 수 없어요.<br />
+    {latestCase && !error && <div className="guard amber mt-16"><div><b>정정 공지로 다시 판단했어요.</b> 이 사건의 요청서는 이제 승인할 수 없어요.<br />
       <button type="button" className="link" onClick={() => router.push(`/cases/${encodeURIComponent(latestCase)}`)}>최신 사건 확인하기<TdIcon name="right" /></button></div></div>}
   </>;
 
@@ -198,7 +198,7 @@ export function CaseScreen({ id }: { id: string }) {
       <ul>{data.checklist.map((item) => <li key={item}>{missingLabel(item)}</li>)}</ul>
       {!latestCase && <p className="help mt-8">새로 받은 공지나 자료는 아래 ‘자료 추가하기’에서 알려 주세요.</p>}
     </section>}
-    {hold && <p className="help mt-12">확인이 끝날 때까지 요청서를 만들지 않아요. 확인되지 않은 소식은 사실로 치지 않아요.</p>}
+    {hold && <p className="help mt-12">사실인지 확인될 때까지 요청서를 만들지 않아요.</p>}
     <div className="folds">
       <Fold title={hold ? "왜 보류했나요?" : "왜 알리지 않았나요?"}>
         <p className="p">{data.summary}</p>{changeConditions(data.reasons).map((x) => <p className="sub mt-8" key={x}>{x}</p>)}
@@ -235,7 +235,7 @@ export function CaseScreen({ id }: { id: string }) {
     </article>; })}
     <button type="button" className="btn sec" onClick={back}>확인 결과로 돌아가기</button>
     <div className="sj"><ApprovalSheet open={!!selected} busy={pending} onClose={() => setSelected(null)} title="모의 보낸 편지함에 저장할까요?" note={<><b>실제로 보내지 않아요.</b> {selected ? ROUTE_LABEL[selected.route] : ""} 제출은 직접 해 주세요.</>}
-      rows={selected ? [["보낼 곳", ROUTE_LABEL[selected.route]], ["금액", selected.route === "card_company" ? `${won(m?.remaining_installment_principal)} · 남은 할부` : `${won(m?.unused_value)} · 단순 환산`],
+      rows={selected ? [["보낼 곳", ROUTE_LABEL[selected.route]], ["금액", selected.route === "card_company" ? `${won(m?.remaining_installment_principal)} · 남은 할부` : `${won(m?.unused_value)} · 남은 횟수만큼`],
         ["근거", `${[...new Set(selected.citations?.map((c) => c.article))].slice(0, 2).join(" · ") || "없음"}${(selected.citations?.length ?? 0) > 2 ? ` 외 ${selected.citations!.length - 2}개` : ""}`], ["버전", checked[selected.draft_id] ? "다시 확인한 새 버전" : selected.supersedes_draft_id ? "고친 버전" : "처음 버전"]] : []}
       footer={<><Button variant="outline" disabled={pending} onClick={() => setSelected(null)}>돌아가기</Button><Button disabled={pending || !selected || !canApprove(selected) || over(selected)} onClick={() => selected && act(selected, "approve")}>{pending ? "저장 중…" : "승인하고 모의 저장"}</Button></>}>
       <details className="fold mt-12"><summary>본문 다시 보기</summary><div className="paper product-draft-body">{selected?.body}</div></details>
@@ -248,7 +248,7 @@ export function CaseScreen({ id }: { id: string }) {
     <Lead chip={DECISION_LABEL.ACTION} tone="coral" title={closure ? <>{josa(place, "이", "가")} 문을 닫아요.<br />내 이용권에 영향이 있어요.</> : data.summary} />
     {!dead && feedback}{corrected}
     <div className="keys">
-      <div className="kv"><span className="k">못 받은 수업 가치</span><span className="v num">{won(m?.unused_value)}<small>남은 {m?.remaining_sessions ?? "?"}회 · 단순 환산</small></span></div>
+      <div className="kv"><span className="k">못 받은 수업 가치</span><span className="v num">{won(m?.unused_value)}<small>남은 {m?.remaining_sessions ?? "?"}회 · 남은 횟수만큼</small></span></div>
       <div className="kv"><span className="k">앞으로 낼 할부</span><span className="v num">{m?.remaining_installment_principal == null ? "해당 없음" : won(m.remaining_installment_principal)}{m?.next_billing_on && <small>다음 청구 {formatDate(m.next_billing_on)}</small>}</span></div>
     </div>
     <p className="help">두 금액은 성격이 달라 더하지 않아요. 실제로 돌려받는 금액은 아직 정해지지 않았어요.</p>

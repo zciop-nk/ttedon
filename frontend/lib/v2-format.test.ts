@@ -40,5 +40,5 @@ test("횟수·D-day 표기: 모르는 값은 지어내지 않고 '모름'/미확
   assert.equal(dDayLabel(12), "D-12");
   assert.equal(dDayLabel(0), "오늘 만료");
   assert.equal(dDayLabel(-3), "3일 지남");
-  assert.equal(dDayLabel(null), "만료일 미확인");
+  assert.equal(dDayLabel(null), "만료일 모름");
 });

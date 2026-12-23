@@ -16,7 +16,7 @@ export const BASIS_LABEL: Record<EvidenceBasis, string> = {
 
 export const BASIS_NOTE: Record<EvidenceBasis, string> = {
   confirmed: "계약서 문구에서 확인한 내용이에요",
-  estimated: "문구가 없거나 단순 계산한 추정이에요",
+  estimated: "계산해서 추정한 값이에요",
   unknown: "확인하지 못했어요",
 };
 

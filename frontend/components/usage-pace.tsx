@@ -33,7 +33,7 @@ export function UsagePace({ p, today }: { p: Pass; today: string }) {
     <div className="field mt-16"><label htmlFor="per">일주일에 몇 번 갈 수 있을까요? <span className="dim">(가정)</span></label>
       <input id="per" type="range" min={1} max={7} step={1} value={per} aria-valuetext={`주 ${per}회`} onChange={(e) => setPer(Number(e.target.value))} />
       <div className="mp"><div className="ends" style={{ marginTop: 0 }}><span>주 1회</span><b>주 {per}회</b><span>주 7회</span></div></div></div>
-    <p className="sub mt-12">{need ? `주 ${need}회 가면 만료 전에 다 쓸 수 있어요.` : "매일 가도 만료 전에 다 쓰기 어려워요. 연장이나 이월이 되는지 물어보세요."} 예약 데이터가 연결되지 않아 실제로 예약되는 횟수는 몰라요.</p>
+    <p className="sub mt-12">{need ? `주 ${need}회 가면 만료 전에 다 쓸 수 있어요.` : "매일 가도 만료 전에 다 쓰기 어려워요. 연장이나 이월이 되는지 물어보세요."} 실제로 예약할 수 있는지는 센터에 확인해 주세요.</p>
     {pace && <p className="cap mt-8">지금까지의 기록으로는: {pace.message}{pace.basis ? ` (${pace.basis})` : ""}</p>}
   </Fold>;
 }

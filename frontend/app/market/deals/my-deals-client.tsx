@@ -31,7 +31,6 @@ export function MyDealsClient() {
   return (
     <V2Shell tab current="/market" back="/market" width="mid" title="내 거래">
       <header className="v2-pagehead">
-        <span className="v2-eyebrow">장터 · 내 거래</span>
         <h1 className="v2-h1">신청과 내 매물을 한곳에서 봐요</h1>
       </header>
 

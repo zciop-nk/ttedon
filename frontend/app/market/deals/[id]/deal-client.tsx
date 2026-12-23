@@ -40,7 +40,6 @@ export function MarketDealClient({ id }: { id: string }) {
   return (
     <V2Shell tab current="/market" back="/market/deals" width="mid" title="거래">
       <header className="v2-pagehead">
-        <span className="v2-eyebrow">장터 · 거래</span>
         <h1 className="v2-h1">{listing ? listingTitle(listing) : "거래 진행 상황"}</h1>
         {app && <p className="v2-lead">나는 {roleLabel(app.my_role)}예요{listing ? ` · ${listingWhere(listing)}` : ""}</p>}
       </header>
@@ -74,7 +73,7 @@ export function MarketDealClient({ id }: { id: string }) {
             <section className="v2-sec" aria-label="가격 합의">
               <h2 className="v2-h3">가격 합의</h2>
               {asking === null && !deal ? (
-                <p className="v2-p">{listing ? "희망가가 없는 매물이라 여기서 금액을 협의할 수 없어요. 거래 대화에서 금액을 정해 주세요." : "매물을 더 이상 볼 수 없어요."}</p>
+                <p className="v2-p">{listing ? "희망가가 없는 매물이에요. 금액은 거래 대화에서 정해 주세요." : "매물이 내려갔어요."}</p>
               ) : (
                 <>
                   {deal && <NegotiationView deal={deal} busy={busy} open={open} onAnswer={(ok) => act(() => v2Api.answerNegotiation(deal.negotiation_id, ok))} />}
@@ -84,7 +83,7 @@ export function MarketDealClient({ id }: { id: string }) {
                     ) : open ? (
                       <OfferForm asking={asking ?? 0} busy={busy} onOffer={(price) => act(() => v2Api.startNegotiation({ listing_id: app.listing_id, application_id: id, buyer_max_budget: price }))} />
                     ) : (
-                      <p className="v2-p">판매자가 공개를 멈췄거나 이미 넘어간 매물이라 새로 제안할 수 없어요.</p>
+                      <p className="v2-p">지금은 거래할 수 없는 매물이라 새로 제안할 수 없어요.</p>
                     )
                   )}
                 </>
@@ -95,10 +94,10 @@ export function MarketDealClient({ id }: { id: string }) {
           <ErrorNotice error={actionError} />
 
           <div className="v2-form__actions v41-stack">
-            {canHandover && <button type="button" className="v2-btn v2-btn--block" disabled={busy} onClick={goHandover}>{data.handover?.completed ? "인계 기록 보기" : "인계 단계로 가기"}</button>}
+            {canHandover && <button type="button" className="v2-btn v2-btn--block" disabled={busy} onClick={goHandover}>{data.handover?.completed ? "넘긴 기록 보기" : "이용권 넘기기"}</button>}
             <Link className="v2-btn v2-btn--outline v2-btn--block" href="/market/deals">내 거래로 돌아가기</Link>
           </div>
-          <p className="v2-micro v2-mt12">떼돈은 돈을 대신 받거나 보내지 않아요. 실제 양도 가능 여부·수수료·명의 변경은 센터의 최신 약관과 확인에 따라요.</p>
+          <p className="v2-micro v2-mt12">떼돈은 돈을 대신 받거나 보내지 않아요. 양도할 수 있는지, 수수료가 있는지는 센터에 꼭 확인해 주세요.</p>
         </>
       )}
     </V2Shell>
@@ -118,7 +117,7 @@ function OfferForm({ asking, busy, onOffer }: { asking: number; busy: boolean; o
       <div className="v2-field">
         <label className="v2-label" htmlFor="offer-price">제안할 금액 (원)</label>
         <input id="offer-price" className="v2-input" inputMode="numeric" value={text} maxLength={10} disabled={busy} placeholder={`희망가 ${formatKrw(asking)}`} onChange={(e) => setText(e.target.value.replace(/[^\d]/g, ""))} />
-        <p className="v2-help">제안한 금액은 판매자에게 보여요. 희망가와 제안 금액 사이에서 정해진 규칙으로 합의안을 계산해요. 합의안이 제안 금액보다 높을 수 있고, 마음에 들지 않으면 거절하면 돼요.</p>
+        <p className="v2-help">제안한 금액은 판매자에게 보여요. 희망가와 제안 금액 사이에서 합의안을 계산해 드려요. 제안보다 높을 수 있고, 마음에 안 들면 거절하면 돼요.</p>
         {over && <p className="v2-help v2-errtext" role="alert">희망가보다 높은 금액은 제안할 필요가 없어요.</p>}
       </div>
       <button type="submit" className="v2-btn v2-btn--block v2-mt8" disabled={busy || price <= 0 || over}>{busy ? "제안하는 중…" : "이 금액으로 제안하기"}</button>

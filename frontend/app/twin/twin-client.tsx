@@ -3,7 +3,7 @@
  * /twin — 돈의 디지털 트윈 + 사용 빈도 시뮬레이션.
  * - 분야별 분리 집계: 이용권 잔여가치·받을 차용금·갚을 차용금·환불 예정액·30일 만료 위험은
  *   서로 다른 돈이라 하나로 합산하지 않는다(서버 no_combined_total=true를 그대로 따른다).
- * - 시뮬레이션: current_pace / reduced / pause × 30/90일 손실(만료 소멸 예상)과
+ * - 시뮬레이션: current_pace / reduced / pause × 30/90일 손실(만료 사라질 횟수)과
  *   본전까지 필요한 주당 횟수, 대안(계속·휴회·양도·해지) 비교표.
  * - 생활 변화 시나리오(F02-04): 이직·이사·부상·출산·출장·육아 등 1~5종을 동시에 골라
  *   기준선(지금 속도) 대비 30일·60일·90일 손실을 다시 계산해 비교한다
@@ -14,6 +14,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { DisclaimerLine, LedgerCard, MoneyRow, SignalBadge, V2Shell } from "@/components/v2";
 import { SecHead, Sticker } from "@/components/td/v41";
+import { Select } from "@/components/ui/select";
 import {
   describeV2Error,
   v2Api,
@@ -36,10 +37,12 @@ import {
   LIFE_CHANGE_OPTIONS,
   MAX_LIFE_CHANGES,
   describeLifeDelta,
-  lifeOptionLabel,
-  previewCombinedFactor,
+  lifePercent,
+  lifeSteps,
   toggleLifeChange,
 } from "@/lib/life-scenario";
+import { api } from "@/lib/api";
+import { passTag } from "@/lib/today";
 import { dDayLabel, formatCount, formatDateKo, formatKrw, formatWeeklyUses } from "@/lib/v2-format";
 
 type SummaryState =
@@ -60,9 +63,9 @@ type LifeState =
   | { kind: "error"; error: V2ErrorInfo };
 
 const SCENARIO_META: { key: TwinScenarioName; label: string; hint: string }[] = [
-  { key: "current_pace", label: "지금 속도 그대로", hint: "×1" },
-  { key: "reduced", label: "절반으로 줄임", hint: "×0.5" },
-  { key: "pause", label: "잠시 멈춤", hint: "×0" },
+  { key: "current_pace", label: "지금 속도 그대로", hint: "평소의 100%" },
+  { key: "reduced", label: "절반으로 줄임", hint: "평소의 50%" },
+  { key: "pause", label: "잠시 멈춤", hint: "평소의 0%" },
 ];
 
 const PACE_SOURCE_LABEL: Record<string, string> = {
@@ -98,6 +101,13 @@ export function TwinClient() {
   const simAbort = useRef<AbortController | null>(null);
   const lifeAbort = useRef<AbortController | null>(null);
   const passIdRef = useRef("");
+  // 이름이 같은 이용권끼리 구분할 짧은 말(누구 것·결제 방법). 못 불러오면 이름만 보여 줘요.
+  const [tags, setTags] = useState<Record<string, string>>({});
+  useEffect(() => {
+    const ac = new AbortController();
+    api.passes(ac.signal).then((all) => { if (!ac.signal.aborted) setTags(Object.fromEntries(all.map((p) => [p.pass_id, passTag(p, all)]))); }).catch(() => {});
+    return () => ac.abort();
+  }, []);
 
   const simulate = useCallback((pid: string, weekly: string) => {
     if (!pid) return;
@@ -229,7 +239,7 @@ export function TwinClient() {
             <span className="v2-state__won">₩</span>
           </span>
           <h2>내 돈 기록을 불러오고 있어요</h2>
-          <p>이용권·차용금·환불 예정액을 분야별로 모으고 있어요.</p>
+          <p>내 돈을 모으고 있어요.</p>
         </div>
       )}
 
@@ -273,10 +283,10 @@ export function TwinClient() {
         return <>
           <div className="v41-strip-head">
             <Sticker tone="sun">진짜 받은 돈부터</Sticker>
-            <span className="v41-st-date num">기준일 {formatDateKo(summary.as_of) || "미확인"}</span>
+            <span className="v41-st-date num">기준일 {formatDateKo(summary.as_of) || "모름"}</span>
           </div>
 
-          <div className="v41-strip" role="group" aria-label="분야별 요약 — 합산하지 않아요">
+          <div className="v41-strip" role="group" aria-label="종류별 요약, 더하지 않은 금액">
             <div>
               <span className="v41-st-l">이용권 남은 가치</span>
               <b className="v41-st-v num">{valued(summary.passes_remaining_value) ? shortKrw(summary.passes_remaining_value.total_krw) : "—"}</b>
@@ -296,10 +306,10 @@ export function TwinClient() {
 
           <div className="v41-legend">
             <span><i className="chip forest sm">확정</i> 실제로 확인된 돈</span>
-            <span><i className="chip amber sm">추정</i> 남은 횟수 단순 환산</span>
+            <span><i className="chip amber sm">추정</i> 남은 횟수로 계산한 돈</span>
             <span><i className="chip blue sm">예정</i> 앞으로 갚거나 받을 돈</span>
           </div>
-          <p className="v41-legend-note">성격이 다른 금액이라 하나로 더하지 않았어요. 칸마다 따로 봐 주세요.</p>
+          <p className="v41-legend-note">종류가 다른 돈이라 더하지 않았어요.</p>
 
           <div className="v41-chips" role="group" aria-label="분야 고르기">
             {([["all", "전체"], ["passes", "이용권"], ["loans", "차용"], ["refunds", "환불"], ["risk", "만료 위험"]] as [FilterKey, string][]).map(([k, label]) => (
@@ -309,29 +319,29 @@ export function TwinClient() {
             ))}
           </div>
 
-          {shown.map((s, i) => {
+          {shown.map((s) => {
             const has = s.section.count > 0 && s.section.items.length > 0;
             const v = valued(s.section);
             return (
               <section key={`${s.key}-${s.title}`} className="v41-sec" aria-label={s.title}>
-                <SecHead num={String(i + 1).padStart(2, "0")} title={`${s.title} ${s.section.count}건`}
+                <SecHead title={`${s.title} ${s.section.count}건`}
                   right={has && v ? `합계 ${formatKrw(s.section.total_krw)}` : has ? "계산할 수 없어요" : undefined} />
                 {has ? <div className="v41-list">{s.items}</div> : <p className="v2-p v41-empty">{s.empty}</p>}
                 {has && s.section.basis && <p className="v2-micro v41-basis">{s.section.basis}</p>}
-                {has && <p className="v2-micro v41-ref">근거 번호:{" "}<span className="v2-ref">{s.section.record_ids.length ? s.section.record_ids.join(", ") : "없음"}</span></p>}
+                {has && <p className="v2-micro v41-ref">계산에 쓴 기록{" "}<span className="v2-ref">{s.section.record_ids.length ? s.section.record_ids.join(", ") : "없음"}</span></p>}
               </section>
             );
           })}
 
           <p className="v2-micro v41-sep">{summary.separation_note}</p>
-          <DisclaimerLine text="모든 금액은 남은 횟수 단순 환산 같은 (추정) 값이에요. 실제 환불액·양도 대금·청구액이 아니고, 서로 다른 분야를 합산하지 않아요." />
+          <DisclaimerLine text="추정 금액은 남은 횟수로 계산한 값이에요. 실제로 돌려받거나 내는 돈과 다를 수 있어요." />
 
           <section aria-labelledby="sim-title" className="v41-sim">
-            <SecHead num={String(shown.length + 1).padStart(2, "0")} title={<span id="sim-title">쓰는 만큼, 덜 쓰면 어떨까요</span>} right="(예상)" />
+            <SecHead title={<span id="sim-title">쓰는 만큼, 덜 쓰면 어떨까요</span>} right="(예상)" />
             {passes.length === 0 ? (
               <div className="v2-state">
                 <h2>미리 볼 이용권이 없어요</h2>
-                <p>이용권을 등록하면 자주 쓸 때·덜 쓸 때 30일·90일 뒤 달라지는 금액과 본전까지 필요한 주당 횟수를 보여 드려요.</p>
+                <p>이용권을 등록하면 얼마나 자주 가야 본전인지 알려 드려요.</p>
                 <Link className="v2-btn v2-btn--outline v2-btn--sm" href="/register">
                   이용권 등록하기
                 </Link>
@@ -341,13 +351,8 @@ export function TwinClient() {
                 <form className="v2-sim-controls" onSubmit={submitWeekly} noValidate>
                   <div className="v2-field">
                     <label className="v2-label" htmlFor="sim-pass">이용권</label>
-                    <select id="sim-pass" className="v2-select" value={passId} onChange={(e) => changePass(e.target.value)}>
-                      {passes.map((p) => (
-                        <option key={p.record_id} value={p.record_id}>
-                          {p.label} · {p.product_name}
-                        </option>
-                      ))}
-                    </select>
+                    <Select id="sim-pass" label="이용권" value={passId} onChange={changePass}
+                      options={passes.map((p) => ({ value: p.record_id, label: `${p.label} · ${p.product_name}`, description: tags[p.record_id] || undefined }))} />
                   </div>
                   <div className="v2-field">
                     <label className="v2-label" htmlFor="sim-weekly">주당 사용 횟수 (선택)</label>
@@ -359,7 +364,7 @@ export function TwinClient() {
                   </button>
                 </form>
                 <p className="v2-help">
-                  주당 사용 횟수를 비워 두면 계약일·사용 기록에서 계산해요. 기록이 부족하면 숫자를 지어내지 않고 ‘모름’으로 남겨요.
+                  비워 두면 사용 기록으로 계산해요. 기록이 부족하면 ‘모름’으로 나와요.
                 </p>
 
                 {simState.kind === "loading" && (
@@ -387,7 +392,6 @@ export function TwinClient() {
 
           {passes.length > 0 && (
             <LifeScenarioSection
-              sectionNum={String(shown.length + 2).padStart(2, "0")}
               passId={passId}
               selected={lifeSelected}
               state={lifeState}
@@ -439,8 +443,7 @@ function PassSection({ section }: { section: TwinSection<TwinPassItem> }) {
           sub={
             <>
               {it.remaining_sessions !== null ? `남은 ${formatCount(it.remaining_sessions)}회` : "남은 횟수 모름"} ·{" "}
-              {it.expires_on ? `${formatDateKo(it.expires_on)}까지 (${dDayLabel(it.days_left)})` : "만료일 미확인"} ·{" "}
-              <span className="v2-ref">근거 번호 {it.record_id}</span>
+              {it.expires_on ? `${formatDateKo(it.expires_on)}까지 (${dDayLabel(it.days_left)})` : "만료일 모름"}
             </>
           }
           amountKrw={it.value_krw}
@@ -461,8 +464,7 @@ function LoanSection({ section }: { section: TwinSection<TwinLoanItem> }) {
           label={it.label}
           sub={
             <>
-              상대 {it.counterparty_ref || "미확인"} · {it.due_on ? `${formatDateKo(it.due_on)}까지` : "기한 미확인"} ·{" "}
-              <span className="v2-ref">근거 번호 {it.record_id}</span>
+              상대 {it.counterparty_ref || "모름"} · {it.due_on ? `${formatDateKo(it.due_on)}까지` : "기한 모름"}
             </>
           }
           amountKrw={it.value_krw}
@@ -483,8 +485,8 @@ function RefundSection({ section }: { section: TwinSection<TwinRefundItem> }) {
           label={it.label}
           sub={
             <>
-              {it.expected_refund_on ? `${formatDateKo(it.expected_refund_on)} 예정` : "예정일 미확인"}
-              {it.status ? ` · ${it.status}` : ""} · <span className="v2-ref">근거 번호 {it.record_id ?? it.evidence_ref ?? "미확인"}</span>
+              {it.expected_refund_on ? `${formatDateKo(it.expected_refund_on)} 예정` : "예정일 모름"}
+              {it.status ? ` · ${it.status}` : ""}
             </>
           }
           amountKrw={it.value_krw}
@@ -505,8 +507,7 @@ function RiskSection({ section }: { section: TwinSection<TwinRiskItem> }) {
           label={it.label}
           sub={
             <>
-              만료 {formatDateKo(it.expires_on)} ({dDayLabel(it.days_left)}) · 남은 {formatCount(it.remaining_sessions)}회 ·{" "}
-              <span className="v2-ref">근거 번호 {it.record_id}</span>
+              만료 {formatDateKo(it.expires_on)} ({dDayLabel(it.days_left)}) · 남은 {formatCount(it.remaining_sessions)}회
             </>
           }
           amountKrw={it.value_krw}
@@ -526,7 +527,7 @@ function SimulationResult({ result, passId }: { result: TwinSimulateResult; pass
     return (
       <div className="v2-notice v2-mt12" role="alert">
         <b>계산 결과가 없어요</b>
-        <span>이 이용권의 미리보기를 받지 못했어요. 숫자를 지어내지 않았어요.</span>
+        <span>미리보기를 불러오지 못했어요. 다시 시도해 주세요.</span>
       </div>
     );
   }
@@ -544,10 +545,10 @@ function horizonCell(h: TwinHorizon, label: string) {
   }
   const sub =
     h.expires_within_horizon === true && h.expiring_sessions !== null
-      ? `만료 시 ${formatCount(h.expiring_sessions)}회 소멸 예상`
+      ? `만료되면 ${formatCount(h.expiring_sessions)}회가 사라져요`
       : h.expires_within_horizon === false
         ? `${label} 안 만료 없음`
-        : "만료일 미확인";
+        : "만료일 모름";
   return (
     <>
       <span className="v2-num">{formatKrw(h.unused_expiry_value_krw)}</span>
@@ -566,9 +567,9 @@ function SimulationView({ sim }: { sim: TwinPassSimulation }) {
         title={`${sim.business_name} · ${sim.product_name}`}
         meta={
           <>
-            <span>기준일 {formatDateKo(sim.as_of) || "미확인"}</span>
+            <span>기준일 {formatDateKo(sim.as_of) || "모름"}</span>
             <span>
-              {sim.expires_on ? `만료 ${formatDateKo(sim.expires_on)} (${dDayLabel(sim.days_left)})` : "만료일 미확인"}
+              {sim.expires_on ? `만료 ${formatDateKo(sim.expires_on)} (${dDayLabel(sim.days_left)})` : "만료일 모름"}
             </span>
             <span>
               남은 {sim.remaining_sessions !== null ? `${formatCount(sim.remaining_sessions)}회` : "모름"}
@@ -579,7 +580,7 @@ function SimulationView({ sim }: { sim: TwinPassSimulation }) {
         }
         footer={
           <>
-            <DisclaimerLine text="30일·90일 손실과 회수 금액은 모두 (예상) 추정이에요. 실제 환불·양도 대금·청구액이 아니며, 이 계산은 이용권 1개 기준이라 다른 이용권·차용금과 합산하지 않아요." />
+            <DisclaimerLine text="이용권 1개로 계산한 예상 금액이에요. 실제로 돌려받거나 내는 돈과 다를 수 있어요." />
             <div className="v2-altnotes">
               {sim.notes.map((n) => (
                 <p key={n} className="v2-micro">· {n}</p>
@@ -587,7 +588,7 @@ function SimulationView({ sim }: { sim: TwinPassSimulation }) {
             </div>
           </>
         }
-        closeMark="— 이용권 1개 기준 —"
+        closeMark="이용권 1개 기준"
       >
         <div className="v2-kv">
           <span className="v2-kv__k">지금 사용 속도</span>
@@ -603,8 +604,7 @@ function SimulationView({ sim }: { sim: TwinPassSimulation }) {
           <div className="v2-mt8">
             <table className="v2-table v2-table--stack">
               <caption>
-                손실은 만료일이 올 때 남은 횟수가 소멸하면 사라지는 (예상) 금액이에요. 만료일이나 사용 기록이 없으면 계산하지 않고
-                ‘계산할 수 없어요’로 둬요.
+                손실은 만료일까지 못 써서 사라지는 (예상) 금액이에요. 만료일이나 사용 기록이 없으면 계산할 수 없어요.
               </caption>
               <thead>
                 <tr>
@@ -674,11 +674,11 @@ function SimulationView({ sim }: { sim: TwinPassSimulation }) {
           <h3 className="v2-h3">본전 지키는 방법 비교 (90일 · 예상)</h3>
           <div className="v2-mt8">
             <table className="v2-table v2-table--stack">
-              <caption>대안별 90일 회수 추정액은 (예상)이며 확정된 환불·양도 대금이 아니에요. 휴회·양도·환불은 센터 확인이 필요해요.</caption>
+              <caption>90일 동안 지킬 수 있는 (예상) 금액이에요. 확정된 금액이 아니에요. 휴회·양도·환불은 센터에 확인해 주세요.</caption>
               <thead>
                 <tr>
                   <th scope="col">방법</th>
-                  <th scope="col" className="v2-num">90일 추정 회수 (예상)</th>
+                  <th scope="col" className="v2-num">90일 동안 지키는 돈 (예상)</th>
                   <th scope="col">확인 필요</th>
                 </tr>
               </thead>
@@ -689,17 +689,17 @@ function SimulationView({ sim }: { sim: TwinPassSimulation }) {
                       <span className="v2-cellmain">{alt.label}</span>
                       {alt.recommended && (
                         <span className="v2-listing__tags">
-                          <SignalBadge level="green" label="추정 회수 가장 큼" />
+                          <SignalBadge level="green" label="가장 많이 지켜요" />
                         </span>
                       )}
                       <span className="v2-cellsub">
                         {alt.basis}
                         {alt.id === "transfer"
-                          ? ` · 양도 수수료 ${alt.fee_known && alt.fee_krw !== null && alt.fee_krw !== undefined ? formatKrw(alt.fee_krw) : "미확인"}`
+                          ? ` · 양도 수수료 ${alt.fee_known && alt.fee_krw !== null && alt.fee_krw !== undefined ? formatKrw(alt.fee_krw) : "모름"}`
                           : ""}
                       </span>
                     </td>
-                    <td className="v2-num" data-label="90일 추정 회수 (예상)">
+                    <td className="v2-num" data-label="90일 동안 지키는 돈 (예상)">
                       {alt.estimated_recovery_krw !== null ? (
                         <span className="v2-num">{formatKrw(alt.estimated_recovery_krw)}</span>
                       ) : (
@@ -725,10 +725,7 @@ function SimulationView({ sim }: { sim: TwinPassSimulation }) {
 
 /* ───────────────────────── 생활 변화 시나리오 (F02-04 · E2-10-0045 · E2-09-0027) ───────────────────────── */
 
-const factorText = (value: number) => String(Math.round(value * 10000) / 10000);
-
 function LifeScenarioSection({
-  sectionNum,
   passId,
   selected,
   state,
@@ -737,7 +734,6 @@ function LifeScenarioSection({
   onToggle,
   onSubmit,
 }: {
-  sectionNum: string;
   passId: string;
   selected: string[];
   state: LifeState;
@@ -754,10 +750,9 @@ function LifeScenarioSection({
 
   return (
     <section aria-labelledby="life-title" className="v41-life">
-      <SecHead num={sectionNum} title={<span id="life-title">생활 변화가 생기면?</span>} right="(예상)" />
+      <SecHead title={<span id="life-title">생활 변화가 생기면?</span>} right="(예상)" />
       <p className="v2-p v41-life-lead">
-        이직·이사·부상처럼 이용 일정이 바뀌는 일이 생긴다고 가정해요. 지금 속도와 비교해 30일·60일·90일 뒤 사라질 수 있는
-        금액을 다시 계산해요. 여러 개를 함께 고를 수 있어요.
+        이직이나 이사로 덜 가게 되면 얼마를 못 쓰고 잃을지 미리 계산해 드려요. 여러 개를 골라도 돼요.
       </p>
 
       <fieldset className="v41-life-field">
@@ -777,15 +772,20 @@ function LifeScenarioSection({
                 onClick={() => onToggle(option.kind)}
               >
                 <span className="v41-life-opt__label">{option.label}</span>
-                <span className="v41-life-opt__factor num">×{option.factor}</span>
+                <span className="v41-life-opt__factor num">평소의 {lifePercent(option.factor)}</span>
               </button>
             );
           })}
         </div>
       </fieldset>
-      <p className="v2-micro v41-life-why">
-        ×숫자는 “이렇게 바뀐다고 가정”한 주당 이용 횟수 계수예요. 고른 계수는 서로 곱해져요(예: 부상 ×0.3 + 육아 ×0.6 → ×0.18).
-      </p>
+      <div className="v41-life-why">
+        <b>여러 개를 고르면 어떻게 계산하나요?</b>
+        <p>
+          두 번째 변화는 첫 번째로 바뀐 횟수에 다시 적용돼요. 주 5회 가던 사람이 이직으로 70%가 되면 3.5회,
+          거기서 육아로 60%가 되면 2.1회예요.
+        </p>
+        <p>퍼센트는 “이렇게 바뀐다고 가정”한 값이라 실제와 다를 수 있어요.</p>
+      </div>
 
       <div className="v41-life-picked" role="status" aria-live="polite">
         {selected.length === 0 ? (
@@ -793,8 +793,12 @@ function LifeScenarioSection({
         ) : (
           <>
             <b>{selected.length}가지 선택</b>
-            <span className="num">고른 계수 곱 ×{factorText(previewCombinedFactor(selected))}</span>
-            <span className="v41-life-picked__list">{selected.map((kind) => lifeOptionLabel(kind)).join(" · ")}</span>
+            <ol className="v41-life-steps">
+              <li>평소 <b className="num">100%</b></li>
+              {lifeSteps(selected).map((step) => (
+                <li key={step.kind}>{step.label} <b className="num">{step.percent}</b></li>
+              ))}
+            </ol>
           </>
         )}
       </div>
@@ -818,13 +822,13 @@ function LifeScenarioSection({
       </button>
       <p className="v2-help v41-life-help">
         {weeklyInUse !== undefined
-          ? `위 미리보기에서 입력한 주당 ${weeklyInUse}회를 지금 속도로 놓고 계산해요.`
-          : "주당 사용 횟수를 비워 두면 사용 기록·계약 경과일에서 계산한 지금 속도를 기준으로 삼아요."}
+          ? `위에서 적은 주 ${weeklyInUse}회를 기준으로 계산해요.`
+          : "비워 두면 지금까지의 사용 기록으로 계산해요."}
       </p>
 
       {loading && (
         <p className="v2-p v41-life-wait" role="status" aria-live="polite">
-          생활 변화를 반영한 30일·60일·90일 손실을 다시 계산하고 있어요.
+          다시 계산하고 있어요.
         </p>
       )}
 
@@ -853,7 +857,7 @@ function LifeScenarioResult({ result, passId }: { result: LifeScenariosResult; p
     return (
       <div className="v2-notice v2-mt12" role="alert">
         <b>계산 결과가 없어요</b>
-        <span>이 이용권의 생활 변화 시나리오를 받지 못했어요. 숫자를 지어내지 않았어요.</span>
+        <span>계산 결과를 불러오지 못했어요. 다시 시도해 주세요.</span>
       </div>
     );
   }
@@ -861,11 +865,11 @@ function LifeScenarioResult({ result, passId }: { result: LifeScenariosResult; p
   return (
     <div className="v41-life-result v2-mt12">
       <header className="v41-life-rhead">
-        <p className="v41-life-kicker">생활 변화 시나리오 · (예상)</p>
+        <p className="v41-life-kicker">생활이 바뀌면 · (예상)</p>
         <h3 className="v41-life-rtitle">{sim.product_name || "이용권"}</h3>
         <p className="v41-life-rmeta">
-          <span>기준일 {formatDateKo(sim.as_of) || "미확인"}</span>
-          <span>{sim.expires_on ? `만료 ${formatDateKo(sim.expires_on)} (${dDayLabel(sim.days_left)})` : "만료일 미확인"}</span>
+          <span>기준일 {formatDateKo(sim.as_of) || "모름"}</span>
+          <span>{sim.expires_on ? `만료 ${formatDateKo(sim.expires_on)} (${dDayLabel(sim.days_left)})` : "만료일 모름"}</span>
           <span>
             남은 {sim.remaining_sessions !== null ? `${formatCount(sim.remaining_sessions)}회` : "모름"}
             {sim.total_sessions !== null ? ` / 총 ${formatCount(sim.total_sessions)}회` : ""}
@@ -883,7 +887,7 @@ function LifeScenarioResult({ result, passId }: { result: LifeScenariosResult; p
         <div>
           <span className="v41-life-pace__k">생활 변화 후</span>
           <b className="num">{lifeWeeklyText(sim.changes_weekly_uses)}</b>
-          <small className="num">×{factorText(result.combined_weekly_factor)}</small>
+          <small className="num">평소의 {lifePercent(result.combined_weekly_factor)}</small>
         </div>
       </div>
       {sim.pace_basis && <p className="v2-micro">{sim.pace_basis}</p>}
@@ -892,7 +896,7 @@ function LifeScenarioResult({ result, passId }: { result: LifeScenariosResult; p
         {result.changes.map((change) => (
           <li key={change.kind}>
             <b>{change.label}</b>
-            <span className="num"> ×{factorText(change.weekly_factor)}</span>
+            <span className="num"> 평소의 {lifePercent(change.weekly_factor)}</span>
             {change.why && <span className="v41-life-applied__why"> · {change.why}</span>}
           </li>
         ))}
@@ -901,7 +905,7 @@ function LifeScenarioResult({ result, passId }: { result: LifeScenariosResult; p
       {sim.status !== "ok" ? (
         <div className="v2-notice v2-mt12" role="status">
           <b>계산할 수 없어요</b>
-          <span>{sim.message || "남은 횟수나 이용 속도를 알 수 없어 생활 변화 시나리오를 계산하지 않았어요."}</span>
+          <span>{sim.message || "남은 횟수나 이용 속도를 몰라서 계산할 수 없어요."}</span>
         </div>
       ) : (
         <>
@@ -914,11 +918,11 @@ function LifeScenarioResult({ result, passId }: { result: LifeScenariosResult; p
         </>
       )}
 
-      {result.note && <p className="v2-micro v41-life-note">· {result.note}</p>}
+      <p className="v2-micro v41-life-note">· 퍼센트는 “이렇게 바뀐다고 가정”한 값이에요. 실제 이용 속도는 달라질 수 있어요.</p>
       <p className="v2-micro v41-life-note">
-        · 30일·60일·90일 손실은 그 기간 안에 만료일이 올 때만 생겨요. 만료가 더 뒤라면 “만료 없음”으로 0원이에요.
+        · 그 기간 안에 만료되지 않으면 잃는 돈은 0원이에요.
       </p>
-      <DisclaimerLine text="모든 금액은 남은 횟수를 회당 가격으로 단순 환산한 (예상) 값이에요. 실제 환불·양도 대금·청구액이 아니고, 이 계산은 이용권 1개 기준이라 다른 이용권·차용금과 합산하지 않아요." />
+      <DisclaimerLine text="이용권 1개의 남은 횟수로 계산한 (예상) 금액이에요. 실제로 돌려받거나 내는 돈과 다를 수 있어요." />
     </div>
   );
 }
@@ -931,10 +935,10 @@ function LifeHorizonCard({ comparison }: { comparison: LifeScenarioComparison })
   const valueText = (h: TwinHorizon) => (h.unused_expiry_value_krw === null ? "계산할 수 없어요" : formatKrw(h.unused_expiry_value_krw));
   const subText = (h: TwinHorizon) => {
     if (h.expires_within_horizon === true && h.expiring_sessions !== null) {
-      return `만료 시 ${formatCount(h.expiring_sessions)}회 소멸 예상`;
+      return `만료되면 ${formatCount(h.expiring_sessions)}회가 사라져요`;
     }
     if (h.expires_within_horizon === false) return `${label} 안 만료 없음`;
-    return "만료일 미확인";
+    return "만료일 모름";
   };
   return (
     <article className="v41-life-hcard" data-direction={delta.tone} aria-label={`${label} 뒤 손실 비교`}>
@@ -942,7 +946,7 @@ function LifeHorizonCard({ comparison }: { comparison: LifeScenarioComparison })
         <b className="num">{label} 뒤</b>
         <span className="v41-life-delta">
           {delta.headline}
-          {delta.sessions && <small className="num">소멸 예상 {delta.sessions}</small>}
+          {delta.sessions && <small className="num">사라질 횟수 {delta.sessions}</small>}
         </span>
       </header>
       <dl className="v41-life-rows">

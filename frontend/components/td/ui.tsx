@@ -5,7 +5,7 @@ import { TdIcon } from "./icon";
 
 export const FACE: Record<string, [string, string]> = {
   E01: ["출동", "첫 만남 · 시작"], E02: ["윙크", "도발 · 유머"], E03: ["신남", "첫 결실 · 저장 후"], E04: ["미소", "이해했어요"],
-  E05: ["수줍음", "칭찬"], E06: ["궁금", "자료 선택"], E07: ["집중", "읽는 중 · 대조"], E08: ["놀람", "반전 발견"],
+  E05: ["수줍음", "칭찬"], E06: ["궁금", "자료 선택"], E07: ["집중", "읽는 중"], E08: ["놀람", "반전 발견"],
   E09: ["고민", "비교 중"], E10: ["느긋", "여유 · 빈 상태"], E11: ["낮잠", "조용한 홈 · SILENT"], E12: ["탐색", "검색 · 돋보기"],
   E13: ["걱정", "보안 · 안내"], E14: ["갸웃", "다시 확인"], E15: ["인사", "마무리 · 이름"], E16: ["대기", "응답 대기"],
   E17: ["결심", "검토 시작 · 진지"], E18: ["반전", "브랜드 돌파"], E19: ["안도", "복구 성공"], E20: ["감사", "관심사"],
@@ -69,4 +69,4 @@ export function Bar({ ratio }: { ratio: number }) {
   return <div className="bar"><i style={{ width: `${Math.max(0, Math.min(1, ratio)) * 100}%` }} /></div>;
 }
 
-export const man = (won?: number | null) => won == null ? "미확인" : won >= 10000 && won % 10000 === 0 ? `${(won / 10000).toLocaleString("ko-KR")}만 원` : `${won.toLocaleString("ko-KR")}원`;
+export const man = (won?: number | null) => won == null ? "모름" : won >= 10000 && won % 10000 === 0 ? `${(won / 10000).toLocaleString("ko-KR")}만 원` : `${won.toLocaleString("ko-KR")}원`;

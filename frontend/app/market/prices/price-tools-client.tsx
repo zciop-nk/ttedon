@@ -8,6 +8,7 @@ import { ProductShell } from "@/components/product-shell";
 import { Failed, Loading, useAction, useServer } from "@/components/td/state";
 import { Guard } from "@/components/td/ui";
 import { AmountField, DateField, amountOf, todayKst } from "@/components/ui/fields";
+import { Select } from "@/components/ui/select";
 import { request } from "@/lib/api";
 import {
   alertCondition, alertStatus, downloadFile, failText, reportStatus,
@@ -50,9 +51,8 @@ export function PriceToolsClient() {
       <section className="mt-16" aria-label="업종과 지역">
         <div className="field">
           <label htmlFor="pt-industry">업종</label>
-          <select id="pt-industry" className="inp" value={industry} onChange={(e) => setIndustry(e.target.value)}>
-            {INDUSTRIES.map((x) => <option key={x}>{x}</option>)}
-          </select>
+          <Select id="pt-industry" label="업종" value={industry} onChange={setIndustry}
+            options={INDUSTRIES} />
         </div>
         <div className="field mt-12">
           <label htmlFor="pt-region">지역 (시·구)</label>
@@ -87,7 +87,7 @@ export function PriceToolsClient() {
             </ul>
             {data.alerts.some((a) => a.status === "watching") && <button type="button" className="btn sec sm mt-12" disabled={!!busy} onClick={() => act("alerts", "check", async () => {
               const out = await post<{ reached_count: number }>("/api/market/price-alerts/evaluate", {});
-              return out.reached_count ? `목표 가격에 도달한 알림이 ${out.reached_count}건 있어요.` : "지켜보는 알림은 아직 목표 가격이 아니에요.";
+              return out.reached_count ? `원하는 가격이 된 알림이 ${out.reached_count}건 있어요.` : "지켜보는 알림은 아직 목표 가격이 아니에요.";
             })}>{busy === "check" ? "확인하는 중…" : "지금 가격 확인하기"}</button>}
           </>}
           <p className="cap mt-8">가격을 새로 남기거나 &lsquo;지금 가격 확인하기&rsquo;를 누르면 바로 비교해요.</p>
@@ -95,7 +95,7 @@ export function PriceToolsClient() {
 
         <section aria-labelledby="pt-unit">
           <h2 className="grp" id="pt-unit">하루 단가 비교</h2>
-          <p className="sub">기간제 이용권 가격을 만료일(또는 이용 기간)과 함께 적어, 하루 단가가 주변 시세보다 싼지 비교해요.</p>
+          <p className="sub">가격과 만료일을 적으면, 하루에 얼마인지 주변 시세와 비교해 드려요.</p>
           <UnitPriceCheck industry={industry} region={place} />
         </section>
 
@@ -103,7 +103,7 @@ export function PriceToolsClient() {
           <h2 className="grp" id="pt-add">본 가격 남기기</h2>
           <PriceForm disabled={!!busy || !place} busy={busy === "price"} onSubmit={(kind, body) => act("add", "price", async () => {
             await post(kind === "public" ? "/api/market/price-samples" : "/api/market/price-reports", { industry, region: place, ...body });
-            return kind === "public" ? "공개 가격으로 저장했어요. 내 시세에 바로 들어가요." : "들은 가격으로 저장했어요. 확인된 가격이 아니라 시세에는 넣지 않아요.";
+            return kind === "public" ? "저장했어요. 내 시세에 바로 넣었어요." : "저장했어요. 들은 가격이라 시세에는 넣지 않았어요.";
           })} />
           {!place && <p className="cap mt-8">먼저 위에서 지역을 적어 주세요.</p>}
           <Result at="add" note={note} />
@@ -140,7 +140,7 @@ export function PriceToolsClient() {
                 <li key={v.vendor_id} className="rowlink">
                   <span className="t"><b>{[v.name, v.branch].filter(Boolean).join(" ")}</b>
                     <span>{v.industry} · {v.region} {v.district}</span>
-                    <span>{v.business_status_checked ? `사업자 상태: ${v.business_status_label}` : "사업자 상태 미확인"}</span></span>
+                    <span>{v.business_status_checked ? `사업자 상태: ${v.business_status_label}` : "사업자 상태 모름"}</span></span>
                 </li>
               ))}
             </ul>
@@ -196,7 +196,7 @@ function UnitPriceCheck({ industry, region }: { industry: string; region: string
   return (
     <form onSubmit={(e: FormEvent) => { e.preventDefault(); if (ready) check(); }}>
       <AmountField id="up-price" className="mt-12" label="이용권 가격" value={price} onChange={setPrice} max={100_000_000} placeholder="예: 300,000" />
-      <DateField id="up-exp" className="mt-12" label="만료일 (선택)" value={expiresOn} onChange={setExpiresOn} help="기간권의 남은 기간을 알면 하루 단가를 계산해요." />
+      <DateField id="up-exp" className="mt-12" label="만료일 (선택)" value={expiresOn} onChange={setExpiresOn} help="남은 기간을 알면 하루에 얼마인지 계산해 드려요." />
       {!expiresOn && <div className="field mt-12"><label htmlFor="up-days">또는 이용 기간 (일)</label>
         <input id="up-days" className="inp num" inputMode="numeric" value={durationDays} maxLength={4} placeholder="예: 30"
           onChange={(e) => setDurationDays(e.target.value.replace(/\D/g, ""))} /></div>}

@@ -70,7 +70,7 @@ export function PreventionPanel({ passId }: { passId: string }) {
       </div>
       {r.detail && <p className="sub mt-4">{r.detail}</p>}
       {r.basis && <p className="cap mt-4">근거 · {easyDates(r.basis)}</p>}
-      {r.projected_unused_sessions != null && <p className="cap mt-4">못 쓸 수 있는 횟수 약 {r.projected_unused_sessions}회{r.projected_unused_value != null ? ` · 단순 환산 ${wonKrw(r.projected_unused_value)}` : ""}</p>}
+      {r.projected_unused_sessions != null && <p className="cap mt-4">못 쓸 수 있는 횟수 약 {r.projected_unused_sessions}회{r.projected_unused_value != null ? ` · 약 ${wonKrw(r.projected_unused_value)}` : ""}</p>}
     </div>)}
 
     <h3 className="lbl-s">가까운 마감일</h3>
@@ -85,7 +85,7 @@ export function PreventionPanel({ passId }: { passId: string }) {
         <b>{d.label}</b> · {formatDate(d.date!)} ({dDayLabel(d.days_left)}){d.basis || d.derivation ? <span className="cap"> — {easyDates(d.derivation ?? d.basis ?? "")}</span> : null}
       </li>)}</ul>
     </details>}
-    {unconfirmed.length > 0 && <p className="cap mt-8">날짜를 모르는 항목 {unconfirmed.length}개는 추측하지 않고 확인 필요로 뒀어요.</p>}
+    {unconfirmed.length > 0 && <p className="cap mt-8">날짜를 모르는 항목 {unconfirmed.length}개는 아직 확인이 필요해요.</p>}
 
     <h3 className="lbl-s">내게 불리할 수 있는 조항</h3>
     {plan.unfavorable_clauses.length === 0
@@ -103,6 +103,6 @@ export function PreventionPanel({ passId }: { passId: string }) {
     </li>)}</ul>}
 
     <button type="button" className="btn sec mt-12" disabled={busy} onClick={recompute}>{busy ? "다시 계산하고 있어요…" : "지금 다시 계산"}</button>
-    <p className="cap mt-8">{plan.state?.checked_on ? `마지막 확인 ${formatDate(plan.state.checked_on)}` : "아직 다시 계산한 기록이 없어요"} · 조건이 바뀐 경우에만 알림을 만들어요. 외부로 보내거나 결제를 바꾸지 않아요.</p>
+    <p className="cap mt-8">{plan.state?.checked_on ? `마지막 확인 ${formatDate(plan.state.checked_on)}` : "아직 다시 계산한 기록이 없어요"} · 바뀐 게 있을 때만 알려 드려요.</p>
   </Fold>;
 }

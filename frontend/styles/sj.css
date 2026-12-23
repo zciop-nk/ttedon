@@ -54,7 +54,7 @@
   font-size: clamp(24px, 3.4vw, 28px);
   line-height: 1.32;
   font-weight: 700;
-  letter-spacing: -0.03em;
+  letter-spacing: -.02em;
   margin: 0;
 }
 .sj-title {
@@ -83,7 +83,7 @@
 }
 .sj-caption {
   font-size: 13px;
-  line-height: 1.45;
+  line-height: 1.5;
   color: var(--ink-sub);
 }
 .sj-mute {
@@ -238,7 +238,7 @@
   display: block;
   font-size: 28px;
   line-height: 1.15;
-  letter-spacing: -0.03em;
+  letter-spacing: -.02em;
   color: var(--brand);
   font-weight: 700;
   font-variant-numeric: tabular-nums;
@@ -518,7 +518,7 @@
   justify-content: center;
   gap: 3px;
   height: 52px;
-  font-size: 11.5px;
+  font-size: 12px;
   font-weight: 500;
   color: var(--ink-mute);
   text-decoration: none;
@@ -618,7 +618,7 @@
   background: var(--surface);
   text-align: left;
   font-size: 16px;
-  line-height: 1.45;
+  line-height: 1.5;
   cursor: pointer;
 }
 .sj-dd > button > span {
@@ -805,7 +805,7 @@
   position: relative;
   text-align: center;
   font-size: 13.5px;
-  line-height: 1.45;
+  line-height: 1.5;
 }
 .sj-timeline li::before {
   content: "";
@@ -921,7 +921,7 @@
   border-radius: 50%;
   background: var(--ink);
   color: var(--surface);
-  font-size: 11.5px;
+  font-size: 12px;
   font-weight: 700;
   align-items: center;
   justify-content: center;
@@ -959,7 +959,7 @@ button.sj-note:hover {
   gap: 4px;
   margin: 0 0 4px;
   font-size: 16px;
-  line-height: 1.4;
+  line-height: 1.5;
 }
 .sj-note p {
   margin: 0;

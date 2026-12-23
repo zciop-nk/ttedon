@@ -141,19 +141,19 @@
   min-height: 44px;
   font-size: 20px;
   font-weight: 800;
-  letter-spacing: -0.04em;
+  letter-spacing: -.02em;
   color: var(--v2-ink);
   text-decoration: none;
 }
 .v2-brand__badge {
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 700;
   letter-spacing: 0;
   color: var(--v2-brand);
   background: var(--v2-brand-tint);
   border-radius: 999px;
   padding: 2px 6px;
-  line-height: 1.3;
+  line-height: 1.5;
 }
 .v2-appbar__where {
   margin-left: auto;
@@ -210,17 +210,17 @@
   font-size: 24px;
   line-height: 1.36;
   font-weight: 700;
-  letter-spacing: -0.03em;
+  letter-spacing: -.02em;
 }
 .v2-h2 {
   font-size: 20px;
   line-height: 1.4;
   font-weight: 700;
-  letter-spacing: -0.025em;
+  letter-spacing: -.02em;
 }
 .v2-h3 {
   font-size: 17px;
-  line-height: 1.4;
+  line-height: 1.45;
   font-weight: 700;
   letter-spacing: -0.02em;
 }
@@ -242,12 +242,12 @@
 }
 .v2-micro {
   font-size: 12px;
-  line-height: 1.45;
+  line-height: 1.5;
   color: var(--v2-ink-3);
 }
 .v2-num {
   font-variant-numeric: tabular-nums;
-  letter-spacing: -0.035em;
+  letter-spacing: -.02em;
 }
 .v2-sec {
   margin-top: 28px;
@@ -504,7 +504,7 @@
   flex: none;
   padding: 1px 6px;
   border-radius: 4px;
-  font-size: 11.5px;
+  font-size: 12px;
   font-weight: 700;
   line-height: 1.5;
   letter-spacing: 0;
@@ -517,9 +517,7 @@
 .v2-basis--estimated {
   background: var(--v2-amber-100);
   color: var(--v2-hold);
-  border: 1px dashed #b7871a;
-  text-decoration: underline dashed #b7871a;
-  text-underline-offset: 2px;
+  border: 1px solid #d9b765;
 }
 .v2-basis--unknown {
   background: var(--v2-line-2);
@@ -550,7 +548,7 @@
   gap: 4px 6px;
   font-size: 15px;
   font-weight: 600;
-  line-height: 1.45;
+  line-height: 1.5;
   color: var(--v2-ink);
 }
 .v2-mrow__sub {
@@ -590,7 +588,7 @@
 }
 .v2-mrow--lg .v2-mrow__amount {
   font-size: 22px;
-  letter-spacing: -0.035em;
+  letter-spacing: -.02em;
 }
 
 /* ── LedgerCard (C-1~C-3: 장부 괘선 · 영수증 리듬 · 확인 도장) ── */
@@ -617,7 +615,7 @@
   min-width: 0;
 }
 .v2-ledger__doctitle {
-  font-size: 11.5px;
+  font-size: 12px;
   font-weight: 700;
   letter-spacing: 0.06em;
   color: var(--v2-ink-3);
@@ -627,7 +625,7 @@
   font-size: 20px;
   line-height: 1.35;
   font-weight: 700;
-  letter-spacing: -0.025em;
+  letter-spacing: -.02em;
 }
 .v2-ledger__meta {
   display: flex;
@@ -653,7 +651,7 @@
 }
 .v2-ledger__total .v2-mrow__amount {
   font-size: 24px;
-  letter-spacing: -0.035em;
+  letter-spacing: -.02em;
 }
 .v2-ledger__foot {
   margin-top: 14px;
@@ -671,7 +669,7 @@
   padding-top: 10px;
   border-top: 1px dotted var(--v2-line-strong);
   text-align: center;
-  font-size: 11px;
+  font-size: 12px;
   letter-spacing: 0.14em;
   color: var(--v2-ink-3);
 }
@@ -722,7 +720,7 @@
   border-width: 2px;
 }
 .v2-seal--sm .v2-seal__text {
-  font-size: 11px;
+  font-size: 12px;
 }
 .v2-seal--sm .v2-seal__date {
   font-size: 8.5px;
@@ -812,7 +810,7 @@
   font-size: 20px;
   line-height: 1.4;
   font-weight: 700;
-  letter-spacing: -0.025em;
+  letter-spacing: -.02em;
 }
 .v2-state p {
   max-width: 420px;
@@ -839,7 +837,7 @@
   border-radius: var(--v2-r-md);
   background: var(--v2-card);
   font-size: 14px;
-  line-height: 1.45;
+  line-height: 1.5;
   color: var(--v2-ink-2);
 }
 .v2-step__dot {
@@ -851,7 +849,7 @@
   border: 1.5px solid var(--v2-line-strong);
   border-radius: 50%;
   color: var(--v2-ink-3);
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 700;
 }
 .v2-step__tx {
@@ -926,7 +924,7 @@
   margin-top: 4px;
   font-size: 16px;
   font-weight: 600;
-  line-height: 1.45;
+  line-height: 1.5;
   color: var(--v2-ink);
 }
 .v2-item__summary {
@@ -970,7 +968,7 @@
   border-radius: 4px;
   background: var(--v2-line-2);
   color: var(--v2-ink-3);
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
 }
@@ -1013,7 +1011,7 @@
   font-size: 34px;
   line-height: 1.2;
   font-weight: 800;
-  letter-spacing: -0.035em;
+  letter-spacing: -.02em;
   color: var(--v2-ink);
   font-variant-numeric: tabular-nums;
 }
@@ -1109,7 +1107,7 @@
   display: block;
   font-size: 12px;
   font-weight: 400;
-  line-height: 1.45;
+  line-height: 1.5;
   color: var(--v2-ink-3);
   white-space: normal;
 }
@@ -1218,7 +1216,7 @@
 }
 .v2-twin-sec__total .v2-mrow__amount {
   font-size: 24px;
-  letter-spacing: -0.035em;
+  letter-spacing: -.02em;
 }
 .v2-twin-items {
   margin-top: 4px;
@@ -1240,7 +1238,7 @@
   font-size: 15px;
 }
 .v2-ref {
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 500;
   color: var(--v2-ink-4);
   font-variant-numeric: tabular-nums;
@@ -1260,12 +1258,19 @@
 }
 @media (min-width: 600px) {
   .v2-sim-controls {
-    grid-template-columns: minmax(0, 1.4fr) minmax(0, 0.8fr) auto;
+    /* 이용권은 이름이 길어 한 줄을 다 쓰고, 횟수와 버튼을 그 아래 나란히 둬요. */
+    grid-template-columns: minmax(0, 1fr) auto;
     align-items: end;
+  }
+}
+@media (min-width: 600px) {
+  .v2-sim-controls > .v2-field:first-child {
+    grid-column: 1 / -1;
   }
 }
 .v2-sim-controls .v2-btn {
   width: 100%;
+  min-height: 52px;
 }
 .v2-kv {
   display: flex;
@@ -1364,7 +1369,7 @@
 .v2-listing__name {
   font-size: 16px;
   font-weight: 700;
-  line-height: 1.4;
+  line-height: 1.5;
   color: var(--v2-ink);
 }
 .v2-listing__meta {
@@ -1390,12 +1395,12 @@
   line-height: 1.35;
   color: var(--v2-ink);
   font-variant-numeric: tabular-nums;
-  letter-spacing: -0.035em;
+  letter-spacing: -.02em;
   white-space: nowrap;
 }
 .v2-price__label {
   display: block;
-  font-size: 11.5px;
+  font-size: 12px;
   font-weight: 600;
   letter-spacing: 0;
   color: var(--v2-ink-3);

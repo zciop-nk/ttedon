@@ -7,14 +7,14 @@ const base: UnitComparison = { own: 9000, status: "ok", market_median: 10000, sa
 test("하루 단가가 시세보다 싸면 비율을 보여 준다", () => {
   assert.equal(unitCompareText({ ...base, position: "below_median", diff_from_median_pct: -10 }), "시세 10,000원보다 10% 싸요");
   assert.equal(unitCompareText({ ...base, own: 12000, market_median: 10000, position: "above_median", diff_from_median_pct: 20 }), "시세 10,000원보다 20% 비싸요");
-  assert.equal(unitCompareText({ ...base, own: 10000, position: "at_median", diff_from_median_pct: 0 }), "시세 중앙값 10,000원과 같아요");
+  assert.equal(unitCompareText({ ...base, own: 10000, position: "at_median", diff_from_median_pct: 0 }), "시세 10,000원과 같아요");
 });
 
 test("표본 3건 미만이면 중앙값만 참고로 말한다", () => {
   const text = unitCompareText({ own: 9000, status: "sample_too_small", market_median: 10000, sample_count: 1 });
-  assert.match(text, /참고 중앙값 10,000원/);
-  assert.match(text, /표본 1건/);
-  assert.equal(unitCompareText({ own: 9000, status: "insufficient_data", market_median: null, sample_count: 0 }), "비교할 표본이 아직 없어요");
+  assert.match(text, /보통 10,000원/);
+  assert.match(text, /모인 가격 1건/);
+  assert.equal(unitCompareText({ own: 9000, status: "insufficient_data", market_median: null, sample_count: 0 }), "아직 비교할 가격이 없어요");
   assert.equal(unitCompareText({ own: null, status: "not_computed", market_median: null, sample_count: 0 }), "계산할 수 없어요");
 });
 

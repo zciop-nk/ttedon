@@ -2,7 +2,7 @@
 /**
  * /market/vendors/compare — 업체 비교 (F03-07).
  * GET /api/market/vendors/compare?industry=... 또는 ?vendor_ids=a&vendor_ids=b.
- * 같은 업종 업체만 나란히 비교하고, 가격 표본이 3건 미만인 업체는 순위를 매기지 않아요.
+ * 같은 업종 업체만 나란히 비교하고, 모인 가격이 3건 미만인 업체는 순위를 매기지 않아요.
  */
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
@@ -76,7 +76,7 @@ export function VendorCompareClient() {
   return (
     <ProductShell current="/market" back="/market" title="업체 비교">
       <p className="p mt-8">
-        같은 업종 업체를 나란히 놓고 가격 표본·양도 매물·내 이용권을 비교해요. 가격 표본이 3건 미만인 업체는 중앙값만 보여 주고 순위를 매기지 않아요.
+        같은 업종 업체의 가격과 매물을 나란히 비교해요. 모인 가격이 3건보다 적으면 순위를 매기지 않아요.
       </p>
 
       {loadErr && (
@@ -87,7 +87,7 @@ export function VendorCompareClient() {
       {vendors === null && !loadErr && <p className="sub mt-12" role="status">업체 목록을 불러오고 있어요.</p>}
       {vendors !== null && vendors.length === 0 && (
         <State face="E10" title="비교할 업체가 아직 없어요" action={<Link className="btn pri" href="/market/prices">가격·업체 남기러 가기</Link>}>
-          먼저 업체 마스터에 같은 업종 업체를 등록하면 여기서 나란히 비교할 수 있어요.
+          같은 업종 업체를 먼저 저장해 주세요. 여기서 나란히 비교해 드릴게요.
         </State>
       )}
 
@@ -106,7 +106,7 @@ export function VendorCompareClient() {
 
           <section className="mt-16" aria-labelledby="vc-pick">
             <h2 className="grp" id="vc-pick">{industry} 업체 중에서 고르기</h2>
-            <p className="help">최대 {MAX_PICK}개 업체까지 고를 수 있어요. 고르지 않으면 같은 업종 전체(최대 8개)를 비교해요.</p>
+            <p className="help">최대 {MAX_PICK}개까지 고를 수 있어요. 고르지 않으면 최대 8개를 비교해요.</p>
             <div className="pt-vendor-pick" role="group" aria-label="비교할 업체 고르기">
               {sameIndustry.map((v) => (
                 <label key={v.vendor_id} className="pt-vendor-check">
@@ -171,7 +171,7 @@ export function VendorCompareClient() {
                           <span className="pt-cmp-name">{vendorTitle(v)}</span>
                           <span className="pt-cmp-badges">
                             <Chip tone={v.rankable ? "forest" : "line"} sm>
-                              {v.rankable ? "가격 순위 가능" : "표본 부족"}
+                              {v.rankable ? "가격 순위 가능" : "가격이 적어요"}
                             </Chip>
                           </span>
                           <span className="pt-cmp-sub">
@@ -205,7 +205,7 @@ export function VendorCompareClient() {
                         <span className="v">{v.business_status_label}{v.business_status_checked ? "" : " (확인 안 됨)"}</span>
                       </div>
                       <div className="v41-doc-row">
-                        <span className="k">가격 표본</span>
+                        <span className="k">모인 가격</span>
                         <span className="v">
                           {v.price.count}건
                           <small>

@@ -41,10 +41,10 @@ export function LoanTalk({ v, onChange }: { v: LoanView; onChange: () => void })
       {(Object.keys(GOAL) as (keyof typeof GOAL)[]).map((k) => <button key={k} type="button" disabled={busy} aria-pressed={goal === k}
         onClick={() => go(() => v15.loanGoal(v.loan.loan_id, v.preference.reminder, goal === k ? null : k, v.preference.version, v.preference.tone), () => goal === k ? "목표를 지웠어요." : `목표를 '${GOAL[k]}'로 저장했어요.`)}>{GOAL[k]}</button>)}
     </div>
-    <p className="help">고른 목표만 판단에 써요. 고르지 않으면 추천을 만들지 않아요.</p>
+    <p className="help">목표를 고르면 거기에 맞춰 추천해 드려요.</p>
     <div className="field mt-16"><label htmlFor="loan-msg">받은 말 붙여 넣기</label>
       <textarea id="loan-msg" className="inp" rows={3} maxLength={500} value={text} disabled={busy} placeholder="예: 2월 25일로 갚는 날짜를 바꿀 수 있을까?" onChange={(e) => setText(e.target.value)} />
-      <p className="help">상환일을 바꾸자는 요청과 날짜만 읽어요. 금액·이자 말은 약속 조건을 바꾸지 않아요.</p></div>
+      <p className="help">갚는 날을 바꾸자는 말만 읽어요. 금액과 이자는 바꾸지 않아요.</p></div>
     <div className="btn-row mt-12">
       <button type="button" className="btn sec sm" disabled={busy || !text.trim()} onClick={() => go(() => v15.loanMessage(v.loan.loan_id, text.trim()), (r) => {
         const c = r as { case: { decision: string; summary: string } };

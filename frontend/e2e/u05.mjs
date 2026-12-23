@@ -45,7 +45,7 @@ async function submit(p, who, decision, correction) {
     await p.getByRole("option",{name:/센터/}).first().click();
   }
   const result=p.waitForResponse(r=>r.url()===API+"/api/notices"&&r.request().method()==="POST");
-  await button(p,correction?"정정 공지 확인하기":"내 이용권과 대조하기").click();
+  await button(p,correction?"정정 공지 확인하기":"내 이용권과 맞춰 보기").click();
   const resp=await result;
   assert.equal(resp.status(),202);
   const {case_id}=await resp.json();

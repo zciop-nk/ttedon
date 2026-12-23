@@ -266,18 +266,18 @@ export function pauseRangeLabel(p: Pick<PauseView, "kind" | "starts_on" | "ends_
   return `${p.starts_on} ~ ${p.ends_on} · ${p.days}일`;
 }
 
-/** 업체 비교 표의 칸 하나. 값이 없으면 지어내지 않고 "표본 없음"/"없음"으로 적는다. */
+/** 업체 비교 표의 칸 하나. 값이 없으면 지어내지 않고 "모인 가격 없음"/"없음"으로 적는다. */
 export function vendorMetricText(v: VendorCompareVendor, key: string): string {
   switch (key) {
     case "business_status":
       return v.business_status_label;
     case "sample_count":
-      return v.price.count > 0 ? `표본 ${v.price.count}건` : "표본 없음";
+      return v.price.count > 0 ? `가격 ${v.price.count}건` : "모인 가격 없음";
     case "median_price":
-      return v.price.median == null ? "표본 없음" : `${v.price.median.toLocaleString("ko-KR")}원`;
+      return v.price.median == null ? "모인 가격 없음" : `${v.price.median.toLocaleString("ko-KR")}원`;
     case "median_per_session":
       return v.price.median_per_session == null
-        ? "표본 없음"
+        ? "모인 가격 없음"
         : `${v.price.median_per_session.toLocaleString("ko-KR")}원`;
     case "listing_count":
       return v.transfer.listing_count > 0 ? `${v.transfer.listing_count}건` : "없음";

@@ -74,7 +74,7 @@ export function RefundScreen({ id }: { id: string }) {
   const reRequest = () => act("re", async () => {
     try { await wave.reRequest(id); } catch (e) { if (!(e instanceof ApiError && e.data.error === "pending_draft")) throw e; }
     setDraftReady(true);
-    return "날짜만 오늘로 바꾼 요청서 초안을 준비했어요. 사건 화면에서 확인하고 직접 모의 발송해 주세요.";
+    return "날짜만 오늘로 바꾼 요청서를 준비했어요. 내용을 보고 직접 승인해 주세요.";
   });
 
   const shell = (body: React.ReactNode, cta?: React.ReactNode) => <ProductShell current="/cases" back={`/cases/${encodeURIComponent(id)}`} title="환불 확인" cta={cta}>{body}</ProductShell>;
@@ -127,11 +127,11 @@ export function RefundScreen({ id }: { id: string }) {
     {plan && <div className="mt-16">
       <Kv k={plan.status === "later" ? "다시 여쭤볼 날" : "다음 확인"} v={formatDate(p.next_check_at ?? plan.expected_refund_on)} small={plan.history.length > 0 && plan.history[0].expected_refund_on && plan.history[0].expected_refund_on !== plan.expected_refund_on ? `처음 약속 ${formatDate(plan.history[0].expected_refund_on)}` : (p.next_check_at ?? plan.expected_refund_on ?? "9999") < new Date().toLocaleDateString("sv-SE", { timeZone: "Asia/Seoul" }) ? "약속한 날이 지났어요" : undefined} />
       {/* 금액은 서버 값 그대로. 화면에서 더하거나 빼지 않아요. */}
-      <Kv k="금액 성격" v="미사용 가치 · 단순 환산" small="실제로 돌려받는 금액은 다를 수 있어요" />
+      <Kv k="금액 성격" v="남은 횟수만큼의 금액" small="실제로 돌려받는 금액은 다를 수 있어요" />
       <Kv k="증빙" v={EVIDENCE_LABEL[p.evidence_status]} />
     </div>}
     {record}
-    <p className="help mt-12">계좌는 보지 않아요. 확인되지 않은 금액은 받은 것으로 치지 않아요.</p>
+    <p className="help mt-12">계좌는 보지 않아요. 직접 알려 주신 금액만 기록해요.</p>
 
     {steps.length > 0 && <div className="folds"><Fold title="아직 못 받았다면" sub="다음에 할 수 있는 일" open={v.stage === "not_received"}>
       {steps.map((s) => <div key={s.step} className="ev">

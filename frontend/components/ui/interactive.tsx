@@ -202,6 +202,8 @@ export function Dropdown({
   onChange,
   disabled,
   search,
+  id,
+  bare,
 }: {
   label: string;
   options: Option[];
@@ -210,6 +212,10 @@ export function Dropdown({
   disabled?: boolean;
   /** 찾기 칸. 비우면 고를 게 13개 이상일 때만 나와요. */
   search?: boolean;
+  /** 여는 버튼의 id. 바깥 라벨의 htmlFor와 짝을 이뤄요. */
+  id?: string;
+  /** 라벨이 바깥에 이미 있으면 켜요. 이름은 읽어 주기만 하고 화면에는 그리지 않아요. */
+  bare?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const [up, setUp] = useState(false);
@@ -256,7 +262,11 @@ export function Dropdown({
 
   // 키 처리는 이 컴포넌트 안에서 끝냅니다. Esc가 바깥 확인창까지 닫지 않도록 전파를 막습니다.
   const onRootKey = (e: KeyboardEvent<HTMLDivElement>) => {
-    if (!open) return;
+    if (!open) {
+      // 기본 선택 목록처럼 닫힌 상태에서 ↑/↓를 누르면 펼쳐요.
+      if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); toggle(); }
+      return;
+    }
     if (e.key === "Escape") {
       e.preventDefault();
       e.stopPropagation();
@@ -283,17 +293,19 @@ export function Dropdown({
 
   return (
     <div className="sj-field">
-      <span id={labelId}>{label}</span>
+      {!bare && <span id={labelId}>{label}</span>}
       <div className="sj-dd" ref={root} data-open={open || undefined} data-up={up || undefined}
         data-single={single || undefined}
         onKeyDown={onRootKey}>
         <button
           ref={button}
+          id={id}
           type="button"
           aria-haspopup="listbox"
           aria-expanded={open}
           aria-controls={listId}
-          aria-labelledby={`${labelId} ${listId}-value`}
+          aria-label={bare ? `${label}, ${current?.label ?? ""}` : undefined}
+          aria-labelledby={bare ? undefined : `${labelId} ${listId}-value`}
           disabled={disabled}
           onClick={toggle}
         >
@@ -313,7 +325,7 @@ export function Dropdown({
           <div className="dd-search"><input type="search" aria-label={`${label} 찾기`} placeholder="찾기" value={query} onChange={(e) => setQuery(e.target.value)}
             onKeyDown={(e) => { if (e.key === "ArrowDown") { e.preventDefault(); root.current?.querySelector<HTMLButtonElement>("li button")?.focus(); } }} /></div>
         )}
-          <ul role="listbox" id={listId} aria-labelledby={labelId}>
+          <ul role="listbox" id={listId} aria-label={bare ? label : undefined} aria-labelledby={bare ? undefined : labelId}>
             {shown.length === 0 && <li role="presentation" className="dd-empty">찾는 항목이 없어요.</li>}
             {shown.map((o) => (
               <li key={o.value} role="presentation">

@@ -17,7 +17,7 @@ export function formatDistanceKm(km: number | null | undefined): string | null {
 export function geoErrorMessage(code: number | null | undefined, instead = "지역으로 찾아 주세요."): string {
   if (code === 1) return `위치 권한을 허용하지 않으셨어요. 브라우저 설정에서 허용하거나, ${instead}`;
   if (code === 2) return `지금은 위치를 찾을 수 없어요. 잠시 뒤 다시 시도하거나, ${instead}`;
-  if (code === 3) return `위치를 확인하는 데 시간이 오래 걸려요. 다시 시도하거나, ${instead}`;
+  if (code === 3) return `위치를 찾는 데 오래 걸려요. 다시 시도하거나, ${instead}`;
   return `위치를 확인하지 못했어요. ${instead}`;
 }
 

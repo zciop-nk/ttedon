@@ -10,12 +10,13 @@ import { ProductShell } from "@/components/product-shell";
 import { Failed, Loading, useAction, useServer } from "@/components/td/state";
 import { Bar, Guard } from "@/components/td/ui";
 import { AmountField, DateField, amountOf, todayKst } from "@/components/ui/fields";
+import { Select } from "@/components/ui/select";
 import { api, request } from "@/lib/api";
 import {
   downloadFile, failText, leftover, sessionsText, skipReason,
   type PredictionMatch, type Prepurchase, type SchedulePlan, type SpendWarnings, type UsagePattern,
 } from "@/lib/plan-price";
-import { placeOf } from "@/lib/today";
+import { passTag, placeOf } from "@/lib/today";
 import type { Pass } from "@/lib/types";
 import { formatDateKo } from "@/lib/v2-format";
 
@@ -72,7 +73,7 @@ function WarningSection({ data }: { data: SpendWarnings }) {
   return (
     <section aria-labelledby="up-warn">
       <h2 className="grp" id="up-warn">다 못 쓸 수 있는 이용권</h2>
-      {data.warnings.length === 0 ? <p className="sub">지금 기록으로는 찾지 못했어요. 이용 기록이 적은 이용권은 빠져 있을 수 있어요.</p> : (
+      {data.warnings.length === 0 ? <p className="sub">지금 기록으로는 찾지 못했어요. 기록이 적은 이용권은 빠졌을 수 있어요.</p> : (
         <ul>{data.warnings.map((w) => (
           <li key={w.pass_id}>
             <Link className="rowlink" href={`/passes/${encodeURIComponent(w.pass_id)}`}>
@@ -131,7 +132,7 @@ function ScheduleSection({ passes }: { passes: Pass[] }) {
           <button type="button" className="btn pri sm" disabled={!!busy || saved} onClick={() => act("save", async () => {
             await post(`/api/twin/schedule/${encodeURIComponent(plan.plan_id)}/approve`, { approved: true });
             setSaved(true);
-            return "떼돈에 일정을 저장했어요. 구글 달력 같은 다른 달력에는 넣지 않았어요.";
+            return "떼돈에 저장했어요. 다른 달력에는 넣지 않았어요.";
           })}>{busy === "save" ? "저장하는 중…" : saved ? "저장했어요" : "이 일정 저장하기"}</button>
         </div>
       </>}
@@ -157,7 +158,7 @@ function PredictionSection({ passes, match, onSaved }: { passes: Pass[]; match: 
   return (
     <section aria-labelledby="up-match">
       <h2 className="grp" id="up-match">예측과 실제 비교</h2>
-      <p className="sub">지금 예측을 저장해 두면 30일 뒤에 실제 이용 횟수와 맞춰 봐요.</p>
+      <p className="sub">저장해 두면 30일 뒤 실제로 얼마나 갔는지 비교해 드려요.</p>
       {passes.length > 0 && <form onSubmit={(e: FormEvent) => {
         e.preventDefault();
         void run("save", async () => {
@@ -170,9 +171,8 @@ function PredictionSection({ passes, match, onSaved }: { passes: Pass[]; match: 
         });
       }}>
         <div className="field mt-12"><label htmlFor="up-pass">이용권</label>
-          <select id="up-pass" className="inp" value={chosen} onChange={(e) => setPassId(e.target.value)}>
-            {passes.map((p) => <option key={p.pass_id} value={p.pass_id}>{nameOf(p)}</option>)}
-          </select></div>
+          <Select id="up-pass" label="이용권" value={chosen} onChange={setPassId}
+            options={passes.map((p) => ({ value: p.pass_id, label: nameOf(p), description: passTag(p, passes) || undefined }))} /></div>
         <button type="submit" className="btn sec mt-12" disabled={!!busy}>{busy ? "저장하는 중…" : "지금 예측 저장하기"}</button>
       </form>}
       <div aria-live="polite">{msg && <Guard icon="check">{msg}</Guard>}</div>

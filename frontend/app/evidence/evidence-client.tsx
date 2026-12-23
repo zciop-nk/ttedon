@@ -10,6 +10,7 @@ import { EvidenceBundleButton } from "@/components/evidence-bundle-button";
 import { ProductShell } from "@/components/product-shell";
 import { EvidenceCard, Fold, State } from "@/components/td/flow";
 import { Chip } from "@/components/td/ui";
+import { Select } from "@/components/ui/select";
 import { api, errorMessage, passTools } from "@/lib/api";
 import { formatDate } from "@/lib/copy";
 import {
@@ -20,7 +21,7 @@ import {
   type EvidenceSearchResult,
 } from "@/lib/pass-tools";
 import { downloadFile } from "@/lib/plan-price";
-import { placeOf } from "@/lib/today";
+import { passTag, placeOf } from "@/lib/today";
 import type { Pass } from "@/lib/types";
 
 const KINDS: [string, string][] = [
@@ -105,7 +106,7 @@ export function EvidenceClient() {
       setBundleMsg(
         b.item_count > 0
           ? `증빙 ${b.item_count}개를 ZIP으로 묶어 내려받았어요.`
-          : "이 이용권에 연결된 증빙이 아직 없어 요약만 담긴 ZIP을 내려받았어요.",
+          : "아직 연결된 증빙이 없어 요약만 담았어요.",
       );
       setBundleTick((n) => n + 1);
     } catch (e2) {
@@ -132,7 +133,7 @@ export function EvidenceClient() {
   return (
     <ProductShell current="/passes" back="/passes" title="증빙 검색·묶음">
       <p className="p mt-8">
-        증빙에 저장된 원문에서 키워드를 찾아요. 이용권이나 사건의 증빙은 ZIP 한 파일로 묶어 내려받을 수 있어요.
+        저장한 증빙에서 찾고 싶은 말을 검색해요. 이용권별로 한꺼번에 내려받을 수도 있어요.
       </p>
 
       <form className="pt-search mt-16" onSubmit={search} role="search">
@@ -151,29 +152,18 @@ export function EvidenceClient() {
               {busy ? "찾는 중…" : "찾기"}
             </button>
           </div>
-          <p className="help">여러 단어는 띄어 써서 모두 들어 있는 증빙만 찾아요. 띄어쓰기가 달라도 찾아요.</p>
+          <p className="help">여러 단어를 적으면 모두 들어 있는 증빙만 찾아요.</p>
         </div>
         <div className="pt-search-filters">
           <div className="field">
             <label htmlFor="ev-pass">이용권</label>
-            <select id="ev-pass" className="inp" value={passFilter} onChange={(e) => setPassFilter(e.target.value)}>
-              <option value="">모든 이용권</option>
-              {passes.map((p) => (
-                <option key={p.pass_id} value={p.pass_id}>
-                  {placeOf(p)} · {p.contract.product_name}
-                </option>
-              ))}
-            </select>
+            <Select id="ev-pass" label="이용권" value={passFilter} onChange={setPassFilter}
+              options={[{ value: "", label: "모든 이용권" }, ...passes.map((p) => ({ value: p.pass_id, label: `${placeOf(p)} · ${p.contract.product_name}`, description: passTag(p, passes) || undefined }))]} />
           </div>
           <div className="field">
             <label htmlFor="ev-kind">증빙 종류</label>
-            <select id="ev-kind" className="inp" value={kind} onChange={(e) => setKind(e.target.value)}>
-              {KINDS.map(([v, label]) => (
-                <option key={v} value={v}>
-                  {label}
-                </option>
-              ))}
-            </select>
+            <Select id="ev-kind" label="증빙 종류" value={kind} onChange={setKind}
+              options={KINDS.map(([value, label]) => ({ value, label }))} />
           </div>
         </div>
       </form>
@@ -186,7 +176,7 @@ export function EvidenceClient() {
             &lsquo;{result.query}&rsquo; 검색 결과 {result.total}건
           </h2>
           {result.items.length === 0 ? (
-            <p className="sub">이 키워드가 들어간 증빙을 찾지 못했어요. 다른 말로 찾아보거나 이용권 필터를 풀어 보세요.</p>
+            <p className="sub">찾는 말이 들어간 증빙이 없어요. 다른 말로 찾거나 이용권을 ‘전체’로 바꿔 보세요.</p>
           ) : (
             <>
               <p className="cap">{result.note}</p>
@@ -250,23 +240,17 @@ export function EvidenceClient() {
 
       {!result && !busy && (
         <State face="E12" title="증빙 원문에서 찾아보세요">
-          계약서·영수증·문자·공지에 적힌 말을 키워드로 찾아요. 찾은 증빙은 ZIP으로 묶어 바로 내려받을 수 있어요.
+          계약서·영수증·문자·공지에 적힌 말로 찾을 수 있어요.
         </State>
       )}
 
       <section className="mt-24" aria-labelledby="ev-bundle-title">
         <h2 className="grp" id="ev-bundle-title">증빙 묶음 받기</h2>
-        <Fold title="이용권 증빙을 ZIP 한 파일로" sub="마스킹 원문·요약과 목록을 함께 담아요" open>
+        <Fold title="이용권 증빙을 ZIP 한 파일로" sub="개인정보를 가린 글과 요약을 담아요" open>
           <div className="field">
             <label htmlFor="ev-bundle-pass">묶을 이용권</label>
-            <select id="ev-bundle-pass" className="inp" value={bundlePass} onChange={(e) => setBundlePass(e.target.value)}>
-              <option value="">이용권을 골라 주세요</option>
-              {passes.map((p) => (
-                <option key={p.pass_id} value={p.pass_id}>
-                  {placeOf(p)} · {p.contract.product_name}
-                </option>
-              ))}
-            </select>
+            <Select id="ev-bundle-pass" label="묶을 이용권" value={bundlePass} onChange={setBundlePass}
+              options={[{ value: "", label: "이용권을 골라 주세요" }, ...passes.map((p) => ({ value: p.pass_id, label: `${placeOf(p)} · ${p.contract.product_name}`, description: passTag(p, passes) || undefined }))]} />
           </div>
           <button type="button" className="btn pri mt-12" disabled={!bundlePass || bundleBusy} onClick={bundlePassEvidence}>
             {bundleBusy ? "묶는 중…" : "이용권 증빙 ZIP으로 받기"}
@@ -274,7 +258,7 @@ export function EvidenceClient() {
           {bundleMsg && <p className="guard mt-12" role="status">{bundleMsg}</p>}
           {bundleErr && <div className="td-err mt-12" role="alert">{bundleErr}</div>}
           <p className="cap mt-8">
-            떼돈은 원본 사진·PDF 파일을 저장하지 않아요. 저장된 마스킹 원문과 요약, 증빙 목록(manifest)을 ZIP에 담아요.
+            원본 사진과 PDF는 저장하지 않아요. 내려받는 파일에는 개인정보를 가린 글과 요약이 들어가요.
           </p>
         </Fold>
 

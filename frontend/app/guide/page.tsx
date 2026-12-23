@@ -4,8 +4,8 @@ import { Lead, RowLink } from "@/components/td/flow";
 import { SCENE } from "@/components/td/ui";
 
 const CAN: { title: string; items: [string, string, string][] }[] = [
-  { title: "기억하기", items: [["계약서 읽고 등록하기", "사진이나 PDF에서 읽은 값을 원문과 나란히 확인해요", "/register/upload"], ["말로 등록하기", "“친구 B한테 100만 원 빌려줬어”", "/register/talk"]] },
-  { title: "알아차리기", items: [["받은 소식 대조하기", "가게 문자나 공지가 내 약속에 영향을 주는지 봐요", "/notices/new"], ["날짜 챙기기", "청구일, 만료일, 갚기로 한 날을 미리 알려요", "/refunds"]] },
+  { title: "기억하기", items: [["계약서 읽고 등록하기", "사진이나 PDF에서 읽은 내용을 원문과 나란히 봐요", "/register/upload"], ["말로 등록하기", "“친구 B한테 100만 원 빌려줬어”", "/register/talk"]] },
+  { title: "알아차리기", items: [["받은 소식 맞춰 보기", "가게 문자나 공지가 내 약속에 영향을 주는지 봐요", "/notices/new"], ["날짜 챙기기", "청구일, 만료일, 갚기로 한 날을 미리 알려요", "/refunds"]] },
   { title: "준비하기", items: [["요청서 쓰기", "근거를 찾아 카드사와 센터에 낼 글을 준비해요", "/results"], ["끝까지 챙기기", "답장과 일부 입금까지 이어서 확인해요", "/goals"]] },
 ];
 export default function Guide() {

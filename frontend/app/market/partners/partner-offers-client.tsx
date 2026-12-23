@@ -160,7 +160,7 @@ function PartnerOfferCard({ offer }: { offer: PartnerOffer }) {
       </div>
 
       {view.link && (
-        <p className="v2-micro v2-mt8">링크를 누르면 제휴 클릭으로 기록돼요. 요금·예약 조건은 업체 페이지에서 확인해 주세요.</p>
+        <p className="v2-micro v2-mt8">링크를 누르면 제휴 클릭으로 기록돼요. 요금과 예약 조건은 업체 페이지에서 봐 주세요.</p>
       )}
 
       <details className="v2-mt8">

@@ -50,7 +50,7 @@
 .td .ig-step li::before { content: ""; position: absolute; left: 2px; top: 10px; width: 6px; height: 6px; border-radius: 50%; background: var(--brand); }
 .td .ig-step .ig-tip { margin: 10px 0 0; font-size: 14.5px; font-weight: 650; line-height: 1.5; color: var(--ink-3); }
 .td .ig-seg { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
-.td .ig-seg button { min-height: 40px; padding: 0 14px; border-radius: 10px; background: var(--bg); font-size: 14.5px; font-weight: 750; color: var(--ink-2); }
+.td .ig-seg button { min-height: 44px; padding: 0 14px; border-radius: 10px; background: var(--bg); font-size: 14.5px; font-weight: 750; color: var(--ink-2); }
 .td .ig-seg button[aria-pressed="true"] { background: var(--brand); color: var(--on-brand); }
 
 .td .ig-list { display: grid; gap: 10px; margin-top: 12px; }
@@ -68,7 +68,7 @@
 .td .ig-tl-head h3 { margin: 0; font-size: 20px; font-weight: 850; letter-spacing: -.02em; color: var(--ink); }
 .td .ig-tl-loan { margin-top: 12px; padding: 12px 14px; border-radius: 12px; background: var(--mint-50); }
 .td .ig-tl-loan.warn { background: var(--coral-50); }
-.td .ig-tl-loan p { margin: 0; font-size: 16px; font-weight: 800; line-height: 1.45; color: var(--ink); font-variant-numeric: tabular-nums; word-break: keep-all; }
+.td .ig-tl-loan p { margin: 0; font-size: 16px; font-weight: 800; line-height: 1.5; color: var(--ink); font-variant-numeric: tabular-nums; word-break: keep-all; }
 .td .ig-tl-loan.warn p { color: var(--coral-ink); }
 .td .ig-tl-loan .bar { margin-top: 10px; }
 .td .ig-tl-loan small { display: block; margin-top: 6px; font-size: 14px; font-weight: 650; color: var(--ink-2); }
@@ -80,7 +80,7 @@
 .td .ig-entry.warn { background: var(--coral-50); }
 .td .ig-entry-top { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .td .ig-entry-top .when { font-size: 14px; font-weight: 650; color: var(--ink-3); font-variant-numeric: tabular-nums; }
-.td .ig-entry-sum { margin: 6px 0 0; font-size: 16px; font-weight: 750; line-height: 1.45; color: var(--ink); word-break: keep-all; }
+.td .ig-entry-sum { margin: 6px 0 0; font-size: 16px; font-weight: 750; line-height: 1.5; color: var(--ink); word-break: keep-all; }
 .td .ig-entry.warn .ig-entry-sum { color: var(--coral-ink); }
 .td .ig-evidence { margin: 8px 0 0; padding: 9px 12px; border-radius: 9px; background: var(--card);
   font-size: 14.5px; font-weight: 600; line-height: 1.5; color: var(--ink-2); font-style: normal;

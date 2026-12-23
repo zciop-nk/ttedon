@@ -81,9 +81,9 @@ test("업체 비교 칸: 표본이 없으면 순위를 지어내지 않는다", 
   };
   assert.equal(vendorTitle(base), "A필라테스 연남점");
   assert.equal(vendorMetricText(base, "business_status"), "미확인");
-  assert.equal(vendorMetricText(base, "sample_count"), "표본 없음");
-  assert.equal(vendorMetricText(base, "median_price"), "표본 없음");
-  assert.equal(vendorMetricText(base, "median_per_session"), "표본 없음");
+  assert.equal(vendorMetricText(base, "sample_count"), "모인 가격 없음");
+  assert.equal(vendorMetricText(base, "median_price"), "모인 가격 없음");
+  assert.equal(vendorMetricText(base, "median_per_session"), "모인 가격 없음");
   assert.equal(vendorMetricText(base, "listing_count"), "없음");
   assert.equal(vendorMetricText(base, "my_pass_count"), "없음");
   assert.equal(vendorMetricText(base, "etc"), "—");
@@ -94,7 +94,7 @@ test("업체 비교 칸: 표본이 없으면 순위를 지어내지 않는다", 
     transfer: { listing_count: 2, lowest_price: 600000, lowest_price_per_session: 50000 },
     my_pass_count: 1,
   };
-  assert.equal(vendorMetricText(withData, "sample_count"), "표본 3건");
+  assert.equal(vendorMetricText(withData, "sample_count"), "가격 3건");
   assert.equal(vendorMetricText(withData, "median_price"), "1,000,000원");
   assert.equal(vendorMetricText(withData, "median_per_session"), "28,571원");
   assert.equal(vendorMetricText(withData, "listing_count"), "2건");

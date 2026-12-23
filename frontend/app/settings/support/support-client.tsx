@@ -10,11 +10,12 @@ import { Lead } from "@/components/td/flow";
 import { Guard, SCENE } from "@/components/td/ui";
 import { Sticker } from "@/components/td/v41";
 import { useMarketAction, useMarketData } from "@/components/market/market-parts";
+import { Select } from "@/components/ui/select";
 import { v2Api, type SupportTicket, type SupportTicketInput } from "@/lib/v2-api";
 import { formatDateKo } from "@/lib/v2-format";
 
 const FAQS = [
-  { q: "점검 결과는 법률 자문인가요?", a: "아니요. 계약서 문구를 정해진 기준으로 대조하는 사전 점검이에요. 실제 양도 가능 여부·수수료·명의 변경은 센터의 최신 약관과 확인에 따라요." },
+  { q: "점검 결과는 법률 자문인가요?", a: "아니요. 계약서 문구를 정해진 기준과 비교해 드리는 거예요. 양도할 수 있는지, 수수료가 있는지는 센터에 꼭 확인해 주세요." },
   { q: "요청서가 실제로 보내지나요?", a: "아니요. 지금은 승인한 요청서를 모의 보낸 편지함에 저장만 해요. 승인하기 전에는 아무것도 보내지 않아요." },
   { q: "내 이름·연락처는 어떻게 다뤄요?", a: "이름·연락처·계좌·결제번호는 보내기 전과 저장 전에 가려요. 점검 원문 전체는 저장하지 않아요. 자세한 내용은 개인정보처리방침에서 볼 수 있어요." },
   { q: "결제·환불 문의는 어떻게 하나요?", a: "설정의 ‘결제 내역’에서 기록된 결제 상태를 확인할 수 있어요. 결제가 연결되기 전에는 어떤 금액도 청구되지 않아요." },
@@ -74,9 +75,8 @@ export function SupportClient() {
         <form className="mt-12" onSubmit={submit} noValidate>
           <div className="field">
             <label htmlFor="ask-kind">문의 종류</label>
-            <select id="ask-kind" className="inp" value={kind} onChange={(e) => setKind(e.target.value)}>
-              {KINDS.map((k) => <option key={k.label} value={k.label}>{k.label}</option>)}
-            </select>
+            <Select id="ask-kind" label="문의 종류" value={kind} onChange={setKind}
+              options={KINDS.map((k) => k.label)} />
           </div>
           <div className="field mt-12">
             <label htmlFor="ask-text">문의 내용</label>

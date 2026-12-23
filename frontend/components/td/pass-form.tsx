@@ -67,7 +67,7 @@ export function RegisterDone({ passId, title }: { passId: string; title: string 
   return <>
     <div className="done-hero"><Face k={SCENE.done} /></div>
     <Lead title={<>약속, 접수했습니다!</>}>{title} 약속을 저장했어요.</Lead>
-    <ul className="plain"><li>남은 횟수와 만료일, 청구일을 지켜볼게요.</li><li>가게 소식을 넣어 주시면 이 이용권과 대조해요.</li><li>알릴 일이 있을 때만 말씀드려요.</li></ul>
+    <ul className="plain"><li>남은 횟수와 만료일, 청구일을 지켜볼게요.</li><li>가게 소식을 넣어 주시면 이 이용권과 맞춰 봐요.</li><li>알릴 일이 있을 때만 말씀드려요.</li></ul>
     <Link className="btn pri mt-16" href={`/passes/${encodeURIComponent(passId)}`}>등록한 이용권 보기</Link>
     <h2 className="lbl-s">어떻게 챙길까요?</h2>
     <RowLink href={`/passes/${encodeURIComponent(passId)}#options`} title="이 이용권으로 하고 싶은 일" sub="계속 이용, 쉬기, 환불 중에 고를 수 있어요" />

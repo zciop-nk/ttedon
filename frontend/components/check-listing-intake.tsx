@@ -65,7 +65,7 @@ export function CheckListingIntake({
       <div className="v2-sec__head">
         <h2 className="v2-h3" id="listing-intake-title">매물에서 읽은 내용</h2>
       </div>
-      <p className="v2-p">{listing.note || "글에서 찾은 값은 확인이 필요해요. 원문과 대조해 주세요."}</p>
+      <p className="v2-p">{listing.note || "글에서 찾은 내용이에요. 원문과 같은지 봐 주세요."}</p>
 
       <div className="v2-mt12" role="group" aria-label="매물에서 뽑은 칸">
         {rows.map((row) => (

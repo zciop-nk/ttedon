@@ -21,7 +21,7 @@ const OPTIONS = [
     href: "/notices/new",
     icon: "file",
     title: "계약서·공지 올리기",
-    sub: "가게가 보낸 문자나 공지를 이용권과 대조해요",
+    sub: "가게가 보낸 문자나 공지를 내 이용권과 맞춰 봐요",
   },
   {
     href: "/agent",
@@ -43,7 +43,7 @@ export function AttachClient() {
       <div className="v2-row" style={{ marginTop: 4 }}>
         <Sticker tone="lime">무엇을 보낼까요?</Sticker>
       </div>
-      <p className="p mt-8">사진·계약서·말 중에서 고르면, 내용을 확인한 뒤 저장하는 화면으로 이어 드려요.</p>
+      <p className="p mt-8">어떤 걸로 알려 주실래요? 저장하기 전에 내용을 보여 드려요.</p>
 
       <div className="mt-16">
         {OPTIONS.map((o) => (
@@ -59,9 +59,9 @@ export function AttachClient() {
       </div>
 
       <div className="mt-16">
-        <Guard icon="shield">첨부한 파일은 대화 기록에 남지 않아요. 등록·확인 화면에서 읽은 내용을 먼저 보고 저장해요.</Guard>
+        <Guard icon="shield">올린 파일은 대화에 남지 않아요. 읽은 내용을 먼저 보고 저장하세요.</Guard>
       </div>
-      <p className="cap mt-12">대화에 파일을 바로 보내는 기능은 아직 없어요. 사진·문서는 각 화면에서 확인한 뒤 저장해요.</p>
+      <p className="cap mt-12">대화창에는 아직 파일을 바로 보낼 수 없어요.</p>
     </ProductShell>
   );
 }
