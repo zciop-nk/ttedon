@@ -1,17 +1,17 @@
 # 떼돈 상용 출시 패키지 (법무 · 결제 · OAuth · 배포 런북)
 
 - 첫 작성 기준 코드: `zciop-nk/ttedon` `main` **`99a4d788d205c4bb65f59c34696ce181304abc0f`** (2026-12-23 08:31 KST)
-- 갱신: 2026-12-23, `22af43f` 코드로 `01`을 다시 판정하고 `04`·`05`의 배포 절차와 주소를 고쳤습니다. `02`·`03`의 코드 판정과 `evidence/`는 `99a4d78` 시점 기록입니다.
+- 갱신: 2026-12-23, `97baaf2` 코드와 공개 사이트 응답으로 `01`을 다시 판정했습니다. `04`·`05`의 배포 절차와 주소는 `22af43f` 때 고쳤습니다. `02`·`03`의 코드 판정과 `evidence/`는 `99a4d78` 시점 기록입니다.
 - 화면 주소: `https://ttedon-dun.vercel.app`. 배포할 SHA는 `04` §0에서 직접 확인합니다.
 - 작성 시각: 2026-12-23 (KST) — 이 패키지는 **문서·체크리스트·스크립트 초안**만 담고 있습니다.
 - 이 작업으로 하지 않은 일: 유료 리소스 생성, 실제 결제, 외부 제출·게시, 운영 배포, `main` 직접 push, `.github/workflows/` 변경, 원본 팀 저장소 `KANT-2/langsmith-kch` 변경 — **전부 0건**.
-- 판정 한 줄: **`22af43f` 기준 유료 상용 출시는 여전히 No-Go(차단).** PG 연동 코드는 들어왔지만 PG 계약·키·실결제 검증, 사업자 정보, 유료 약관이 없고 공개 사이트가 백엔드에 연결돼 있지 않습니다. 상세는 `01_LAUNCH_GO_NO_GO_CHECKLIST.md`.
+- 판정 한 줄: **`97baaf2` 기준 유료 상용 출시는 여전히 No-Go(차단).** PG 연동 코드는 들어왔지만 PG 계약·키·실결제 검증, 사업자 정보, 유료 약관이 없습니다. 공개 사이트는 백엔드에 연결됐습니다. 상세는 `01_LAUNCH_GO_NO_GO_CHECKLIST.md`.
 
 ## 문서 목록
 
 | 파일 | 내용 |
 |---|---|
-| [`01_LAUNCH_GO_NO_GO_CHECKLIST.md`](01_LAUNCH_GO_NO_GO_CHECKLIST.md) | 상용 출시 전 기술·보안·법무·결제·운영 Go/No-Go 표 (`22af43f` 재판정, `99a4d78` 판정과 비교) |
+| [`01_LAUNCH_GO_NO_GO_CHECKLIST.md`](01_LAUNCH_GO_NO_GO_CHECKLIST.md) | 상용 출시 전 기술·보안·법무·결제·운영 Go/No-Go 표 (`97baaf2` 재판정, `99a4d78` 판정과 비교) |
 | [`02_FAMILY_PRIVACY_POLICY_DRAFT.md`](02_FAMILY_PRIVACY_POLICY_DRAFT.md) | 가족 이용권 공유(`app/api/family.py`) 개인정보 분리·동의 범위·철회·감사 로그·미성년 보호 정책 초안 (법무 검토 전) |
 | [`03_PG_TOSS_PORTONE_READINESS.md`](03_PG_TOSS_PORTONE_READINESS.md) | 토스페이먼츠/포트원 입점 심사 준비물, 플랜·환불/청약철회 문구 초안, 웹훅 연결 순서와 현재 코드와의 간극 |
 | [`04_OAUTH_AND_DEPLOY_RUNBOOK.md`](04_OAUTH_AND_DEPLOY_RUNBOOK.md) | Google OAuth 프로덕션 게시 입력값·스코프 정당화 초안, AWS 서울 리전 EC2/Lightsail 배포 순서, 기존 서버 갱신, Vercel 새 배포, DB 백업/복구 리허설 |
