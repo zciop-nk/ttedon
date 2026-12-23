@@ -4,6 +4,7 @@ import { useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useRef, useState } from "react";
 import { ProductShell } from "@/components/product-shell";
 import { PassFields, RegisterDone } from "@/components/td/pass-form";
+import { DuplicateCheck } from "@/components/duplicate-check";
 import { Lead } from "@/components/td/flow";
 import { PrepayChecklist, PrepayReview } from "@/components/prepay-checklist";
 import { ApiError, errorMessage, wave } from "@/lib/api";
@@ -47,6 +48,9 @@ function NewPass() {
     {error && <div className="td-err mt-12" role="alert">{error}</div>}
     {show && Object.keys(errors).length > 0 && <p className="help err mt-12" role="alert">빨갛게 표시한 칸을 채워 주세요.</p>}
     <PassFields f={f} set={setF} errors={errors} show={show} disabled={busy} />
-    <div className="folds"><PrepayChecklist price={Number(f.price.replace(/\D/g, "")) || undefined} /></div>
+    <div className="folds">
+      <DuplicateCheck businessName={f.name} startOn={f.signedOn} expiresOn={f.expiresOn} />
+      <PrepayChecklist price={Number(f.price.replace(/\D/g, "")) || undefined} />
+    </div>
   </ProductShell>;
 }

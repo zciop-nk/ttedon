@@ -4,6 +4,7 @@
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { ActionDeadlines } from "@/components/action-deadlines";
+import { BusinessStatusBadge } from "@/components/business-status-badge";
 import { ContractReview } from "@/components/contract-review";
 import { EvidencePanel } from "@/components/evidence-panel";
 import { PreventionPanel } from "@/components/prevention-panel";
@@ -60,6 +61,7 @@ export function PassDetail({ id }: { id: string }) {
   return shell(<>
     <Lead chip={closure ? "운영 종료" : hold ? "아직 확인 중" : left === 0 ? "다 썼어요" : "이용 중"} tone={closure ? "coral" : hold ? "amber" : "forest"} title={<Amount value={left} unit="회 남음" />}>
       {p.contract.product_name}</Lead>
+    <BusinessStatusBadge passId={p.pass_id} className="mt-8" />
     <UsageProgress used={used} total={total} right={days == null ? "만료일 확인 필요" : days < 0 ? "이용 기간이 지났어요" : days < 14 ? <>만료까지 <b>{days}일</b></> : <>만료까지 <b>{Math.floor(days / 7)}주</b></>} />
     {msg && <p className="guard mt-16" role="status">{msg}</p>}
     <div className="mt-20">

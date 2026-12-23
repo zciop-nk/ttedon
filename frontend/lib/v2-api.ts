@@ -496,6 +496,7 @@ export type MarketListing = {
   /** 실거래가(거래 성사 가격). 있으면 희망가와 분리해 보여 준다 */
   actual_price?: number | null;
   price_per_session?: number | null;
+  price_per_day?: number | null;
   price_per_month?: number | null;
   expires_on?: string | null;
   days_left?: number | null;

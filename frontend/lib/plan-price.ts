@@ -6,12 +6,14 @@ import { API_BASE, ApiError, ensureSession, errorMessage } from "./api.ts";
 
 export type PriceSample = {
   sample_id: string; industry: string; region: string; district: string | null; business_name: string | null;
-  price: number; remaining_sessions: number | null; price_per_session: number | null;
+  price: number; remaining_sessions: number | null; duration_days?: number | null; price_per_session: number | null;
+  price_per_day?: number | null; price_per_month?: number | null;
   observed_on: string; source: string; source_url: string | null;
 };
 export type PriceReport = {
   report_id: string; industry: string; region: string; business_name: string | null; price: number;
-  remaining_sessions: number | null; price_per_session: number | null; observed_on: string; source: string;
+  remaining_sessions: number | null; duration_days?: number | null; price_per_session: number | null;
+  price_per_day?: number | null; observed_on: string; source: string;
   verification_status: string; included_in_stats: boolean;
 };
 export type PriceAlert = {

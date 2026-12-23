@@ -5,6 +5,7 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { ProductShell } from "@/components/product-shell";
+import { OpportunityPanel } from "@/components/opportunity-panel";
 import { ProactiveVoiceCard } from "@/components/proactive-voice";
 import { AgentChat } from "@/components/agent-chat";
 import { OnboardingChat } from "@/components/onboarding-chat";
@@ -121,6 +122,7 @@ export default function Home() {
       {next && <RowLink onClick={() => setWeek(true)} title="다음 확인" sub={next.what} end={formatDate(next.date)} />}
       {silent > 0 && <RowLink href="/records?f=SILENT" title="조용히 지나간 소식" sub="왜 알리지 않았는지 볼 수 있어요" end={`${silent}건`} />}
     </section>}
+    <OpportunityPanel />
     <ProactiveVoiceCard />
   </div>} />
     <div className="sj"><Sheet open={week} title="이번 주 일정" onClose={() => setWeek(false)}
