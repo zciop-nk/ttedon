@@ -60,7 +60,7 @@ cd /opt/ttedon-src && sudo git fetch && sudo git checkout <SHA> && sudo ttedon u
 ```
 
 **서버를 중지하지 마세요.** 중지했다가 켜면 IP가 바뀌어서 주소와 Vercel 설정을 다시 맞춰야 해요. 재부팅은 괜찮아요.
-DB 백업은 없어요. 서버를 지우면 데이터도 사라져요.
+DB 자동 백업 스크립트와 런북은 [`BACKUP_RUNBOOK.md`](BACKUP_RUNBOOK.md)에 있어요. 서버에 타이머·cron을 설치하기 전까지는 자동 백업이 없고, 서버를 지우면 데이터도 사라져요.
 
 ## 환경변수 체크리스트
 

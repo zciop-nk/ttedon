@@ -1,0 +1,15 @@
+# /etc/systemd/system/ttedon-backup.service — ttedon-backup.timer 가 부르는 1회성 백업 작업
+[Unit]
+Description=떼돈 Postgres 자동 백업 (backup-db.sh)
+Documentation=file:///opt/ttedon-src/deploy/aws/BACKUP_RUNBOOK.md
+Requires=docker.service
+After=network-online.target docker.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+EnvironmentFile=-/opt/ttedon/backup.env
+ExecStart=/opt/ttedon-src/deploy/aws/backup-db.sh
+Nice=10
+IOSchedulingClass=idle
+TimeoutStartSec=1h
