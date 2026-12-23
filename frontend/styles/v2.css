@@ -68,6 +68,7 @@
   padding: 0;
   list-style: none;
 }
+/* 우선순위를 낮춰 .v2-btn 같은 부품의 글자색·크기가 이 상속에 덮이지 않게 해요. */
 :where(.v2) button,
 :where(.v2) input,
 :where(.v2) select,
