@@ -279,16 +279,25 @@ def build_main_agent(
     return agent
 
 
-def make_main_model(api_key: str, model: str) -> Any:
-    """키가 있으면 메인 에이전트용 모델, 없으면 None (결정형 경로만 돈다)."""
+def make_main_model(api_key: str, model: str, *, settings: Any = None) -> Any:
+    """키가 있으면 메인 에이전트용 모델, 없으면 None (결정형 경로만 돈다).
+
+    ``settings``를 주면 E03 규칙상 메인 검토는 늘 complex 난도로 고른다
+    (난도별 모델이 없으면 ``model``).
+    """
     if not api_key:
         return None
     from langchain_openai import ChatOpenAI
 
     from app.usage.service_budget import service_callbacks
 
+    model_name_ = model
+    if settings is not None:
+        from app.llm_routing import route_model
+
+        model_name_ = route_model(settings, task="main_agent", text="", fallback_model=model)
     return ChatOpenAI(
-        model=model,
+        model=model_name_,
         api_key=api_key,
         timeout=20,
         max_retries=1,

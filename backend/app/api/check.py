@@ -62,12 +62,22 @@ class CheckClauseIn(BaseModel):
     text: str
 
 
+class CheckListingIn(BaseModel):
+    """매물에서 빠진 칸을 사용자가 채워 다시 보낼 때의 값 (B02)."""
+
+    model_config = ConfigDict(extra="forbid")
+    vendor: str | None = Field(default=None, max_length=80)
+    amount: str | int | None = None
+    remaining: str | None = Field(default=None, max_length=80)
+
+
 class CheckAnalyzeIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
     text: str | None = None
     clauses: list[CheckClauseIn] | None = None
     mask_pii: bool = True
     as_of: date | None = None
+    listing: CheckListingIn | None = None
 
 
 class CheckUnlockIn(BaseModel):
@@ -383,6 +393,15 @@ async def _analyze_upload(request: Request) -> dict[str, Any] | JSONResponse:
             "문서에서 글자를 읽지 못했어요. 직접 입력하거나 더 선명한 문서로 다시 시도해 주세요",
             ocr=ocr_meta,
         )
+    listing_overrides: dict[str, Any] = {}
+    for key, field_name in (
+        ("vendor", "listing_vendor"),
+        ("amount", "listing_amount"),
+        ("remaining", "listing_remaining"),
+    ):
+        value = form.get(field_name)
+        if isinstance(value, str) and value.strip():
+            listing_overrides[key] = value.strip()[:80]
     return check_service.analyze_contract(
         text=parsed.text,
         mask_pii=_form_bool(form.get("mask_pii"), default=True),
@@ -390,6 +409,7 @@ async def _analyze_upload(request: Request) -> dict[str, Any] | JSONResponse:
         source="upload",
         fields=parsed.fields,
         ocr_meta=ocr_meta,
+        listing=listing_overrides or None,
     )
 
 
@@ -452,6 +472,7 @@ async def analyze_check(request: Request):
                 mask_pii=body.mask_pii,
                 as_of=body.as_of,
                 source="clauses" if body.clauses else "text",
+                listing=body.listing.model_dump() if body.listing else None,
             )
         except check_service.CheckError as e:
             return _err(e.status, e.code, e.detail)

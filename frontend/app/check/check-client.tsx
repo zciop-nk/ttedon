@@ -10,13 +10,15 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { DisclaimerLine, LedgerCard, SignalBadge, V2Shell } from "@/components/v2";
 import { CheckItemBlock } from "@/components/v2/CheckItemBlock";
 import { Button, Sheet } from "@/components/ui";
+import { CheckListingIntake } from "@/components/check-listing-intake";
+import { showListingIntake } from "@/lib/check-listing";
 import { CheckoutPanel } from "./checkout-panel";
 import { CheckFileInput } from "./check-file-input";
 import { CheckQuestions } from "./check-questions";
 import { DelegateDraft, ReportPdf, SaveToAccount } from "./check-actions";
 import { checkHref, clearPendingClaim, readPendingClaim } from "@/lib/check-claim";
 import { checkFileProblem, readNote } from "@/lib/check-input";
-import { describeV2Error, V2ApiError, v2Api, type CheckReader, type CheckView, type ShareLink, type V2ErrorInfo } from "@/lib/v2-api";
+import { describeV2Error, V2ApiError, v2Api, type CheckListingInput, type CheckReader, type CheckView, type ShareLink, type V2ErrorInfo } from "@/lib/v2-api";
 import { formatDateKo } from "@/lib/v2-format";
 
 const MAX_CHARS = 50_000;
@@ -75,6 +77,8 @@ export function CheckClient() {
   const [revokeMsg, setRevokeMsg] = useState("");
   const [claimError, setClaimError] = useState<V2ErrorInfo | null>(null);
   const [restoring, setRestoring] = useState(false);
+  const [rechecking, setRechecking] = useState(false);
+  const [recheckError, setRecheckError] = useState("");
   const inFlight = useRef<AbortController | null>(null);
   const resultRef = useRef<HTMLDivElement | null>(null);
 
@@ -199,6 +203,33 @@ export function CheckClient() {
     }
   }
 
+  /** 매물에서 빠진 칸을 사용자가 채워 다시 점검한다. 적은 글·고른 파일은 그대로 쓴다. */
+  async function recheckListing(input: CheckListingInput) {
+    if (inFlight.current) return;
+    setRecheckError("");
+    setNotice("");
+    const controller = new AbortController();
+    inFlight.current = controller;
+    setRechecking(true);
+    try {
+      const result =
+        mode === "file" && file
+          ? await v2Api.analyzeCheckFile(file, { mask_pii: maskPii, consentExternal: consent, listing: input }, { signal: controller.signal })
+          : await v2Api.analyzeCheck({ text, mask_pii: maskPii, listing: input }, { signal: controller.signal });
+      if (controller.signal.aborted) return;
+      setView(result);
+      setPhase("done");
+      setNotice("채운 값으로 다시 점검했어요.");
+      requestAnimationFrame(() => resultRef.current?.focus({ preventScroll: false }));
+    } catch (err) {
+      if (controller.signal.aborted) return;
+      setRecheckError(describeV2Error(err).detail || describeV2Error(err).title);
+    } finally {
+      if (inFlight.current === controller) inFlight.current = null;
+      if (!controller.signal.aborted) setRechecking(false);
+    }
+  }
+
   function switchMode(next: "text" | "file") {
     setMode(next);
     setError(null);
@@ -302,6 +333,8 @@ export function CheckClient() {
     setRevokeMsg("");
     setRevokeError(null);
     setClaimError(null);
+    setRecheckError("");
+    setRechecking(false);
     clearPendingClaim();
     // ?check_id= 로 불러온 결과를 지우고 새 점검을 시작할 때는 주소의 쿼리도 지운다.
     if (typeof window !== "undefined" && window.location.search) {
@@ -457,6 +490,18 @@ export function CheckClient() {
           </div>
 
           {readNote(view) && <p className="v2-cap v2-mt12" data-check-read="file">{readNote(view)}</p>}
+
+          {showListingIntake(view.listing) && (
+            <>
+              {recheckError && (
+                <div className="v2-notice v2-mt12" role="alert">
+                  <b>다시 점검하지 못했어요</b>
+                  <span>{recheckError}</span>
+                </div>
+              )}
+              <CheckListingIntake key={`listing-${view.check_id}`} listing={view.listing} busy={rechecking} onRecheck={recheckListing} />
+            </>
+          )}
 
           <div className="v2-mt16">
             <LedgerCard

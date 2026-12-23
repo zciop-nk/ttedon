@@ -7,8 +7,10 @@
 import Link from "next/link";
 import { useRef, useState, type FormEvent } from "react";
 import { CheckItemBlock, SignalBadge, V2Shell } from "@/components/v2";
+import { CheckListingIntake } from "@/components/check-listing-intake";
 import { Sticker } from "@/components/td/v41";
-import { describeV2Error, v2Api, type CheckView, type V2ErrorInfo } from "@/lib/v2-api";
+import { showListingIntake } from "@/lib/check-listing";
+import { describeV2Error, v2Api, type CheckListingInput, type CheckView, type V2ErrorInfo } from "@/lib/v2-api";
 import { formatDateKo } from "@/lib/v2-format";
 
 const MAX_CHARS = 50_000;
@@ -19,6 +21,8 @@ export function ListingCheckClient() {
   const [text, setText] = useState("");
   const [maskPii, setMaskPii] = useState(true);
   const [busy, setBusy] = useState(false);
+  const [rechecking, setRechecking] = useState(false);
+  const [recheckError, setRecheckError] = useState("");
   const [view, setView] = useState<CheckView | null>(null);
   const [error, setError] = useState<V2ErrorInfo | null>(null);
   const inFlight = useRef<AbortController | null>(null);
@@ -26,6 +30,28 @@ export function ListingCheckClient() {
 
   const trimmed = text.trim();
   const tooLong = text.length > MAX_CHARS;
+
+  /** 빠진 매물 칸을 채워 같은 글로 다시 점검한다. */
+  async function recheckListing(input: CheckListingInput) {
+    if (inFlight.current) return;
+    setRecheckError("");
+    const controller = new AbortController();
+    inFlight.current = controller;
+    setRechecking(true);
+    try {
+      const out = await v2Api.analyzeCheck({ text: `[${kind} 양도 매물]\n${text}`, mask_pii: maskPii, listing: input }, { signal: controller.signal });
+      if (controller.signal.aborted) return;
+      setView(out);
+      requestAnimationFrame(() => resultRef.current?.focus());
+    } catch (err) {
+      if (controller.signal.aborted) return;
+      const info = describeV2Error(err);
+      setRecheckError(info.detail || info.title);
+    } finally {
+      if (inFlight.current === controller) inFlight.current = null;
+      if (!controller.signal.aborted) setRechecking(false);
+    }
+  }
 
   async function analyze(e?: FormEvent) {
     e?.preventDefault();
@@ -142,6 +168,18 @@ export function ListingCheckClient() {
               <span className="v2-stat__label">주의 건수 (위험 {view.summary.red_count} · 확인 필요 {view.summary.amber_count})</span>
             </div>
           </div>
+
+          {showListingIntake(view.listing) && (
+            <>
+              {recheckError && (
+                <div className="v2-notice v2-mt12" role="alert">
+                  <b>다시 점검하지 못했어요</b>
+                  <span>{recheckError}</span>
+                </div>
+              )}
+              <CheckListingIntake key={`listing-${view.check_id}`} listing={view.listing} busy={rechecking} onRecheck={recheckListing} />
+            </>
+          )}
 
           <div className="v2-mt16">
             {view.items.filter((it) => !it.locked).map((item) => <CheckItemBlock key={item.id} item={item} />)}

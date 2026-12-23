@@ -131,6 +131,29 @@ export type CheckQuestion = { id: string; question: string; why: string; related
 /** 지금 서버가 문서를 읽는 방식. external이면 원본이 외부 AI로 나가서 동의가 먼저 필요하다. */
 export type CheckReader = { parser: string; external: boolean; model: string | null };
 
+/** 매물에서 빠진 칸에 대한 질문 (B02). 사용자가 답을 채워 다시 점검할 수 있다. */
+export type CheckListingAsk = { field: "vendor" | "amount" | "remaining" | string; label: string; question: string; why: string };
+export type CheckListingSource = "label" | "text" | "fields" | "user" | null;
+/** 글·사진·파일에서 뽑은 업체·금액·남은 이용 (B02). 뽑지 못한 칸은 missing·asks로 물어본다. */
+export type CheckListing = {
+  vendor: string | null;
+  amount: number | null;
+  amount_label: string | null;
+  transfer_fee: number | null;
+  remaining: string | null;
+  sources: { vendor: CheckListingSource; amount: CheckListingSource; remaining: CheckListingSource };
+  missing: string[];
+  asks: CheckListingAsk[];
+  override_errors: Record<string, string>;
+  link_detected: boolean;
+  external_link_opened: boolean;
+  link_note: string | null;
+  is_listing: boolean;
+  note: string;
+};
+/** 빠진 칸을 사용자가 채워 다시 보낼 때의 값 */
+export type CheckListingInput = { vendor?: string; amount?: string | number; remaining?: string };
+
 export type CheckView = {
   check_id: string;
   created_at: string | null;
@@ -144,6 +167,7 @@ export type CheckView = {
   questions: CheckQuestion[];
   privacy: CheckPrivacy;
   ocr: Record<string, unknown>;
+  listing: CheckListing;
   disclaimer: string;
   /** "account"면 내 계정에 저장된 점검, 아니면 비회원 임시 보관 */
   storage: string | null;
@@ -157,6 +181,7 @@ export type CheckAnalyzeInput = {
   clauses?: { clause_id?: string; title?: string; text: string }[];
   mask_pii?: boolean;
   as_of?: string;
+  listing?: CheckListingInput;
 };
 
 export type ShareLink = {
@@ -1187,6 +1212,39 @@ function parseCheckReader(data: unknown): CheckReader {
   return { parser: data.parser, external: data.external === true, model: typeof data.model === "string" ? data.model : null };
 }
 
+function listingSource(v: unknown): CheckListingSource {
+  return v === "label" || v === "text" || v === "fields" || v === "user" ? v : null;
+}
+
+/** 매물 추출 결과(B02). 옛 응답처럼 이 키가 없어도 빈 추출 결과로 안전하게 받는다. */
+function parseCheckListing(v: unknown): CheckListing {
+  const empty: CheckListing = {
+    vendor: null, amount: null, amount_label: null, transfer_fee: null, remaining: null,
+    sources: { vendor: null, amount: null, remaining: null }, missing: [], asks: [], override_errors: {},
+    link_detected: false, external_link_opened: false, link_note: null, is_listing: false, note: "",
+  };
+  if (!isObj(v)) return empty;
+  const sources = isObj(v.sources) ? v.sources : {};
+  const errors: Record<string, string> = {};
+  if (isObj(v.override_errors)) {
+    for (const [k, val] of Object.entries(v.override_errors)) if (typeof val === "string") errors[k] = val;
+  }
+  const num = (x: unknown) => (typeof x === "number" && Number.isFinite(x) ? x : null);
+  const str = (x: unknown) => (typeof x === "string" && x ? x : null);
+  const asks = Array.isArray(v.asks)
+    ? v.asks.flatMap((q) => isObj(q) && typeof q.question === "string" && q.question
+      ? [{ field: typeof q.field === "string" ? q.field : "", label: typeof q.label === "string" ? q.label : "", question: q.question, why: typeof q.why === "string" ? q.why : "" }]
+      : [])
+    : [];
+  return {
+    vendor: str(v.vendor), amount: num(v.amount), amount_label: str(v.amount_label), transfer_fee: num(v.transfer_fee),
+    remaining: str(v.remaining), sources: { vendor: listingSource(sources.vendor), amount: listingSource(sources.amount), remaining: listingSource(sources.remaining) },
+    missing: Array.isArray(v.missing) ? v.missing.filter((x): x is string => typeof x === "string") : [],
+    asks, override_errors: errors, link_detected: v.link_detected === true, external_link_opened: v.external_link_opened === true,
+    link_note: str(v.link_note), is_listing: v.is_listing === true, note: typeof v.note === "string" ? v.note : "",
+  };
+}
+
 function parseCheckView(data: unknown): CheckView {
   if (!isObj(data) || typeof data.check_id !== "string" || !Array.isArray(data.items) || !isObj(data.summary)) {
     invalid("점검");
@@ -1205,6 +1263,7 @@ function parseCheckView(data: unknown): CheckView {
     questions: Array.isArray(data.questions) ? data.questions.flatMap(parseCheckQuestion) : [],
     privacy: isObj(data.privacy) ? (data.privacy as CheckPrivacy) : {},
     ocr: isObj(data.ocr) ? data.ocr : {},
+    listing: parseCheckListing(data.listing),
     disclaimer: typeof data.disclaimer === "string" ? data.disclaimer : "",
     storage: typeof data.storage === "string" ? data.storage : null,
     expires_at: typeof data.expires_at === "string" ? data.expires_at : null,
@@ -2528,13 +2587,16 @@ export function createV2Api(options: V2ClientOptions = {}) {
     /** 사진·PDF 점검. consentExternal은 이용자가 외부 AI 전송에 동의했을 때만 true로 보낸다. */
     analyzeCheckFile: (
       file: File,
-      input: { mask_pii?: boolean; consentExternal?: boolean } = {},
+      input: { mask_pii?: boolean; consentExternal?: boolean; listing?: CheckListingInput } = {},
       opts: { signal?: AbortSignal } = {},
     ) => {
       const form = new FormData();
       form.append("file", file);
       form.append("mask_pii", String(input.mask_pii ?? true));
       if (input.consentExternal) form.append("consent_external", "true");
+      if (input.listing?.vendor) form.append("listing_vendor", input.listing.vendor);
+      if (input.listing?.amount !== undefined && String(input.listing.amount).trim()) form.append("listing_amount", String(input.listing.amount));
+      if (input.listing?.remaining) form.append("listing_remaining", input.listing.remaining);
       return request<CheckView>("/api/check/analyze", { method: "POST", body: form, signal: opts.signal }, parseCheckView);
     },
     getCheckReader: (opts: { signal?: AbortSignal } = {}) =>

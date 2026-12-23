@@ -16,7 +16,7 @@ import base64
 from datetime import datetime
 from typing import Annotated, Any, Literal
 
-from fastapi import APIRouter, File, HTTPException, Request, UploadFile
+from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import JSONResponse, Response, StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -32,6 +32,7 @@ from app.schemas import (
 from app.usage.service_budget import ServiceBudgetExceeded, record_user_usage
 from app.voice import assistant, audio, briefing, streaming, vad
 from app.voice import preferences as prefs
+from app.voice import registration as voice_reg
 from app.voice.capabilities import voice_capabilities
 from app.voice.errors import retry_after_from_window, voice_error
 from app.voice.provider import make_voice_provider
@@ -643,3 +644,72 @@ def agent_chat_stream_cancel(stream_id: str, request: Request, store: Store):
             status_code=404,
         )
     return {"ok": True, "stream_id": stream_id, "cancelled": True, "already": not fresh}
+
+
+# ── 음성 등록 (F11-05) — 신청·동의 기록·샘플 메타/형식 검증·철회/삭제 ─────────
+#
+# 실제 음성 복제·합성 모델 추론은 법무 확인 전이라 연결하지 않는다. 등록은 external_pending으로
+# 저장하고, 원본 녹음 파일은 보관하지 않는다(메타·해시만). 계정 삭제 때 저장소와 함께 지워진다.
+
+
+def _truthy_form(value: str | None) -> bool:
+    return str(value or "").strip().lower() in {"1", "true", "yes", "y", "on"}
+
+
+@router.get("/voice/registrations")
+def list_voice_registrations(store: Store):
+    """내 음성 등록 목록과 동의 안내. 지금은 법무 확인 대기 상태만 있다."""
+    notice = voice_reg.consent_notice()
+    return {
+        "registrations": voice_reg.list_registrations(store),
+        "consent_notice": notice.notice,
+        "consent_version": notice.version,
+        "consent_notice_sha256": notice.notice_sha256,
+        "external_pending": True,
+        "status_note": (
+            "법무 확인 전이라 실제 음성 복제·합성 모델에는 아직 연결하지 않았어요. "
+            "지금은 등록 신청과 동의 기록만 받아요."
+        ),
+        "max_registrations": voice_reg.MAX_REGISTRATIONS,
+        "accepted_formats": ["wav", "mp3", "m4a", "webm", "ogg"],
+    }
+
+
+@router.post("/voice/registrations", status_code=201)
+async def create_voice_registration(
+    request: Request,
+    store: Store,
+    file: Annotated[UploadFile, File()],
+    consent: Annotated[str | None, Form()] = None,
+):
+    """내 목소리 등록 신청. 동의 없이 거절하고, 샘플은 형식·크기·매직 바이트를 검증한다.
+
+    실제 복제·합성 모델은 부르지 않고 ``external_pending``으로 저장한다.
+    """
+    settings = get_settings()
+    max_bytes = int(
+        getattr(request.app.state, "voice_max_upload_bytes", settings.voice_max_upload_bytes)
+    )
+    data = await file.read(max_bytes + 1)
+    try:
+        doc = voice_reg.create_registration(
+            store,
+            filename=file.filename,
+            content_type=file.content_type,
+            data=data,
+            consent=_truthy_form(consent),
+            settings=settings,
+            max_bytes=max_bytes,
+        )
+    except voice_reg.VoiceRegistrationError as e:
+        return voice_error(e.code, e.detail, status_code=e.status, stage="upload")
+    return doc
+
+
+@router.delete("/voice/registrations/{registration_id}")
+def delete_voice_registration(registration_id: str, store: Store):
+    """음성 등록 철회·삭제. 메타만 보관하므로 지우면 남는 사본이 없다."""
+    out = voice_reg.revoke_registration(store, registration_id)
+    if out is None:
+        return voice_error("registration_not_found", "음성 등록을 찾을 수 없어요", status_code=404)
+    return out

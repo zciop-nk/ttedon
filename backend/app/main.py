@@ -169,18 +169,23 @@ app.state.session_limiter = SessionCreateLimiter(
 )
 app.state.step_delay = settings.stub_step_delay_s
 # 공지 분류기: OPENAI_API_KEY가 있으면 LLM, 없으면 단어 규칙 (app/graph/classify.py)
-app.state.classifier = make_classifier(settings.openai_api_key, settings.openai_model)
+# E03: settings를 넘겨 공지 본문 난도별 모델 선택(OPENAI_MODEL_* 미설정 시 OPENAI_MODEL 폴백)
+app.state.classifier = make_classifier(
+    settings.openai_api_key, settings.openai_model, settings=settings
+)
 # 요청서 작성기: 키가 있으면 요청서 작성 AI(#15), 없으면 같은 검사를 거치는 규칙 문장
 app.state.writer = make_writer(settings.openai_api_key)
 # 근거 조항 검색(#30) + 인용 검증(#29). 처음 쓸 때 색인을 만든다. 승인 직전 확인에도 쓴다
 app.state.evidence = EvidenceFinder(settings.rag_sources_dir)
 app.state.allow_incomplete = settings.allow_incomplete_approval
 # #20 Personal 판단 보조: 키가 있으면 공지 경로에서 부른다 (낮추기만, app/graph/personal_step.py)
-app.state.personal_model = make_personal_model(settings.openai_api_key, settings.openai_model)
+app.state.personal_model = make_personal_model(
+    settings.openai_api_key, settings.openai_model, settings=settings
+)
 # Deep Agents 메인 + 하위 3역할: 키가 있고 DEEP_AGENT_NOTICE_REVIEW가 켜져 있으면 폐업 공지 흐름에서
 # 요청서를 만들기 직전에 교차 검토한다 (실패하면 HOLD로 낮추기만, app/graph/notice_graph.py)
 app.state.main_model = (
-    make_main_model(settings.openai_api_key, settings.openai_model)
+    make_main_model(settings.openai_api_key, settings.openai_model, settings=settings)
     if settings.deep_agent_notice_review
     else None
 )

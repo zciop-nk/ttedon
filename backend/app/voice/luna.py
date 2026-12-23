@@ -149,14 +149,17 @@ def _chat_openai_class():
     return ChatOpenAI
 
 
-def make_chat_model(settings: Any) -> Any:
-    """Luna 채팅 모델. temperature는 절대 넘기지 않는다 (#113: temperature=0 → 400)."""
+def make_chat_model(settings: Any, model: str | None = None) -> Any:
+    """Luna 채팅 모델. temperature는 절대 넘기지 않는다 (#113: temperature=0 → 400).
+
+    ``model``을 주면 E03 라우팅이 고른 모델을 쓴다. 없으면 기존 OPENAI_MODEL.
+    """
     from app.usage.service_budget import service_callbacks
 
     _export_tracing_env(settings)
     cls = _chat_openai_class()
     return cls(
-        model=model_name(settings),
+        model=model or model_name(settings),
         api_key=str(settings.openai_api_key),
         timeout=LLM_TIMEOUT_S,
         max_retries=0,
@@ -378,7 +381,18 @@ def complete(
     ``runnable``은 테스트·주입용(기본은 ``make_chat_model``). 반환 ``LunaOutcome.used``가 False면
     호출자(``assistant.run_chat``)는 기존 규칙 응답을 그대로 쓴다.
     """
-    model = model_name(settings)
+    # E03: 질문 길이·복합 신호·이전 대화 턴으로 난도를 고르고 그 난도의 모델을 쓴다
+    # (미설정 시 OPENAI_MODEL).
+    from app.llm_routing import route
+
+    decision = route(
+        settings,
+        task="voice_chat",
+        text=question or "",
+        history_turns=len(history) // 2 if history else 0,
+        fallback_model=model_name(settings),
+    )
+    model = decision.model
     traced = tracing_enabled(settings)
     base = LunaOutcome(model=model, traced=traced)
     started = time.monotonic()
@@ -391,7 +405,10 @@ def complete(
 
     if runnable is None:
         try:
-            runnable = make_chat_model(settings)
+            if decision.model != model_name(settings):
+                runnable = make_chat_model(settings, model=decision.model)
+            else:
+                runnable = make_chat_model(settings)  # 기존 호출 모양 그대로(테스트 대역 호환)
         except Exception as e:  # noqa: BLE001 — 모델 생성 실패도 규칙 응답으로 내려간다
             return _done(used=False, fallback=True, reason=_error_code(e))
 

@@ -293,6 +293,11 @@ export type VoiceOption = { voice_id: string; label: string; description: string
 export type VoicePrefs = { voice: string; proactive_voice: boolean; privacy: "summary" | "full"; version: number; voices: VoiceOption[]; styles: string[] };
 export type VoicePrefsPatch = Partial<Pick<VoicePrefs, "voice" | "proactive_voice" | "privacy">>;
 export type VoicePreview = { voice: string; script: string; provider: string; audio_content_type: string | null; audio_base64: string | null; warning: string | null };
+// F11-05 음성 등록 — 신청·동의 기록·샘플 메타·철회/삭제. 실제 복제·합성은 법무 확인 전(external_pending).
+export type VoiceRegistrationConsent = { given: boolean; version: string; agreed_at: string; purpose: string; scope: string; withdrawable: boolean; notice: string; notice_sha256: string };
+export type VoiceRegistrationSample = { filename: string; content_type: string; format: string; size_bytes: number; duration_s: number; sha256: string; stored: boolean; note: string };
+export type VoiceRegistration = { registration_id: string; status: string; created_at: string; updated_at: string; consent: VoiceRegistrationConsent; sample: VoiceRegistrationSample; validation: { format: string; accepted: boolean; warnings: string[] }; external_processing: { model: string | null; invoked: boolean; reason: string; note: string }; synthesis_ready: boolean; note: string };
+export type VoiceRegistrationList = { registrations: VoiceRegistration[]; consent_notice: string; consent_version: string; consent_notice_sha256: string; external_pending: boolean; status_note: string; max_registrations: number; accepted_formats: string[] }; 
 export type ProactiveVoice = { item: { notification_id: string; script: string; style: string; expression: string; privacy: "summary" | "full"; voice: string } | null; reason: string | null };
 export type Me = { authenticated: boolean; user: { email: string | null; name: string | null; provider: string } | null };
 export type ConnectorStatus = { connectors: { provider: string; connected: boolean; scopes: string[]; connected_at: string | null; needs_reauth: boolean; reauth_reason?: string | null; capabilities: string[] }[]; oauth_mode: string; mcp_servers: number };
@@ -348,6 +353,11 @@ export const wave = {
   voicePrefs: (signal?: AbortSignal) => request<VoicePrefs>("/api/voice/preferences", { signal }),
   saveVoicePrefs: (patch: VoicePrefsPatch, expected_version: number) => request<VoicePrefs>("/api/voice/preferences", send("PATCH", { ...patch, expected_version })),
   voicePreview: (voice: string) => request<VoicePreview>("/api/voice/preview", send("POST", { voice })),
+  // 음성 등록(F11-05): 신청·동의·샘플 메타 검증·철회/삭제. 실제 복제 모델은 부르지 않아요.
+  voiceRegistrations: (signal?: AbortSignal) => request<VoiceRegistrationList>("/api/voice/registrations", { signal }),
+  registerVoice: (file: File, consent: boolean) => { const form = new FormData(); form.append("file", file); form.append("consent", consent ? "true" : "false");
+    return request<VoiceRegistration>("/api/voice/registrations", { method: "POST", body: form }); },
+  deleteVoiceRegistration: (id: string) => request<{ registration_id: string; deleted: boolean; revoked_at: string; note: string }>(`/api/voice/registrations/${enc(id)}`, { method: "DELETE" }),
   proactiveVoice: (signal?: AbortSignal) => request<ProactiveVoice>("/api/voice/proactive", { signal }),
   ackProactive: (id: string) => request<{ ok: boolean }>(`/api/voice/proactive/${enc(id)}/ack`, send("POST")),
   speakAs: (script: string, style?: string) => request<VoiceBriefing>("/api/voice/briefing", send("POST", { script: script.slice(0, 4000), ...(style ? { style } : {}), include_audio: true, response_format: "json" })),

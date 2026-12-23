@@ -26,7 +26,7 @@ import re
 import unicodedata
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from typing import TypedDict
+from typing import Any, TypedDict
 
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage
 from langgraph.graph import END, START, StateGraph
@@ -1236,15 +1236,29 @@ def default_generator() -> Generator:
     s = get_settings()
     if not s.openai_api_key:
         raise RuntimeError("OPENAI_API_KEY가 없어 요청서 작성 AI를 실행할 수 없어요")
-    model = init_chat_model(
-        f"openai:{s.openai_model}",
-        api_key=s.openai_api_key,
-        timeout=MODEL_TIMEOUT_S,  # 멈춘 호출도 시간 초과 → 모델 호출 실패로 기록
-        max_retries=0,  # 재시도는 그래프에서만, 3회 호출 예산을 넘기지 않는다
-        callbacks=service_callbacks(),
-    ).with_structured_output(RequestWriterOutput)
+
+    def build(name: str) -> Any:
+        return init_chat_model(
+            f"openai:{name}",
+            api_key=s.openai_api_key,
+            timeout=MODEL_TIMEOUT_S,  # 멈춘 호출도 시간 초과 → 모델 호출 실패로 기록
+            max_retries=0,  # 재시도는 그래프에서만, 3회 호출 예산을 넘기지 않는다
+            callbacks=service_callbacks(),
+        ).with_structured_output(RequestWriterOutput)
+
+    base_model = build(s.openai_model)
+    cache: dict[str, Any] = {s.openai_model: base_model}
 
     def generate(msgs: list[BaseMessage]) -> RequestWriterOutput:
+        # E03: 요청서 작성은 여러 조항을 따지므로 complex 기본.
+        # 난도별 모델이 없으면 OPENAI_MODEL 폴백.
+        from app.llm_routing import route
+
+        text = "\n".join(str(getattr(m, "content", "") or "") for m in msgs)
+        decision = route(s, task="request_writer", text=text, fallback_model=s.openai_model)
+        model = cache.get(decision.model)
+        if model is None:
+            model = cache[decision.model] = build(decision.model)
         return model.invoke(msgs, config={"run_name": "request_writer", "tags": ["ui"]})
 
     return generate

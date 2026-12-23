@@ -15,6 +15,7 @@ import { ApiError, errorMessage, wave, type ConnectorStatus, type Me, type Notif
 import { Dropdown } from "@/components/ui";
 import { TimeField } from "@/components/ui/time-field";
 import { VoiceSettings } from "@/components/voice-settings";
+import { VoiceRegistrationSettings } from "@/components/voice-registration";
 import { BrowserVoiceSettings } from "@/components/browser-voice-settings";
 import { RecommendationSetting } from "@/components/recommendation-setting";
 import { PushSettings } from "@/components/push-settings";
@@ -121,7 +122,7 @@ export default function Settings() {
         {overrides > 0 && <p className="help mt-8">약속마다 따로 정한 알림 {overrides}건은 그대로 따라요.</p>}
       </Fold>
       <RecommendationSetting />
-      <Fold id="voice" title="떼돈 목소리" sub="답변과 브리핑을 소리로 들을 때" open={hash === "#voice"}><VoiceSettings /><BrowserVoiceSettings /></Fold>
+      <Fold id="voice" title="떼돈 목소리" sub="답변과 브리핑을 소리로 들을 때" open={hash === "#voice"}><VoiceSettings /><VoiceRegistrationSettings /><BrowserVoiceSettings /></Fold>
       <RowLink href="/notifications" title="알림함" sub="받은 알림과 미뤄 둔 알림" />
     </section>
 

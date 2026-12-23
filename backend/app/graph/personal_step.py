@@ -260,8 +260,15 @@ async def consult(
         v = deterministic_fallback(inp, notice_type)
         v.note = f"{v.note} ({summary})"
         return v
+    selected = model
+    route_info = None
+    if hasattr(model, "for_text"):
+        # E03: 공지 본문의 난도에 맞는 모델을 고른다(설정이 없으면 기존 모델 그대로).
+        selected, route_info = model.for_text(inp.text)
+        if route_info is not None:
+            summary = f"{summary}, 모델 {route_info.model} ({route_info.difficulty})"
     try:
-        res = await asyncio.to_thread(decide_notice, inp, model)
+        res = await asyncio.to_thread(decide_notice, inp, selected)
     except PermissionError:
         raise
     except Exception as e:  # 모델 오류·예산 초과(TimeoutError) → HOLD 승격
@@ -273,18 +280,29 @@ async def consult(
     return v
 
 
-def make_personal_model(api_key: str, model: str) -> Any:
-    """키가 있으면 Personal 분류에 쓸 모델. 없으면 None (결정형 폴백)."""
+def make_personal_model(api_key: str, model: str, *, settings: Any = None) -> Any:
+    """키가 있으면 Personal 분류에 쓸 모델. 없으면 None (결정형 폴백).
+
+    ``settings``를 주면 E03 난도별 라우팅 선택기(RoutedModel)를 돌려준다. 난도별 모델이
+    비어 있으면 기존 ``model`` 하나로 폴백한다.
+    """
     if not api_key:
         return None
     from langchain_openai import ChatOpenAI
 
     from app.usage.service_budget import service_callbacks
 
-    return ChatOpenAI(
-        model=model,
-        api_key=api_key,
-        timeout=20,
-        max_retries=1,
-        callbacks=service_callbacks(),
-    )
+    def build(name: str) -> Any:
+        return ChatOpenAI(
+            model=name,
+            api_key=api_key,
+            timeout=20,
+            max_retries=1,
+            callbacks=service_callbacks(),
+        )
+
+    if settings is None:
+        return build(model)
+    from app.llm_routing import RoutedModel
+
+    return RoutedModel(settings, task="personal_verdict", factory=build, base_model=model)

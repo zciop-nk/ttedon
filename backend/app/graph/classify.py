@@ -459,14 +459,32 @@ def drop_guessed_dates(cls: NoticeClassification, body: str) -> NoticeClassifica
 
 
 class LLMClassifier:
-    """runnable: 메시지 목록 → NoticeClassification(또는 dict). 테스트는 가짜 runnable."""
+    """runnable: 메시지 목록 → NoticeClassification(또는 dict). 테스트는 가짜 runnable.
 
-    def __init__(self, runnable: Any) -> None:
+    ``routing_runnables``와 ``router``를 주면 공지 본문의 난도(E03 결정형 규칙)에 맞는
+    runnable을 골라 부른다. 주지 않으면 지금까지처럼 하나의 runnable만 쓴다.
+    """
+
+    def __init__(
+        self,
+        runnable: Any,
+        *,
+        routing_runnables: dict[str, Any] | None = None,
+        router: Callable[[str], Any] | None = None,
+    ) -> None:
         self.runnable = runnable
+        self.routing_runnables = dict(routing_runnables or {})
+        self.router = router
+
+    def _runnable_for(self, body: str) -> Any:
+        if self.router is None or not self.routing_runnables:
+            return self.runnable
+        decision = self.router(body)
+        return self.routing_runnables.get(str(getattr(decision, "model", "")), self.runnable)
 
     async def __call__(self, body: str) -> tuple[NoticeClassification, ClassifiedBy]:
         try:
-            out = await self.runnable.ainvoke(
+            out = await self._runnable_for(body).ainvoke(
                 [("system", SYSTEM), ("human", f"<notice>\n{body}\n</notice>")],
                 config={"run_name": "notice_classifier", "tags": ["classify"]},
             )
@@ -481,22 +499,41 @@ class LLMClassifier:
             return classify_rules(body), ClassifiedBy.RULES_FALLBACK
 
 
-def make_classifier(api_key: str, model: str) -> Classifier:
-    """키가 있으면 OpenAI 구조화 출력, 없으면 규칙."""
+def make_classifier(api_key: str, model: str, *, settings: Any = None) -> Classifier:
+    """키가 있으면 OpenAI 구조화 출력, 없으면 규칙.
+
+    ``settings``를 주면 E03 난도별 모델 라우팅을 쓴다
+    (난도별 모델이 비어 있으면 ``model`` 하나로 폴백).
+    """
     if not api_key:
         return rule_classifier
     from langchain_openai import ChatOpenAI
 
     from app.usage.service_budget import service_callbacks
 
-    llm = ChatOpenAI(
-        model=model,
-        api_key=api_key,
-        timeout=20,
-        max_retries=1,
-        callbacks=service_callbacks(),
+    def build(name: str) -> Any:
+        llm = ChatOpenAI(
+            model=name,
+            api_key=api_key,
+            timeout=20,
+            max_retries=1,
+            callbacks=service_callbacks(),
+        )
+        return llm.with_structured_output(NoticeClassification)
+
+    if settings is None:
+        return LLMClassifier(build(model))
+    from app.llm_routing import configured_model_names, route
+
+    names = configured_model_names(settings, base_model=model)
+    runnables = {name: build(name) for name in sorted(names)}
+    return LLMClassifier(
+        runnables.get(model) or build(model),
+        routing_runnables=runnables,
+        router=lambda body: route(
+            settings, task="notice_classify", text=body, fallback_model=model
+        ),
     )
-    return LLMClassifier(llm.with_structured_output(NoticeClassification))
 
 
 # ---- 공지 날짜·기한 단축 (12/21 나경님 판단 정책 1·2) ----
