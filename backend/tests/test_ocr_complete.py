@@ -7,7 +7,6 @@ from __future__ import annotations
 
 import io
 import json
-from pathlib import Path
 
 import pytest
 from PIL import Image, ImageDraw, ImageFilter
@@ -292,26 +291,10 @@ def test_external_vision_requires_consent_before_send_and_charge(client):
 
 
 def _make_pdf(pages: list[dict]) -> bytes:
-    """pages: [{"text": str} | {"blank": True}] — PyMuPDF로 실제 PDF를 만든다."""
-    import pymupdf
+    """pages: [{"text": str} | {"blank": True}] — 공용 생성기로 실제 텍스트층 PDF를 만든다."""
+    from tests._v15_helpers import make_pdf as _make_text_pdf
 
-    doc = pymupdf.open()
-    font_file = "/usr/share/fonts/pickle-hwp/NotoSansCJKkr-Regular.ttf"
-    has_font_file = Path(font_file).exists()
-    for spec in pages:
-        page = doc.new_page(width=595, height=842)
-        if not spec.get("blank"):
-            if has_font_file:
-                page.insert_text(
-                    (60, 80), spec["text"], fontsize=12, fontname="noto", fontfile=font_file
-                )
-            else:
-                # CI 러너엔 시스템 한글 폰트가 없다 → PyMuPDF 내장 CJK 폰트(korea) 사용
-                page.insert_text((60, 80), spec["text"], fontsize=12, fontname="korea")
-    doc.subset_fonts()
-    data = doc.tobytes(garbage=4, deflate=True)
-    doc.close()
-    return data
+    return _make_text_pdf([None if spec.get("blank") else spec["text"] for spec in pages])
 
 
 def test_multipage_pdf_splits_text_layer_and_pending_scan(client):

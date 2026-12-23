@@ -477,7 +477,7 @@ class RuleBasedParser(DocumentParser):
                 pages=pages,
             )
 
-        # PyMuPDF를 못 쓸 때: 옛 방식(텍스트·literal string 해석)
+        # PDF 백엔드(pypdf·pypdfium2)를 못 쓸 때: 옛 방식(텍스트·literal string 해석)
         text = _decode_text(data)
         fields, warnings = extract_fields(text)
         if not text.strip():
