@@ -217,6 +217,122 @@ def test_check_goal_draft_is_idempotent_and_shaped_for_goal_link():
     assert r2.json()["draft_id"] == d["draft_id"]
 
 
+@pytest.fixture
+def mock_billing(monkeypatch):
+    """모의 결제(PAYMENT_TEST_MODE)와 빈 저장소. 실제 PG 호출은 없다."""
+    from app.billing.store import BillingRegistry
+    from app.check.store import CheckRegistry
+    from app.config import get_settings
+
+    monkeypatch.setattr(get_settings(), "payment_test_mode", True)
+    monkeypatch.setattr(app.state, "billing_registry", BillingRegistry(), raising=False)
+    registry = CheckRegistry()
+    monkeypatch.setattr(app.state, "check_registry", registry, raising=False)
+    return registry
+
+
+def _pay_and_unlock(c, cid, key):
+    created = c.post(
+        "/api/billing/payments", json={"plan_id": "report_single", "idempotency_key": key}
+    )
+    assert created.status_code == 201, created.text
+    pid = created.json()["payment_id"]
+    assert c.post(f"/api/billing/payments/{pid}/approve").status_code == 200
+    unlocked = c.post(f"/api/check/{cid}/unlock", json={"payment_id": pid})
+    assert unlocked.status_code == 200, unlocked.text
+    return pid, [it["headline"] for it in unlocked.json()["items"]]
+
+
+def _refund(c, pid):
+    r = c.post(f"/api/billing/payments/{pid}/refund", json={"reason": "회귀 테스트"})
+    assert r.status_code == 200, r.text
+
+
+def _assert_draft_locked(res, headlines):
+    steps = res.json()["goal"]["steps"]
+    assert len(steps) == len(headlines) > 1
+    assert steps[0]["detail"] == headlines[0] and steps[0]["locked"] is False
+    for step in steps[1:]:
+        assert step["title"]  # 라벨은 남는다
+        assert step["detail"] is None and step["locked"] is True
+    # 단계 설명이 아닌 다른 필드로도 잠긴 결론이 새지 않는다
+    assert not [h for h in headlines[1:] if h in res.text]
+
+
+def _assert_draft_open(res, headlines):
+    steps = res.json()["goal"]["steps"]
+    assert [s["detail"] for s in steps] == headlines
+    assert all(s["locked"] is False for s in steps)
+
+
+def test_goal_draft_follows_current_access_unpaid_paid_refunded(mock_billing):
+    """결제 전에 만든 초안: 미결제는 잠김 → 결제하면 열림 → 환불하면 다시 잠김."""
+    c = _guest()
+    cid = _analyze(c)["check_id"]
+    url = f"/api/check/{cid}/goal-draft"
+    first = c.post(url)
+    again = c.post(url)
+    pid, headlines = _pay_and_unlock(c, cid, "goal-draft-before")
+    paid = c.post(url)
+    _refund(c, pid)
+    assert c.get(f"/api/check/{cid}").json()["paid"] is False
+    refunded = c.post(url)
+
+    _assert_draft_locked(first, headlines)
+    _assert_draft_locked(again, headlines)
+    _assert_draft_open(paid, headlines)
+    _assert_draft_locked(refunded, headlines)
+    # 멱등: 권한이 바뀌어도 같은 초안 1개
+    assert first.status_code == 201 and first.json()["duplicate"] is False
+    for res in (again, paid, refunded):
+        assert res.status_code == 200 and res.json()["duplicate"] is True
+        assert res.json()["draft_id"] == first.json()["draft_id"]
+
+
+def test_goal_draft_first_created_after_payment_locks_on_refund(mock_billing):
+    c = _guest()
+    cid = _analyze(c)["check_id"]
+    url = f"/api/check/{cid}/goal-draft"
+    pid, headlines = _pay_and_unlock(c, cid, "goal-draft-after")
+    created = c.post(url)
+    assert created.status_code == 201
+    _assert_draft_open(created, headlines)
+    _refund(c, pid)
+    refunded = c.post(url)
+    assert refunded.status_code == 200
+    _assert_draft_locked(refunded, headlines)
+
+    # 환불된 상태에서 처음 만들어도 잠긴 채로 나온다
+    other = _analyze(c)["check_id"]
+    pid2, headlines2 = _pay_and_unlock(c, other, "goal-draft-refunded-first")
+    _refund(c, pid2)
+    fresh = c.post(f"/api/check/{other}/goal-draft")
+    assert fresh.status_code == 201
+    _assert_draft_locked(fresh, headlines2)
+
+
+def test_goal_draft_saved_before_fix_is_locked_on_read(mock_billing):
+    """수정 전 코드가 저장한 초안(전체 결론, locked 키 없음)도 응답에서 잠긴다."""
+    from app.check.extensions import build_goal_draft
+    from app.check.store import COLLECTION_GOAL_DRAFT
+
+    c = _guest()
+    cid = _analyze(c)["check_id"]
+    record = app.state.guest_check_cache.peek(cid)
+    old = build_goal_draft(record)
+    headlines = [it["headline"] for it in record["items"]]
+    assert [s["detail"] for s in old["goal"]["steps"]] == headlines
+    mock_billing.put_kv(COLLECTION_GOAL_DRAFT, cid, old)
+
+    res = c.post(f"/api/check/{cid}/goal-draft")
+    assert res.status_code == 200 and res.json()["draft_id"] == old["draft_id"]
+    _assert_draft_locked(res, headlines)
+    # 저장본은 그대로라 결제하면 열린다
+    assert mock_billing.get_kv(COLLECTION_GOAL_DRAFT, cid) == old
+    _pay_and_unlock(c, cid, "goal-draft-old")
+    _assert_draft_open(c.post(f"/api/check/{cid}/goal-draft"), headlines)
+
+
 def test_new_share_routes_are_registered():
     paths = _openapi_paths()
     for p in (

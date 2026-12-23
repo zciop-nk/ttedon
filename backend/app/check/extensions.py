@@ -369,7 +369,10 @@ def experiment_metrics(registry, experiment: str) -> dict[str, Any]:
 
 
 def build_goal_draft(record: dict[str, Any]) -> dict[str, Any]:
-    """점검 결과를 '맡길 일(목표)'과 요청서 초안으로 바꾼다. 결정형·원문 없음."""
+    """점검 결과를 '맡길 일(목표)'과 요청서 초안으로 바꾼다. 결정형·원문 없음.
+
+    모든 항목의 결론을 담은 저장용 전체본이다. 응답에는 ``goal_draft_view``를 거쳐 내보낸다.
+    """
     check_id = record["check_id"]
     items = record.get("items") or []
     summary = record.get("summary") or {}
@@ -423,14 +426,32 @@ def build_goal_draft(record: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def save_goal_draft(registry, record: dict[str, Any]) -> dict[str, Any]:
-    """점검 1건당 초안 1개(멱등). 이미 있으면 같은 초안을 돌려준다."""
-    draft = build_goal_draft(record)
+def goal_draft_view(draft: dict[str, Any], *, paid: bool) -> dict[str, Any]:
+    """저장된 초안을 지금 권한에 맞춰 보여 준다. 저장본은 바꾸지 않는다.
+
+    미결제·환불이면 ``public_view``와 같게 첫 항목만 설명을 주고, 나머지는 라벨(제목)만 남긴다.
+    """
+    view = copy.deepcopy(draft)
+    for i, step in enumerate(view["goal"]["steps"]):
+        locked = not paid and i > 0
+        step["locked"] = locked
+        if locked:
+            step["detail"] = None
+    return view
+
+
+def save_goal_draft(registry, record: dict[str, Any], *, paid: bool) -> dict[str, Any]:
+    """점검 1건당 초안 1개(멱등). 이미 있으면 같은 초안을 돌려준다.
+
+    저장은 전체본으로 하고 응답만 ``paid``(지금 유효한 유료 권한)로 가린다. 그래서 결제 전에
+    만든 초안도 결제 뒤에는 열리고, 환불되면 다시 잠긴다.
+    """
     existing = registry.get_kv(COLLECTION_GOAL_DRAFT, record["check_id"])
     if existing is not None:
-        return {**copy.deepcopy(existing), "created": False, "duplicate": True}
+        return {**goal_draft_view(existing, paid=paid), "created": False, "duplicate": True}
+    draft = build_goal_draft(record)
     registry.put_kv(COLLECTION_GOAL_DRAFT, record["check_id"], draft)
-    return {**draft, "created": True, "duplicate": False}
+    return {**goal_draft_view(draft, paid=paid), "created": True, "duplicate": False}
 
 
 __all__ = [
@@ -442,6 +463,7 @@ __all__ = [
     "experiment_metrics",
     "funnel_summary",
     "get_or_assign",
+    "goal_draft_view",
     "record_conversion",
     "record_exposure",
     "record_funnel_event",

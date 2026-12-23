@@ -691,11 +691,15 @@ def revoke_check_share(check_id: str, request: Request):
 
 @router.post("/check/{check_id}/goal-draft")
 def check_goal_draft(check_id: str, request: Request):
-    """점검 결과 → 맡길 일(목표)·요청서 초안 (B12 '이 일 맡기기' 연결). 멱등."""
+    """점검 결과 → 맡길 일(목표)·요청서 초안 (B12 '이 일 맡기기' 연결). 멱등.
+
+    잠긴 항목의 결론은 지금 유효한 유료 권한이 있을 때만 싣는다(환불되면 다시 잠김).
+    """
     record, error = _resolve_record(request, check_id)
     if error is not None:
         return error
-    out = check_ext.save_goal_draft(_registry(request), record)
+    paid_active, _access = _paid_access(request, record)
+    out = check_ext.save_goal_draft(_registry(request), record, paid=paid_active)
     return JSONResponse(out, status_code=201 if out.get("created") else 200)
 
 
