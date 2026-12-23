@@ -11,7 +11,7 @@ from app.market.registry import identities_of, purge_identities
 from app.session import COOKIE, CapacityFull
 from app.support import service as support_service
 
-from .deps import market_registry, support_registry
+from .deps import market_registry, share_registry, support_registry
 
 log = logging.getLogger(__name__)
 router = APIRouter(prefix="/api", tags=["session"])
@@ -123,10 +123,15 @@ def end(request: Request, response: Response) -> Response:
     if store is not None:
         purge_identities(market_registry(request), identities_of(store))
         user = sessions.user_for_session(cookie)
+        data_sid = sessions.session_id_for_cookie(cookie)
         support_service.anonymize_owner(
             support_registry(request),
             principals=[f"user:{user.user_id}"] if user else [],
-            session_ids=[sessions.session_id_for_cookie(cookie)],
+            session_ids=[data_sid],
+        )
+        # 상대에게 보낸 차용 확인 링크도 닫고 내용을 지운다
+        share_registry(request).delete_owned(
+            user_ids=[user.user_id if user else None], session_ids=[data_sid]
         )
     sessions.drop(cookie)
     response.status_code = 204

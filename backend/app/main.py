@@ -65,7 +65,7 @@ from app.graph.personal_step import make_personal_model
 from app.market.registry import MarketRegistry
 from app.passes.ocr import make_parser
 from app.scheduler.runner import install as install_scheduler
-from app.session import SessionCreateLimiter, make_registry
+from app.session import SessionCreateLimiter, expired_hooks, make_registry
 from app.share.store import LoanShareRegistry
 from app.support import service as support_service
 from app.support.store import SupportRegistry
@@ -146,9 +146,10 @@ app.state.family_registry = FamilyRegistry(_pool)
 app.state.billing_registry = BillingRegistry(_pool)
 # 고객 문의·신고 접수(B17) 저장소 — 세션과 별도의 공용 저장소
 app.state.support_registry = SupportRegistry(_pool)
-# 게스트 세션이 만료되면 그 게스트의 문의·신고도 식별자와 내용을 지운다
-app.state.sessions.on_guest_expired = partial(
-    support_service.anonymize_sessions, app.state.support_registry
+# 게스트 세션이 만료되면 그 게스트의 문의·신고는 식별자와 내용을, 차용 공유 링크는 통째로 지운다
+app.state.sessions.on_guest_expired = expired_hooks(
+    partial(support_service.anonymize_sessions, app.state.support_registry),
+    lambda session_ids: app.state.share_registry.delete_owned(session_ids=session_ids),
 )
 # 장터 매물·신청·대화·협의·인계 — 두 사용자가 함께 보는 공용 저장소
 app.state.market_registry = MarketRegistry(_pool)

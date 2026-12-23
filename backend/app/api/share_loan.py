@@ -22,9 +22,8 @@ from pydantic import AliasChoices, BaseModel, ConfigDict, Field
 from app.events.event_log import EventLogRegistry
 from app.session import COOKIE, token_hash
 from app.share import loan as share_service
-from app.share.store import LoanShareRegistry
 
-from .deps import Store
+from .deps import Store, share_registry
 
 router = APIRouter(prefix="/api", tags=["share-loan"])
 
@@ -61,15 +60,6 @@ class LoanShareRespondIn(BaseModel):
 
 def _err(status: int, code: str, detail: str, **extra: Any) -> JSONResponse:
     return JSONResponse({"error": code, "detail": detail, **extra}, status_code=status)
-
-
-def _share_registry(request: Request) -> LoanShareRegistry:
-    reg = getattr(request.app.state, "share_registry", None)
-    if reg is None:
-        pool = getattr(getattr(request.app.state, "sessions", None), "pool", None)
-        reg = LoanShareRegistry(pool)
-        request.app.state.share_registry = reg
-    return reg
 
 
 def _event_registry(request: Request) -> EventLogRegistry:
@@ -111,7 +101,7 @@ def _create_share(
     try:
         out = share_service.create_share_link(
             store,
-            _share_registry(request),
+            share_registry(request),
             loan_id=loan_id,
             owner_session_id=sid,
             owner_user_id=_user_id(request),
@@ -151,7 +141,7 @@ def list_loan_shares(request: Request, store: Store, loan_id: str | None = None)
     if not sid:
         return _err(401, "session_required", "공유 링크 목록을 볼 세션이 필요해요")
     return share_service.list_owner_shares(
-        _share_registry(request),
+        share_registry(request),
         current_session_id=sid,
         current_user_id=_user_id(request),
         loan_id=loan_id,
@@ -161,7 +151,9 @@ def list_loan_shares(request: Request, store: Store, loan_id: str | None = None)
 @router.get("/share/loan/{token}")
 def get_loan_share(token: str, request: Request):
     try:
-        return share_service.get_public_share(_share_registry(request), token)
+        return share_service.get_public_share(
+            share_registry(request), token, sessions_reg=request.app.state.sessions
+        )
     except share_service.ShareError as e:
         return _err(e.status, e.code, e.detail, **e.extra)
 
@@ -175,7 +167,7 @@ def respond_loan_share(token: str, body: LoanShareRespondIn, request: Request):
         return _err(503, "sessions_unavailable", "세션 저장소를 사용할 수 없어요")
     try:
         return share_service.respond_share(
-            _share_registry(request),
+            share_registry(request),
             sessions,
             token,
             body.model_dump(),
@@ -188,7 +180,7 @@ def respond_loan_share(token: str, body: LoanShareRespondIn, request: Request):
 def _cancel(token: str, request: Request):
     try:
         return share_service.cancel_share(
-            _share_registry(request),
+            share_registry(request),
             token,
             current_session_id=_session_id(request),
             current_user_id=_user_id(request),
