@@ -22,6 +22,7 @@ from app.api import (
     law,
     loans,
     market,
+    market_ext,
     memory,
     notices,
     notifications,
@@ -38,6 +39,7 @@ from app.api import (
     session,
     share_loan,
     stream,
+    support,
     twin,
     usage,
     v15,
@@ -62,6 +64,7 @@ from app.passes.ocr import make_parser
 from app.scheduler.runner import install as install_scheduler
 from app.session import SessionCreateLimiter, make_registry
 from app.share.store import LoanShareRegistry
+from app.support.store import SupportRegistry
 from app.usage.request_scope import UserBudgetScopeMiddleware
 from app.voice.provider import make_voice_provider
 
@@ -137,6 +140,8 @@ app.state.event_log_registry = EventLogRegistry(_pool)
 # Phase 5: 가족 이용권 공유·결제 상태 머신 저장소(계정 간 레코드, 같은 pool에 영속)
 app.state.family_registry = FamilyRegistry(_pool)
 app.state.billing_registry = BillingRegistry(_pool)
+# 고객 문의·신고 접수(B17) 저장소 — 세션과 별도의 공용 저장소
+app.state.support_registry = SupportRegistry(_pool)
 app.state.session_limiter = SessionCreateLimiter(
     settings.session_create_limit, settings.session_create_window_s
 )
@@ -207,6 +212,8 @@ for r in (
     check.router,
     twin.router,
     market.router,
+    market_ext.router,
+    support.router,
     usage.router,
     share_loan.router,
     event_log.router,

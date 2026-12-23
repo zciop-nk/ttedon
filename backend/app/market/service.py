@@ -889,8 +889,25 @@ def prices(
                 "actual_price": int(actual) if actual is not None else None,
                 "per_session": per,
                 "per_month": per_month,
+                "source": "market_listing",
+                "observed_on": row.get("published_at") or row.get("created_at"),
             }
         )
+    # 공개 가격 표본(F07-02) · 검증된 사용자 제보(F07-07)도 같은 시세 집계에 합산한다
+    try:
+        from app.market.community import extra_price_rows
+
+        for key, extra in extra_price_rows(
+            store,
+            industry=industry,
+            region=region,
+            district=district,
+            neighborhood=neighborhood,
+            as_of_d=as_of_d,
+        ):
+            groups.setdefault(key, []).append(extra)
+    except Exception:  # noqa: BLE001 - 표본 보강 실패는 기존 매물 집계를 막지 않는다
+        pass
     if not groups:
         return {
             "status": "insufficient_data",
@@ -907,31 +924,48 @@ def prices(
                 "as_of": as_of_d.isoformat(),
             },
             "note": "표본이 없어 시세를 지어내지 않아요. 매물이 등록되면 그때 계산해요",
+            "sources": [],
+            "basis_dates": [],
+            "comparison_allowed": False,
         }
     out_groups: list[dict[str, Any]] = []
     total_samples = 0
+    all_sources: set[str] = set()
+    all_dates: set[str] = set()
     for (grp_region, grp_industry), rows in sorted(groups.items()):
-        per_values = [r["per_session"] for r in rows]
+        per_values = [r["per_session"] for r in rows if r.get("per_session") is not None]
         total_values = [r["asking_price"] for r in rows]
         original_values = [r["original_price"] for r in rows if r["original_price"] is not None]
         actual_values = [r["actual_price"] for r in rows if r["actual_price"] is not None]
         monthly_values = [r["per_month"] for r in rows if r["per_month"] is not None]
         total_samples += len(rows)
+        sources = sorted({str(r.get("source")) for r in rows if r.get("source")})
+        dates = sorted({str(r.get("observed_on")) for r in rows if r.get("observed_on")})
+        all_sources.update(sources)
+        all_dates.update(dates)
         out_groups.append(
             {
                 "region": grp_region,
                 "industry": grp_industry,
                 "sample_count": len(rows),
-                "price_per_session": _stats(per_values),
+                "sources": sources,
+                "source_count": len(sources),
+                "basis_date": dates[-1] if dates else None,
+                "basis_dates": dates,
+                "comparison_allowed": len(rows) >= 3,
+                "ratio_fields_allowed": len(rows) >= 3,
+                "price_per_session": _stats_or_empty(per_values),
                 "asking_price": _stats(total_values),
                 "original_price": _stats_or_empty(original_values),
                 "actual_price": _stats_or_empty(actual_values),
                 "price_per_month": _stats_or_empty(monthly_values),
-                "median_price_per_session": _median_int(per_values),
+                "median_price_per_session": _median_int(per_values) if per_values else None,
                 "range_price_per_session": {
                     "min": min(per_values),
                     "max": max(per_values),
-                },
+                }
+                if per_values
+                else None,
                 "median_price_per_month": _median_int(monthly_values) if monthly_values else None,
                 "range_price_per_month": {
                     "min": min(monthly_values),
@@ -961,6 +995,8 @@ def prices(
         "as_of": as_of_d.isoformat(),
         "filters": filters,
         "groups": out_groups,
+        "sources": sorted(all_sources),
+        "basis_dates": sorted(all_dates),
         "note": (
             "표본이 3건 미만이면 참고용이에요. 실제 시세는 업종·지점·잔여 횟수·만료일에 따라 달라요"
         ),
