@@ -47,6 +47,10 @@ class Settings(BaseSettings):
     openai_api_key: str = ""
     # 학원 API 허용 모델: gpt-6-luna · text-embedding-3-small · text-embedding-3-large
     openai_model: str = "gpt-6-luna"
+    # E03 요청 난도별 모델 라우팅(app/llm_routing.py). 비어 있으면 OPENAI_MODEL 하나로 폴백한다.
+    openai_model_simple: str = ""
+    openai_model_standard: str = ""
+    openai_model_complex: str = ""
     # 폐업 공지 흐름의 Deep Agents 교차 검토 (키가 있을 때만 돈다). false면 끈다
     deep_agent_notice_review: bool = True
     openai_embedding_model: str = "text-embedding-3-small"

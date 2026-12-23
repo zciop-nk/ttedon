@@ -43,7 +43,7 @@ def _model(request: Request):
     from app.agents.main_agent import make_main_model
 
     s = get_settings()
-    return make_main_model(s.openai_api_key, s.openai_model)
+    return make_main_model(s.openai_api_key, s.openai_model, settings=s)
 
 
 def _out(store, goal_id: str) -> dict:

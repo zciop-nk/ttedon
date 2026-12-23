@@ -327,6 +327,7 @@ def delete_account(request: Request):
     - 문의·신고(support_store)는 접수 번호·분류·처리 상태·시각만 남기고 식별자와 내용을 지운다
     - 차용 공유 링크(loan_share_links)는 상대 별칭·답과 함께 지워 더 열리지 않는다
     - 점검 공유 링크(check_registry의 share)도 즉시 지워 더 열리지 않는다 (S-16)
+    - 음성 등록(F11-05) 문서는 세션 저장소와 함께 지워지고, 지운 개수를 응답에 남긴다
     - 다른 사용자의 데이터는 건드리지 않는다
     """
     sid = request.cookies.get(COOKIE)
@@ -341,6 +342,11 @@ def delete_account(request: Request):
     store = reg.get(sid)
     market_ids = identities_of(store) if store is not None else []
     check_ids = [doc_id for doc_id, _v, _b in store.list_docs("check_report")] if store else []
+    voice_registrations = 0
+    if store is not None:
+        from app.voice import registration as voice_registration
+
+        voice_registrations = voice_registration.count_registrations(store)
     data_sid = reg.session_id_for_cookie(sid)
     result = reg.delete_account(sid)
     if result is None:  # 그사이 로그아웃·만료됨
@@ -382,6 +388,7 @@ def delete_account(request: Request):
             "support": support_summary,
             "loan_shares": {"links_deleted": links_deleted},
             "check_shares": check_shares,
+            "voice_registrations": {"deleted": voice_registrations},
         }
     )
     _clear_cookie(response, COOKIE)

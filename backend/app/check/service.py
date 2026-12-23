@@ -28,6 +28,7 @@ from app.v15 import transfer_review as tr
 from app.v15.common import as_date, days_before, excerpt, now_kst, pct_values
 
 from . import extensions as check_ext
+from . import listing as check_listing
 
 MAX_TEXT_CHARS = 50_000
 MAX_CLAUSES = 200
@@ -788,11 +789,23 @@ def analyze_contract(
     source: str = "text",
     fields: dict[str, Any] | None = None,
     ocr_meta: dict[str, Any] | None = None,
+    listing: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """결정형 점검 1건을 만들고 저장 가능한 레코드를 돌려준다(원문은 레코드에 없다)."""
+    """결정형 점검 1건을 만들고 저장 가능한 레코드를 돌려준다(원문은 레코드에 없다).
+
+    ``listing``은 화면이 채워 보낸 매물 칸(업체·금액·남은 기간·횟수)이다. 글·사진·파일에서
+    뽑은 값과 합치고, 빠진 칸은 ``record['listing']['asks']``로 물어본다.
+    """
     raw_clauses = _normalize_clauses(text, clauses)
     masked_clauses, privacy = _masked_clauses(raw_clauses, mask_pii=mask_pii)
     hints = _hint_fields(masked_clauses, fields)
+    joined_masked = "\n".join(str(c.get("text") or "") for c in masked_clauses)
+    listing_info = check_listing.build_listing(
+        joined_masked,
+        fields=fields if isinstance(fields, dict) else None,
+        overrides=listing if isinstance(listing, dict) else None,
+        clean=mask_public_text,
+    )
     as_of_d = as_date(as_of) or now_kst().date()
     transfer_out: dict[str, Any] | None = None
     try:
@@ -822,6 +835,7 @@ def analyze_contract(
         "clause_count": len(masked_clauses),
         "privacy": privacy,
         "ocr": ocr_meta or {},
+        "listing": listing_info,
         "summary": _summary(items),
         "items": items,
         "paid": False,
@@ -917,6 +931,7 @@ def public_view(
         "items": view_items,
         "privacy": copy.deepcopy(record.get("privacy") or {}),
         "ocr": copy.deepcopy(record.get("ocr") or {}),
+        "listing": copy.deepcopy(record.get("listing") or {}),
         "disclaimer": record.get("disclaimer") or CHECK_DISCLAIMER,
         "storage": record.get("storage"),
         "expires_at": record.get("expires_at"),
