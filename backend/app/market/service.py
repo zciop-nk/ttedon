@@ -17,17 +17,18 @@
 from __future__ import annotations
 
 import copy
+import math
 import re
 from datetime import date, datetime
 from decimal import ROUND_HALF_UP, Decimal
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import AliasChoices, BaseModel, ConfigDict, Field
 
 from app.approval.store import new_id
 from app.v15.common import as_date, now_kst
 
-from .registry import LISTING, WANTED
+from .registry import LISTING, MATCH_LOG, WANTED
 
 MATCH_NOTIFICATION = "market_match"
 MATCH_NOTIFICATION_CODE = "MARKET_MATCH"
@@ -36,6 +37,16 @@ STATUS_ACTIVE = "active"
 STATUS_CLOSED = "closed"
 STATUSES = (STATUS_DRAFT, STATUS_ACTIVE, STATUS_CLOSED)
 STATUS_PATTERN = "^(draft|active|closed)$"
+
+# 내 위치 반경 검색 (F06-03) — 매물 위치는 약 1km 격자(소수 둘째 자리)로 반올림해 저장한다
+EARTH_RADIUS_KM = 6371.0088
+DEFAULT_RADIUS_KM = 5.0
+MAX_RADIUS_KM = 50.0
+LOCATION_DECIMALS = 2
+
+# 매칭 정확도 기록 (F06-04)
+MATCH_OUTCOMES = ("interested", "not_interested", "deal_agreed")
+MIN_ACCURACY_SAMPLE = 5
 
 
 class MarketError(Exception):
@@ -88,6 +99,20 @@ class ListingIn(BaseModel):
         default=False,
         validation_alias=AliasChoices("consent_to_match", "match_consent"),
     )
+    # 대략 위치(선택). 둘 다 있을 때만 받고 소수 둘째 자리(~1km)로 반올림해 저장한다
+    lat: float | None = Field(
+        default=None, ge=-90, le=90, validation_alias=AliasChoices("lat", "latitude")
+    )
+    lng: float | None = Field(
+        default=None, ge=-180, le=180, validation_alias=AliasChoices("lng", "longitude")
+    )
+
+
+class MatchFeedbackIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    listing_id: str = Field(min_length=1, max_length=80)
+    wanted_id: str = Field(min_length=1, max_length=80)
+    outcome: Literal["interested", "not_interested", "deal_agreed"]
 
 
 class WantedIn(BaseModel):
@@ -162,6 +187,26 @@ def _price_per_day(price: int | None, days_left: int | None) -> int | None:
     if price is None or days_left is None or days_left <= 0:
         return None
     return _rot(Decimal(price) / Decimal(days_left))
+
+
+def _haversine_km(lat1: float, lng1: float, lat2: float, lng2: float) -> float:
+    """두 위경도 사이 대원 거리(km). 결정형·외부 호출 없음."""
+    p1, p2 = math.radians(lat1), math.radians(lat2)
+    dphi = math.radians(lat2 - lat1)
+    dlambda = math.radians(lng2 - lng1)
+    a = math.sin(dphi / 2) ** 2 + math.cos(p1) * math.cos(p2) * math.sin(dlambda / 2) ** 2
+    return 2 * EARTH_RADIUS_KM * math.asin(min(1.0, math.sqrt(a)))
+
+
+def _approx_location(lat: float | None, lng: float | None) -> tuple[float | None, float | None]:
+    """위치를 소수 둘째 자리(~1km)로 반올림한다. 한 값만 오면 422(지어내지 않음)."""
+    if lat is None and lng is None:
+        return None, None
+    if lat is None or lng is None:
+        raise MarketError(422, "invalid_location", "위치(lat·lng)는 두 값 모두 보내야 해요")
+    if not (-90 <= lat <= 90 and -180 <= lng <= 180):
+        raise MarketError(422, "invalid_location", "위도·경도 범위를 확인해 주세요")
+    return round(float(lat), LOCATION_DECIMALS), round(float(lng), LOCATION_DECIMALS)
 
 
 # 마스킹으로 안전하게 가릴 수 없는 연락처 표현(한글 숫자 낱말·메신저 아이디 안내)
@@ -295,6 +340,9 @@ def _listing_view(
         "region": row.get("region"),
         "district": row.get("district"),
         "neighborhood": row.get("neighborhood"),
+        "approx_lat": row.get("approx_lat"),
+        "approx_lng": row.get("approx_lng"),
+        "location_precision": "approx_0.01deg" if row.get("approx_lat") is not None else None,
         "business_name": row.get("business_name"),
         "branch": row.get("branch"),
         "remaining_sessions": row.get("remaining_sessions"),
@@ -381,6 +429,7 @@ def create_listing(
         raise MarketError(422, "invalid_listing", f"매물 정보가 올바르지 않아요: {e}") from e
     now = now_kst()
     lid = new_id("lst")
+    approx_lat, approx_lng = _approx_location(body.lat, body.lng)
     consent = bool(body.publish_consent or body.consent_to_match)
     if body.status == STATUS_ACTIVE and not consent:
         raise MarketError(
@@ -406,6 +455,8 @@ def create_listing(
         "region": body.region.strip(),
         "district": (body.district or "").strip() or None,
         "neighborhood": (body.neighborhood or "").strip() or None,
+        "approx_lat": approx_lat,
+        "approx_lng": approx_lng,
         "business_name": (body.business_name or "").strip() or None,
         "branch": (body.branch or "").strip() or None,
         "remaining_sessions": body.remaining_sessions,
@@ -601,12 +652,30 @@ def list_listings(
     min_remaining_sessions: int | None = None,
     has_check: bool | None = None,
     status: str | None = "active",
+    lat: float | None = None,
+    lng: float | None = None,
+    radius_km: float | None = None,
     as_of: date | None = None,
 ) -> dict[str, Any]:
     as_of_d = as_date(as_of) or now_kst().date()
     status_filter = None if status in (None, "all") else status
+    # 내 위치 반경 검색(F06-03): 위치를 주면 반경 안의 매물만, 가까운 순으로.
+    if (lat is None) != (lng is None):
+        raise MarketError(422, "invalid_location", "내 위치(lat·lng)는 두 값 모두 보내야 해요")
+    if radius_km is not None and lat is None:
+        raise MarketError(422, "invalid_location", "반경 검색에는 내 위치(lat·lng)가 필요해요")
+    location_search = lat is not None and lng is not None
+    radius: float | None = None
+    if location_search:
+        if not (-90 <= float(lat) <= 90 and -180 <= float(lng) <= 180):
+            raise MarketError(422, "invalid_location", "위도·경도 범위를 확인해 주세요")
+        radius = float(DEFAULT_RADIUS_KM if radius_km is None else radius_km)
+        if not (0 < radius <= MAX_RADIUS_KM):
+            raise MarketError(
+                422, "invalid_radius", f"반경은 0보다 크고 {int(MAX_RADIUS_KM)}km 이하여야 해요"
+            )
     rows = [body for _id, _v, body in store.list_docs(LISTING)]
-    out: list[dict[str, Any]] = []
+    scored_out: list[tuple[float | None, dict[str, Any]]] = []
     for row in rows:
         if status_filter is not None and (row.get("status") or STATUS_DRAFT) != status_filter:
             continue
@@ -631,12 +700,52 @@ def list_listings(
         attached = bool((row.get("check") or {}).get("attached"))
         if has_check is not None and attached != has_check:
             continue
-        out.append(_listing_view(row, as_of_d, mine=store.is_mine(row)))
-    out.sort(key=lambda r: (str(r.get("created_at") or ""), str(r["listing_id"])), reverse=True)
+        distance: float | None = None
+        if location_search:
+            r_lat, r_lng = row.get("approx_lat"), row.get("approx_lng")
+            if r_lat is None or r_lng is None:
+                continue  # 대략 위치가 없는 매물은 반경 검색에서 뺀다(위치를 지어내지 않음)
+            distance = _haversine_km(float(lat), float(lng), float(r_lat), float(r_lng))
+            if distance > radius:
+                continue
+        view = _listing_view(row, as_of_d, mine=store.is_mine(row))
+        if distance is not None:
+            view["distance_km"] = round(distance, 1)
+        scored_out.append((distance, view))
+    if location_search:
+        # 같은 거리면 최신 매물 먼저(안정 정렬)
+        scored_out.sort(
+            key=lambda pair: (str(pair[1].get("created_at") or ""), str(pair[1]["listing_id"])),
+            reverse=True,
+        )
+        scored_out.sort(key=lambda pair: round(pair[0] or 0.0, 2))
+    else:
+        scored_out.sort(
+            key=lambda pair: (str(pair[1].get("created_at") or ""), str(pair[1]["listing_id"])),
+            reverse=True,
+        )
+    out = [view for _d, view in scored_out]
     return {
         "items": out,
         "count": len(out),
         "as_of": as_of_d.isoformat(),
+        "location_filtered": location_search,
+        "location": (
+            {
+                "lat": round(float(lat), 4),
+                "lng": round(float(lng), 4),
+                "radius_km": radius,
+                "precision": "approx_0.01deg",
+            }
+            if location_search
+            else None
+        ),
+        "location_note": (
+            "내 위치에서 반경 안의 매물만 가까운 순으로 보여 드려요. "
+            "매물 위치는 약 1km 격자로 반올림한 대략 위치이고, 위치가 없는 매물은 빠져요."
+            if location_search
+            else None
+        ),
         "filters": {
             "industry": industry,
             "region": region,
@@ -647,6 +756,9 @@ def list_listings(
             "min_remaining_sessions": min_remaining_sessions,
             "has_check": has_check,
             "status": status,
+            "lat": lat,
+            "lng": lng,
+            "radius_km": radius,
         },
     }
 
@@ -809,6 +921,7 @@ def _emit_match_notifications(store, *, as_of: date | None = None) -> dict[str, 
             scored = match_score(lrow, wrow, as_of_d)
             if scored is None:
                 continue
+            _upsert_match_log(store, lrow, wrow, scored, as_of=as_of_d)
             nid = f"ntf-market-match-{lrow['listing_id']}-{wrow['wanted_id']}"
             record = {
                 "notification_id": nid,
@@ -865,6 +978,7 @@ def list_matches(
             scored = match_score(lrow, wrow, as_of_d)
             if scored is None or scored["score"] < min_score:
                 continue
+            _upsert_match_log(store, lrow, wrow, scored, as_of=as_of_d)
             out.append(
                 {
                     "listing_id": lrow["listing_id"],
@@ -901,6 +1015,193 @@ def list_matches(
         "match_notifications": notified,
         "method": (
             "deterministic_weights: industry 30 · region 25 · remaining 15 · budget 20 · expiry 10"
+        ),
+    }
+
+
+# ---------------------------------------------------------------- 매칭 정확도 기록 (F06-04)
+
+
+def _upsert_match_log(
+    store,
+    listing: dict[str, Any],
+    wanted: dict[str, Any],
+    scored: dict[str, Any],
+    *,
+    as_of: date,
+    outcome: str | None = None,
+    source: str | None = None,
+    decided_by: str | None = None,
+) -> dict[str, Any]:
+    """성립한 매칭 쌍을 결정형 키(listing_id|wanted_id)로 한 번만 기록한다.
+
+    저장하는 것은 점수·내역·결과뿐이다(이름·연락처·설명 같은 개인정보 없음).
+    같은 쌍을 다시 봐도 같은 행을 갱신하므로 total_matches가 부풀지 않는다.
+    """
+    listing_id, wanted_id = str(listing["listing_id"]), str(wanted["wanted_id"])
+    key = f"{listing_id}|{wanted_id}"
+    now = _iso()
+    with store.lock:
+        row = store.registry.get(MATCH_LOG, key) or {
+            "match_id": key,
+            "listing_id": listing_id,
+            "wanted_id": wanted_id,
+            "first_matched_at": now,
+            "first_as_of": as_of.isoformat(),
+            "outcome": None,
+            "outcome_source": None,
+            "decided_at": None,
+            "decided_by_identity": None,
+            "recorded_count": 0,
+        }
+        row["score"] = scored["score"]
+        row["max_score"] = scored.get("max_score", 100)
+        row["breakdown"] = dict(scored.get("breakdown") or {})
+        row["last_matched_at"] = now
+        row["last_as_of"] = as_of.isoformat()
+        row["recorded_count"] = int(row.get("recorded_count") or 0) + 1
+        if outcome is not None:
+            row["outcome"] = outcome
+            row["outcome_source"] = source or "user_feedback"
+            row["decided_at"] = now
+            if decided_by is not None:
+                row["decided_by_identity"] = decided_by
+        store.registry.put(MATCH_LOG, key, row)
+        return dict(row)
+
+
+def record_match_outcome_by_ids(
+    store,
+    listing_id: str,
+    wanted_id: str,
+    *,
+    outcome: str,
+    source: str,
+    decided_by: str | None = None,
+) -> dict[str, Any] | None:
+    """합의 확정 같은 거래 신호로 이미 기록된 매칭 쌍의 결과를 남긴다."""
+    if outcome not in MATCH_OUTCOMES:
+        raise ValueError(f"알 수 없는 매칭 결과: {outcome}")
+    key = f"{listing_id}|{wanted_id}"
+    with store.lock:
+        row = store.registry.get(MATCH_LOG, key)
+        if row is None:
+            return None
+        row["outcome"] = outcome
+        row["outcome_source"] = source
+        row["decided_at"] = _iso()
+        if decided_by is not None:
+            row["decided_by_identity"] = decided_by
+        store.registry.put(MATCH_LOG, key, row)
+        return dict(row)
+
+
+def record_match_feedback(
+    store,
+    payload: dict[str, Any],
+    *,
+    as_of: date | None = None,
+) -> dict[str, Any]:
+    """매칭 쌍의 결과(관심 있음·아니오·합의)를 기록한다. 내가 당사자인 매칭만."""
+    try:
+        body = MatchFeedbackIn.model_validate(payload)
+    except Exception as e:  # noqa: BLE001
+        raise MarketError(422, "invalid_feedback", f"매칭 결과가 올바르지 않아요: {e}") from e
+    as_of_d = as_date(as_of) or now_kst().date()
+    listing = next(
+        (b for _i, _v, b in store.list_docs(LISTING) if b.get("listing_id") == body.listing_id),
+        None,
+    )
+    wanted = next(
+        (b for _i, _v, b in store.list_docs(WANTED) if b.get("wanted_id") == body.wanted_id),
+        None,
+    )
+    if listing is None or wanted is None or not _is_my_pair(store, listing, wanted):
+        raise MarketError(404, "match_not_found", "매칭을 찾을 수 없어요")
+    if not (
+        listing.get("status") == STATUS_ACTIVE
+        and listing.get("publish_consent")
+        and listing.get("consent_to_match", True)
+        and wanted.get("status") == STATUS_ACTIVE
+        and wanted.get("match_consent")
+    ):
+        raise MarketError(
+            409, "match_not_consented", "양쪽 모두 공개에 동의한 매칭만 기록할 수 있어요"
+        )
+    scored = match_score(listing, wanted, as_of_d)
+    if scored is None:
+        raise MarketError(404, "match_not_found", "매칭을 찾을 수 없어요")
+    row = _upsert_match_log(
+        store,
+        listing,
+        wanted,
+        scored,
+        as_of=as_of_d,
+        outcome=body.outcome,
+        source="user_feedback",
+        decided_by=store.me,
+    )
+    return {
+        "match_id": row["match_id"],
+        "listing_id": row["listing_id"],
+        "wanted_id": row["wanted_id"],
+        "score": row["score"],
+        "outcome": row["outcome"],
+        "outcome_source": row["outcome_source"],
+        "decided_at": row["decided_at"],
+        "note": "매칭 결과는 정확도 집계에만 쓰고 상대방·다른 이용자에게는 보여 주지 않아요.",
+    }
+
+
+def match_accuracy(store) -> dict[str, Any]:
+    """매칭 정확도 기록 요약(F06-04). 개인 식별자 없이 집계 숫자만 돌려준다."""
+    rows = [body for _k, body in store.registry.list(MATCH_LOG)]
+    outcomes = {name: 0 for name in MATCH_OUTCOMES}
+    scores: list[float] = []
+    positive_scores: list[float] = []
+    negative_scores: list[float] = []
+    for row in rows:
+        score = row.get("score")
+        if isinstance(score, (int, float)):
+            scores.append(float(score))
+        outcome = row.get("outcome")
+        if outcome in outcomes:
+            outcomes[outcome] += 1
+            if isinstance(score, (int, float)):
+                if outcome == "not_interested":
+                    negative_scores.append(float(score))
+                else:
+                    positive_scores.append(float(score))
+    decided = sum(outcomes.values())
+    positive = outcomes["deal_agreed"] + outcomes["interested"]
+    sufficient = decided >= MIN_ACCURACY_SAMPLE
+
+    def _avg(values: list[float]) -> float | None:
+        return round(sum(values) / len(values), 1) if values else None
+
+    return {
+        "total_matches": len(rows),
+        "decided": decided,
+        "unrated": len(rows) - decided,
+        "outcomes": outcomes,
+        "positive_rate": round(positive / decided, 3) if decided and sufficient else None,
+        "deal_rate": round(outcomes["deal_agreed"] / decided, 3)
+        if decided and sufficient
+        else None,
+        "average_score": _avg(scores),
+        "average_score_positive": _avg(positive_scores),
+        "average_score_not_interested": _avg(negative_scores),
+        "min_sample": MIN_ACCURACY_SAMPLE,
+        "sample_sufficient": sufficient,
+        "method": (
+            "결정형 점수로 성립한 매칭 쌍을 1건으로 기록"
+            "(업종 30·지역 25·남은 횟수 15·예산 20·만료 10)"
+        ),
+        "note": (
+            "응답이 기록된 매칭만 셉니다. "
+            f"표본이 {MIN_ACCURACY_SAMPLE}건 미만이면 비율은 내지 않습니다."
+            if not sufficient
+            else "응답이 기록된 매칭만 비율로 셉니다. 표본이 적을수록 해석에 주의해 주세요."
         ),
     }
 

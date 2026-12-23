@@ -44,6 +44,7 @@ from .service import (
     _listing_view,
     has_hidden_contact,
     list_listings,
+    record_match_outcome_by_ids,
 )
 
 FAVORITE = "market_favorite"
@@ -861,6 +862,15 @@ def approve_negotiation(store, negotiation_id: str, payload: dict[str, Any]) -> 
     row["updated_at"] = now
     with store.lock:
         store.put_doc(NEGOTIATION, row["negotiation_id"], row)
+    if row["status"] == NEGOTIATION_AGREED and row.get("wanted_id"):
+        # 양쪽 합의 확정 = 이 매칭이 실제 거래로 이어졌다는 정확도 기록 (F06-04)
+        record_match_outcome_by_ids(
+            store,
+            str(row.get("listing_id") or ""),
+            str(row.get("wanted_id")),
+            outcome="deal_agreed",
+            source="negotiation_agreed",
+        )
     declined = row["status"] == NEGOTIATION_DECLINED
     _notify_other(
         store,

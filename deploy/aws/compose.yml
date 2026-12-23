@@ -36,6 +36,14 @@ services:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy:/data
 
+# Caddy와 백엔드·DB가 한 망에 있고, 백엔드는 이 대역에서 온 요청의 X-Forwarded-For만 믿는다.
+# setup.sh의 TRUSTED_PROXY_CIDRS와 같은 대역이어야 한다 (S-07).
+networks:
+  default:
+    ipam:
+      config:
+        - subnet: ${TTEDON_SUBNET:-172.30.0.0/24}
+
 volumes:
   pgdata:
   caddy:

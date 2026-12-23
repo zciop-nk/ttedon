@@ -294,6 +294,17 @@ def _family_registry(request: Request) -> FamilyRegistry:
     return reg
 
 
+def _check_registry(request: Request):
+    from app.check.store import CheckRegistry
+
+    reg = getattr(request.app.state, "check_registry", None)
+    if reg is None:
+        pool = getattr(getattr(request.app.state, "sessions", None), "pool", None)
+        reg = CheckRegistry(pool)
+        request.app.state.check_registry = reg
+    return reg
+
+
 def _billing_registry(request: Request) -> BillingRegistry:
     reg = getattr(request.app.state, "billing_registry", None)
     if reg is None:
@@ -315,6 +326,7 @@ def delete_account(request: Request):
     - 장터(market_store)의 내 매물·희망·메시지는 지우고, 상대방의 거래 기록에서는 식별자를 뺀다
     - 문의·신고(support_store)는 접수 번호·분류·처리 상태·시각만 남기고 식별자와 내용을 지운다
     - 차용 공유 링크(loan_share_links)는 상대 별칭·답과 함께 지워 더 열리지 않는다
+    - 점검 공유 링크(check_registry의 share)도 즉시 지워 더 열리지 않는다 (S-16)
     - 다른 사용자의 데이터는 건드리지 않는다
     """
     sid = request.cookies.get(COOKIE)
@@ -328,6 +340,7 @@ def delete_account(request: Request):
     attempted, revoked = _revoke_stored_tokens(request, sid)
     store = reg.get(sid)
     market_ids = identities_of(store) if store is not None else []
+    check_ids = [doc_id for doc_id, _v, _b in store.list_docs("check_report")] if store else []
     data_sid = reg.session_id_for_cookie(sid)
     result = reg.delete_account(sid)
     if result is None:  # 그사이 로그아웃·만료됨
@@ -347,6 +360,14 @@ def delete_account(request: Request):
     links_deleted = share_registry(request).delete_owned(
         user_ids=[result["user_id"]], session_ids=[data_sid]
     )
+    from app.check import service as check_service
+
+    check_shares = check_service.purge_owned_shares(
+        _check_registry(request),
+        user_ids=[result["user_id"]],
+        session_ids=[data_sid],
+        check_ids=check_ids,
+    )
     response = JSONResponse(
         {
             "deleted": True,
@@ -360,6 +381,7 @@ def delete_account(request: Request):
             "market": market_summary,
             "support": support_summary,
             "loan_shares": {"links_deleted": links_deleted},
+            "check_shares": check_shares,
         }
     )
     _clear_cookie(response, COOKIE)

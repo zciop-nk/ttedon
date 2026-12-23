@@ -20,7 +20,7 @@ import hashlib
 import secrets
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from typing import Any
 
 from psycopg.types.json import Jsonb
@@ -135,6 +135,50 @@ class CheckRegistry:
             self._put(COLLECTION_SHARE, token, cur)
             return cur
 
+    def delete_share(self, token: str) -> bool:
+        """공유 링크 1건을 통째로 지운다(계정·세션 삭제·비회원 점검 만료 정리)."""
+        if self.pool is None:
+            with self.lock:
+                return self._data[COLLECTION_SHARE].pop(token, None) is not None
+        with self.lock, self.pool.connection() as conn:
+            cur = conn.execute(
+                "DELETE FROM public_checks WHERE collection = %s AND key = %s",
+                (COLLECTION_SHARE, token),
+            )
+            return bool(cur.rowcount)
+
+    def delete_owned_shares(
+        self,
+        *,
+        user_ids: Iterable[str | None] = (),
+        session_ids: Iterable[str | None] = (),
+        check_ids: Iterable[str | None] = (),
+    ) -> list[str]:
+        """계정·세션이 지워질 때 그 사용자의 점검 공유 링크를 통째로 지운다 (S-16).
+
+        소유 표시(`owner_user_id`·`owner_session_id`)나 그 사용자의 점검(`check_id`)으로 찾는다.
+        반환: 지운 공유 토큰 목록(응답 캐시 무효화에 쓴다).
+        """
+        uids = {str(u) for u in user_ids if u}
+        sids = {str(s) for s in session_ids if s}
+        cids = {str(c) for c in check_ids if c}
+        if not (uids or sids or cids):
+            return []
+        tokens = []
+        for share in self.list_shares():
+            owner_user = str(share.get("owner_user_id") or "")
+            owner_session = str(share.get("owner_session_id") or "")
+            check_id = str(share.get("check_id") or "")
+            if (
+                (owner_user and owner_user in uids)
+                or (owner_session and owner_session in sids)
+                or (check_id and check_id in cids)
+            ):
+                token = str(share.get("token") or "")
+                if token:
+                    tokens.append(token)
+        return [t for t in tokens if self.delete_share(t)]
+
     # ---- 확장 컬렉션 공용 읽기/쓰기 (퍼널·실험·목표 초안) ------------------------------
     def put_kv(self, collection: str, key: str, body: dict[str, Any]) -> None:
         """collection이 위 상수 중 하나일 때만 저장한다(임의 테이블 오염 방지)."""
@@ -225,11 +269,21 @@ class GuestCheckCache:
         self.clock = clock
         self.lock = threading.RLock()
         self._data: dict[str, dict[str, Any]] = {}
+        # 비회원 점검이 만료돼 지워질 때 그 check_id를 알려 줄 콜백(공유 링크 즉시 파기, S-16)
+        self.on_expired: Callable[[list[str]], object] | None = None
         if pool is not None:
             with pool.connection() as conn:
                 conn.execute(GUEST_SCHEMA)
 
-    def _purge_locked(self) -> None:
+    def _notify_expired(self, check_ids: list[str]) -> None:
+        if not check_ids or self.on_expired is None:
+            return
+        try:
+            self.on_expired(check_ids)
+        except Exception:  # noqa: BLE001 — 정리 실패가 캐시 동작을 막지 않는다
+            pass
+
+    def _purge_locked(self) -> list[str]:
         now = self.clock()
         dead = [cid for cid, e in self._data.items() if now - e["expires_at"] > self.GRACE_S]
         for cid in dead:
@@ -243,18 +297,25 @@ class GuestCheckCache:
             overflow = len(self._data) - self.max_entries
             for cid, _e in order[:overflow]:
                 self._data.pop(cid, None)
+                dead.append(cid)
+        return dead
 
-    def _pg_purge(self, conn, now: float) -> None:
-        conn.execute("DELETE FROM guest_checks WHERE expires_at < %s", (now - self.GRACE_S,))
+    def _pg_purge(self, conn, now: float) -> list[str]:
+        rows = conn.execute(
+            "DELETE FROM guest_checks WHERE expires_at < %s RETURNING check_id",
+            (now - self.GRACE_S,),
+        ).fetchall()
+        return [str(r[0]) for r in rows]
 
-    def _pg_purge_overflow(self, conn, now: float) -> None:
+    def _pg_purge_overflow(self, conn, now: float) -> list[str]:
         # 상한 초과: 만료된 것 → 오래된 것부터 지운다 (살아 있는 최신 max_entries건만 유지)
-        conn.execute(
+        rows = conn.execute(
             "DELETE FROM guest_checks WHERE check_id IN ("
             " SELECT check_id FROM guest_checks ORDER BY (expires_at > %s) DESC, created_at DESC"
-            " OFFSET %s)",
+            " OFFSET %s) RETURNING check_id",
             (now, self.max_entries),
-        )
+        ).fetchall()
+        return [str(r[0]) for r in rows]
 
     def put(
         self,
@@ -284,7 +345,8 @@ class GuestCheckCache:
                     "expires_at": expires_at,
                     "created_at": now,
                 }
-                self._purge_locked()
+                expired = self._purge_locked()
+            self._notify_expired(expired)
             return copy.deepcopy(rec)
         with self.lock, self.pool.connection() as conn:
             conn.execute(
@@ -295,8 +357,8 @@ class GuestCheckCache:
                 " expires_at = EXCLUDED.expires_at, created_at = EXCLUDED.created_at",
                 (rec["check_id"], Jsonb(rec), _token_hash(access_token), expires_at, now),
             )
-            self._pg_purge(conn, now)
-            self._pg_purge_overflow(conn, now)
+            expired = self._pg_purge(conn, now) + self._pg_purge_overflow(conn, now)
+        self._notify_expired(expired)
         return copy.deepcopy(rec)
 
     def _pg_row(self, check_id: str, *, lock: bool = False):
@@ -309,7 +371,8 @@ class GuestCheckCache:
     def get(self, check_id: str, access_token: str | None) -> tuple[str, dict[str, Any] | None]:
         if self.pool is None:
             with self.lock:
-                self._purge_locked()
+                expired = self._purge_locked()
+                self._notify_expired(expired)
                 entry = self._data.get(check_id)
                 if entry is None:
                     return "missing", None

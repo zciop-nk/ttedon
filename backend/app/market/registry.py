@@ -36,6 +36,8 @@ IDENTITY = "market_identity"
 # 제휴 항목·제휴 클릭/예약 기록 (B14·B15). 제휴 항목은 공개 목록이고, 이벤트는 운영 집계용이다.
 PARTNER_OFFER = "market_partner_offer"
 PARTNER_EVENT = "market_partner_event"
+# 매칭 정확도 기록 (F06-04) — 성립한 매칭 쌍의 점수·결과. 집계에만 쓰고 개인 식별자는 넣지 않는다
+MATCH_LOG = "market_match_log"
 
 DEAL_COLLECTIONS = (APPLICATION, CHAT, CHAT_MESSAGE, NEGOTIATION, HANDOVER)
 SHARED_COLLECTIONS = (LISTING, WANTED, *DEAL_COLLECTIONS, PARTNER_OFFER)
@@ -294,10 +296,26 @@ def purge_identities(registry: MarketRegistry, identities: Iterable[str]) -> dic
     끝나지 않은 신청·협의는 닫는다. 상대방이 쓴 메시지는 건드리지 않는다.
     """
     ids = set(identities)
-    out = {"listings_deleted": 0, "wanted_deleted": 0, "deals_anonymized": 0, "messages_deleted": 0}
+    out = {
+        "listings_deleted": 0,
+        "wanted_deleted": 0,
+        "deals_anonymized": 0,
+        "messages_deleted": 0,
+        "match_logs_deleted": 0,
+    }
     if not ids:
         return out
     with registry.transaction():
+        owned_listing_ids = {
+            str(row.get("listing_id"))
+            for _k, row in registry.list(LISTING)
+            if row.get("owner_id") in ids
+        }
+        owned_wanted_ids = {
+            str(row.get("wanted_id"))
+            for _k, row in registry.list(WANTED)
+            if row.get("owner_id") in ids
+        }
         for collection, counter in ((LISTING, "listings_deleted"), (WANTED, "wanted_deleted")):
             for key, row in registry.list(collection):
                 if row.get("owner_id") in ids:
@@ -329,6 +347,14 @@ def purge_identities(registry: MarketRegistry, identities: Iterable[str]) -> dic
                     row["note"] = None
                 registry.put(collection, key, row)
                 out["deals_anonymized"] += 1
+        for key, row in registry.list(MATCH_LOG):
+            if (
+                str(row.get("listing_id") or "") in owned_listing_ids
+                or str(row.get("wanted_id") or "") in owned_wanted_ids
+                or row.get("decided_by_identity") in ids
+            ):
+                registry.delete(MATCH_LOG, key)
+                out["match_logs_deleted"] += 1
         for identity in ids:
             registry.delete(IDENTITY, identity)
     return out
@@ -343,6 +369,7 @@ __all__ = [
     "IDENTITY",
     "LISTING",
     "MARKET_SCHEMA",
+    "MATCH_LOG",
     "NEGOTIATION",
     "SHARED_COLLECTIONS",
     "WANTED",

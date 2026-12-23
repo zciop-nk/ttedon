@@ -577,3 +577,128 @@ def test_guest_can_create_family_and_share_with_logged_in_member(fam_env):
     assert (
         app.state.sessions.session_id_for_cookie(guest.cookies.get("kch_session")) not in view.text
     )
+
+
+def test_owner_dissolves_group_without_deleting_account(fam_env):
+    """S-11: 대표가 계정은 유지한 채 가족 그룹만 해체한다. 공유·초대는 즉시 닫힌다."""
+    owner = _user("owner-dissolve")
+    member = _user("member-dissolve")
+    outsider = _user("outsider-dissolve")
+    fam = _family_with_member(owner, member, name="해체 가족")
+    fid, member_id = fam["family_id"], fam["member_id"]
+    _create_pass(owner)
+    share = owner.post(
+        f"/api/family/groups/{fid}/shares", json={"pass_id": "pass-1", "member_id": member_id}
+    )
+    assert share.status_code == 201, share.text
+    share_id = share.json()["share_id"]
+    pending = owner.post(f"/api/family/groups/{fid}/invites", json={}).json()["token"]
+
+    # 다른 가족(대표=outsider)은 그대로 남아야 한다
+    other = outsider.post("/api/family/groups", json={"name": "다른 가족"}).json()
+
+    # 대표가 아니면 해체할 수 없다
+    assert outsider.delete(f"/api/family/groups/{fid}").status_code == 403
+    assert member.delete(f"/api/family/groups/{fid}").status_code == 403
+    assert member.post(f"/api/family/groups/{fid}/dissolve").status_code == 403
+
+    gone = owner.delete(f"/api/family/groups/{fid}")
+    assert gone.status_code == 200, gone.text
+    body = gone.json()
+    assert body["dissolved"] is True and body["family_id"] == fid
+    assert body["revoked_share_ids"] == [share_id]
+    assert body["invites_removed"] == 2 and body["members_removed"] == 2  # 수락된 초대 + 대기 초대
+    assert body["account_deleted"] is False and body["effective"] == "immediate"
+
+    # 그룹·구성원·초대·공유가 즉시 닫힌다
+    assert owner.get(f"/api/family/groups/{fid}").status_code == 404
+    assert member.get(f"/api/family/shares/{share_id}").status_code == 403
+    assert member.post(f"/api/family/invites/{pending}/accept", json={}).status_code == 404
+    assert owner.get("/api/family/groups").json()["count"] == 0
+    assert member.get("/api/family/groups").json()["count"] == 0
+    assert owner.get("/api/family/overview").json()["count"] == 0
+
+    # 계정은 그대로 남고 다른 가족은 영향이 없다
+    assert owner.get("/api/me").json()["authenticated"] is True
+    assert outsider.get("/api/family/groups").json()["count"] == 1
+    assert outsider.get(f"/api/family/groups/{other['family_id']}").status_code == 200
+
+    # 저장소: 그룹 삭제, 초대 삭제, 구성원·공유의 자유 입력/식별자 정리, 감사 로그는 익명화
+    reg = app.state.family_registry
+    assert reg.get("group", fid) is None
+    assert reg.list_where("invite", family_id=fid) == []
+    for row in reg.list_where("member", family_id=fid):
+        assert row["status"] == "removed" and row["alias"] is None and row["relationship"] is None
+        assert row["principal"] == "deleted:account"
+    for row in reg.list_where("share", family_id=fid):
+        assert row["status"] == "revoked" and row["owner_principal"] is None
+        assert row["member_principal"] is None and row["owner_session_id"] is None
+    audits = reg.list_where("audit", family_id=fid)
+    assert any(a["action"] == "family_group_dissolved" for a in audits)
+    for audit in audits:
+        assert audit["actor"] == "deleted:account"
+        assert "name" not in (audit.get("detail") or {})
+        assert "user:" not in str(audit)
+    # 해체된 뒤에는 같은 그룹을 다시 해체할 수 없다
+    assert owner.post(f"/api/family/groups/{fid}/dissolve").status_code == 404
+
+
+def test_family_audit_retention_purges_old_entries_only(fam_env):
+    """S-10: 보관 기간(1년)이 지난 감사 로그만 지우고 최근 기록·날짜 없는 기록은 남긴다."""
+    from datetime import datetime
+
+    from app.family import service as family_service
+    from app.v15.common import KST
+
+    owner = _user("owner-retention")
+    g = owner.post("/api/family/groups", json={"name": "보관 가족"})
+    assert g.status_code == 201
+    fid = g.json()["family_id"]
+    reg = app.state.family_registry
+    row = reg.list_where("audit", family_id=fid)[0]
+    reference = datetime(2026, 12, 23, 12, 0, tzinfo=KST)
+    row["at"] = (reference - timedelta(days=400)).isoformat()
+    reg.put("audit", row["audit_id"], row)
+    fresh = dict(row, audit_id="aud-fresh", at=(reference - timedelta(days=30)).isoformat())
+    undated = dict(row, audit_id="aud-undated", at="not-a-date")
+    reg.put("audit", fresh["audit_id"], fresh)
+    reg.put("audit", undated["audit_id"], undated)
+
+    out = family_service.purge_expired_audits(reg, as_of=reference)
+    assert out["examined"] == 3 and out["purged"] == 1 and out["undated"] == 1
+    assert out["retention_days"] == 365
+    left = {a["audit_id"] for a in reg.list_where("audit", family_id=fid)}
+    assert left == {"aud-fresh", "aud-undated"}
+    # 기본값으로는 지금 기준이라 방금 만든 기록은 그대로다
+    assert family_service.purge_expired_audits(reg)["purged"] == 0
+
+
+def test_internal_tick_purges_expired_family_audits(fam_env):
+    from datetime import datetime
+
+    from app.scheduler.runner import TickRunner
+    from app.v15.common import KST
+
+    class _NoSessions:
+        def list_stores(self):
+            return []
+
+    owner = _user("owner-tick-purge")
+    fid = owner.post("/api/family/groups", json={"name": "틱 가족"}).json()["family_id"]
+    reg = app.state.family_registry
+    row = reg.list_where("audit", family_id=fid)[0]
+    row["at"] = datetime(2024, 1, 1, 9, 0, tzinfo=KST).isoformat()
+    reg.put("audit", row["audit_id"], row)
+
+    old_runner, old_token = getattr(app.state, "tick_runner", None), app.state.internal_tick_token
+    app.state.tick_runner = TickRunner(_NoSessions())
+    app.state.internal_tick_token = ""
+    try:
+        r = owner.post("/api/internal/tick", json={"as_of": "2026-12-23T09:00:00+09:00"})
+        assert r.status_code == 200, r.text
+        body = r.json()
+        assert body["executed"] is True and body["family_audits_purged"] == 1
+    finally:
+        app.state.tick_runner = old_runner
+        app.state.internal_tick_token = old_token
+    assert reg.list_where("audit", family_id=fid) == []

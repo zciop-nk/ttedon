@@ -97,6 +97,9 @@ def _guest_cache(request: Request) -> GuestCheckCache:
         cache = GuestCheckCache(
             ttl_s=int(getattr(get_settings(), "guest_check_ttl_s", 1800)), pool=pool
         )
+        cache.on_expired = lambda check_ids: check_service.purge_owned_shares(
+            _registry(request), check_ids=check_ids
+        )
         request.app.state.guest_check_cache = cache
     return cache
 
@@ -639,6 +642,24 @@ class _UnlockAbort(Exception):
         self.response = response
 
 
+def _share_owner(request: Request) -> dict[str, Any]:
+    """공유 링크를 만든 로그인 계정·데이터 세션 표시(계정·세션 삭제 때 링크를 찾는 용도)."""
+    sessions = getattr(request.app.state, "sessions", None)
+    cookie = request.cookies.get(COOKIE)
+    if sessions is None or not cookie:
+        return {}
+    try:
+        user = sessions.user_for_session(cookie)
+        sid = (
+            sessions.session_id_for_cookie(cookie)
+            if hasattr(sessions, "session_id_for_cookie")
+            else None
+        )
+    except Exception:  # noqa: BLE001 — 표시를 못 붙여도 공유는 만든다
+        return {}
+    return {"user_id": user.user_id if user else None, "session_id": sid}
+
+
 @router.post("/check/{check_id}/share")
 def share_check(check_id: str, request: Request):
     record, error = _resolve_record(request, check_id)
@@ -649,7 +670,9 @@ def share_check(check_id: str, request: Request):
         # 환불된 점검은 잠긴 리포트로 저장한다. 다시 결제하면 _refresh_shares가 연다
         record = {**record, "paid": False}
     try:
-        return check_service.create_share(record, _registry(request), now=now())
+        return check_service.create_share(
+            record, _registry(request), now=now(), owner=_share_owner(request)
+        )
     except check_service.CheckError as e:
         return _err(e.status, e.code, e.detail)
 

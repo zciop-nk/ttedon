@@ -1087,8 +1087,13 @@ def share_grant(record: dict[str, Any]) -> dict[str, Any] | None:
 
 
 def create_share(
-    record: dict[str, Any], registry, *, now: datetime | None = None
+    record: dict[str, Any],
+    registry,
+    *,
+    now: datetime | None = None,
+    owner: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
+    """공유 리포트를 만든다. `owner`(user_id·session_id)는 삭제 때 링크를 찾는 표시로만 쓴다."""
     moment = now or now_kst()
     token = secrets.token_urlsafe(18)
     expires = moment + timedelta(days=SHARE_TTL_DAYS)
@@ -1103,6 +1108,11 @@ def create_share(
         "report": build_share_report(record),
         "grant": share_grant(record),
     }
+    if owner:
+        if owner.get("user_id"):
+            share["owner_user_id"] = str(owner["user_id"])
+        if owner.get("session_id"):
+            share["owner_session_id"] = str(owner["session_id"])
     registry.save_share(share)
     return {
         "token": token,
@@ -1192,6 +1202,22 @@ def get_share_view(
     return out
 
 
+def purge_owned_shares(
+    registry,
+    *,
+    user_ids=(),
+    session_ids=(),
+    check_ids=(),
+) -> dict[str, Any]:
+    """계정·세션·비회원 점검이 지워질 때 그 점검의 공유 링크를 즉시 파기한다 (S-16)."""
+    tokens = registry.delete_owned_shares(
+        user_ids=user_ids, session_ids=session_ids, check_ids=check_ids
+    )
+    for token in tokens:
+        invalidate_share_cache(token)
+    return {"links_deleted": len(tokens)}
+
+
 def new_check_id() -> str:
     return new_id("chk")
 
@@ -1212,6 +1238,7 @@ __all__ = [
     "mask_public_payload",
     "mask_public_text",
     "public_view",
+    "purge_owned_shares",
     "share_grant",
     "transition_hold",
     "unlock_check",

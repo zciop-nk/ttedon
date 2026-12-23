@@ -5,7 +5,10 @@
 - POST/GET /api/market/wanted     양수 희망 등록(draft 기본)·조회(역방향 장터)
 - POST     /api/market/wanted/{wanted_id}/publish    명시적 매칭 동의(consent=true) → active
 - POST     /api/market/{listings|wanted}/{id}/close   올린 사람이 공개를 멈춤(동의 철회)
+- GET      /api/market/listings  필터 + lat·lng·radius_km 반경 검색(F06-03, 가까운 순)
 - GET      /api/market/matches    매물↔양수 희망 결정형 매칭(양쪽 동의 완료 쌍만) + 매칭 알림(멱등)
+- POST     /api/market/matches/feedback  매칭 결과 기록(interested·not_interested·deal_agreed)
+- GET      /api/market/matches/accuracy  매칭 정확도 집계(개인 식별자 없는 집계 숫자, F06-04)
 - GET      /api/market/prices     지역·업종 표본 중앙값·범위(표본 0건이면 insufficient_data)
 """
 
@@ -20,7 +23,7 @@ from pydantic import AliasChoices, BaseModel, ConfigDict, Field
 from app.check.store import GUEST_ACCESS_COOKIE, CheckRegistry, GuestCheckCache
 from app.config import get_settings
 from app.market import service as market_service
-from app.market.service import ListingIn, WantedIn
+from app.market.service import ListingIn, MatchFeedbackIn, WantedIn
 
 from .deps import Market
 
@@ -117,21 +120,30 @@ def list_listings(
     min_remaining_sessions: int | None = Query(default=None, ge=0),
     has_check: bool | None = None,
     status: str | None = "active",
+    lat: float | None = Query(default=None, ge=-90, le=90),
+    lng: float | None = Query(default=None, ge=-180, le=180),
+    radius_km: float | None = Query(default=None, gt=0, le=50),
     as_of: date | None = None,
 ):
-    return market_service.list_listings(
-        store,
-        industry=industry,
-        region=region,
-        district=district,
-        neighborhood=neighborhood,
-        min_price=min_price,
-        max_price=max_price,
-        min_remaining_sessions=min_remaining_sessions,
-        has_check=has_check,
-        status=status,
-        as_of=as_of,
-    )
+    try:
+        return market_service.list_listings(
+            store,
+            industry=industry,
+            region=region,
+            district=district,
+            neighborhood=neighborhood,
+            min_price=min_price,
+            max_price=max_price,
+            min_remaining_sessions=min_remaining_sessions,
+            has_check=has_check,
+            status=status,
+            lat=lat,
+            lng=lng,
+            radius_km=radius_km,
+            as_of=as_of,
+        )
+    except market_service.MarketError as e:
+        return _err(e.status, e.code, e.detail)
 
 
 @router.post("/market/wanted", status_code=201)
@@ -202,6 +214,19 @@ def list_matches(
         min_score=min_score,
         as_of=as_of,
     )
+
+
+@router.post("/market/matches/feedback")
+def post_match_feedback(body: MatchFeedbackIn, store: Market, as_of: date | None = None):
+    try:
+        return market_service.record_match_feedback(store, body.model_dump(), as_of=as_of)
+    except market_service.MarketError as e:
+        return _err(e.status, e.code, e.detail)
+
+
+@router.get("/market/matches/accuracy")
+def get_match_accuracy(store: Market):
+    return market_service.match_accuracy(store)
 
 
 @router.get("/market/prices")

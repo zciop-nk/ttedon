@@ -2,6 +2,7 @@
 
 - 재판정 기준: `zciop-nk/ttedon` `main` **`97baaf2`**(PR #26 머지, 2026-12-23). 배포할 때는 그때의 SHA를 다시 확인합니다([04 §0](04_OAUTH_AND_DEPLOY_RUNBOOK.md)). 아직 머지되지 않은 PR #24·#27은 판정에 넣지 않았습니다.
 - 이전 판정: `22af43f` 기준은 [PR #19 버전](https://github.com/zciop-nk/ttedon/blob/0f79a2b/docs/launch/01_LAUNCH_GO_NO_GO_CHECKLIST.md)에 있습니다.
+- **이후 보완(머지 전, 2026-12-23 브랜치 `feat/launch-hardening-privacy-proxy`)**: S-07(compose 망 고정 + `setup.sh`의 `TRUSTED_PROXY_*` + Caddy `header_up`), S-10(감사 로그 1년 뒤 정리, tick), S-11(가족 그룹 해체 API·`/family` 버튼), L-06·L-07(`/privacy`에 가족·장터·PG 예정 고지·삭제 뒤 잔존 기록), F06-03(내 위치 반경 검색), F06-04(매칭 정확도 기록), S-16의 점검 공유 링크 파기. 머지·배포 뒤 그 SHA로 다시 판정합니다. 아래 표의 "지금" 열은 `97baaf2` 기준 그대로입니다.
 - 첫 판정 기준: `99a4d78` (2026-12-23 08:31 KST). 표의 "첫 판정" 열에 그대로 남겼습니다. 당시 근거 전문은 [PR #3 버전](https://github.com/zciop-nk/ttedon/blob/4311edb/docs/launch/01_LAUNCH_GO_NO_GO_CHECKLIST.md)과 [`evidence/VERIFICATION_99a4d78.md`](evidence/VERIFICATION_99a4d78.md)에 있습니다.
 - 재판정 방법: 코드 직접 읽기, `main` CI 로그, 관련 로컬 테스트, `https://ttedon-dun.vercel.app` 읽기 전용 GET(2026-12-23 18:01 KST 무렵), GitHub API 조회. **AWS·Vercel·Google·PG 콘솔과 실제 서버에는 접속하지 않았습니다.** 서버 SHA와 장애 내용은 PR #27의 기록을 인용했습니다.
 - 기호: ✅ 확인됨(통과) · ⚠️ 부분/조건부 · ❌ 차단(미구현·충돌) · ⬜ 미검증(콘솔·서버 접근 없음)

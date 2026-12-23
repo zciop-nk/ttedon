@@ -25,6 +25,17 @@ class SessionOut(BaseModel):
     expires_in_s: int  # 마지막 사용 후 이 시간이 지나면 서버에서 만료
 
 
+def _check_registry(request: Request):
+    from app.check.store import CheckRegistry
+
+    reg = getattr(request.app.state, "check_registry", None)
+    if reg is None:
+        pool = getattr(getattr(request.app.state, "sessions", None), "pool", None)
+        reg = CheckRegistry(pool)
+        request.app.state.check_registry = reg
+    return reg
+
+
 def _trusted(ip: str, cidrs: list[str]) -> bool:
     try:
         addr = ipaddress.ip_address(ip)
@@ -124,6 +135,7 @@ def end(request: Request, response: Response) -> Response:
         purge_identities(market_registry(request), identities_of(store))
         user = sessions.user_for_session(cookie)
         data_sid = sessions.session_id_for_cookie(cookie)
+        check_ids = [doc_id for doc_id, _v, _b in store.list_docs("check_report")]
         support_service.anonymize_owner(
             support_registry(request),
             principals=[f"user:{user.user_id}"] if user else [],
@@ -132,6 +144,15 @@ def end(request: Request, response: Response) -> Response:
         # 상대에게 보낸 차용 확인 링크도 닫고 내용을 지운다
         share_registry(request).delete_owned(
             user_ids=[user.user_id if user else None], session_ids=[data_sid]
+        )
+        # 점검 공유 링크(/r/{token})도 즉시 파기한다 (S-16)
+        from app.check import service as check_service
+
+        check_service.purge_owned_shares(
+            _check_registry(request),
+            user_ids=[user.user_id if user else None],
+            session_ids=[data_sid],
+            check_ids=check_ids,
         )
     sessions.drop(cookie)
     response.status_code = 204

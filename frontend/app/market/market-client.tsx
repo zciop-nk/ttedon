@@ -22,6 +22,14 @@ import {
   type WantedInput,
 } from "@/lib/v2-api";
 import { dDayLabel, formatCount, formatDateKo, formatKrw } from "@/lib/v2-format";
+import {
+  DEFAULT_RADIUS_KM,
+  RADIUS_OPTIONS_KM,
+  formatDistanceKm,
+  geoErrorMessage,
+  toGeoQuery,
+  type GeoRadius,
+} from "@/lib/market-geo";
 
 type TabKey = "listings" | "wanted" | "matches" | "prices";
 
@@ -63,14 +71,25 @@ export function MarketClient() {
   const [industry, setIndustry] = useState("");
   const [state, setState] = useState<LoadState>({ kind: "idle" });
   const [reloadTick, setReloadTick] = useState(0);
+  // 내 위치 반경 검색(F06-03) — 위치는 이 요청에만 쓰고 저장하지 않는다
+  const [geo, setGeo] = useState<GeoRadius | null>(null);
+  const [radiusKm, setRadiusKm] = useState<number>(DEFAULT_RADIUS_KM);
+  const [geoMessage, setGeoMessage] = useState("");
+  const geoQuery = tab === "listings" ? toGeoQuery(geo) : null;
+  const geoLat = geoQuery?.lat ?? null;
+  const geoLng = geoQuery?.lng ?? null;
+  const geoRadius = geoQuery?.radiusKm ?? null;
 
-  const queryKey = `${region}|${industry}`;
+  const queryKey = `${region}|${industry}|${geoLat}|${geoLng}|${geoRadius}`;
 
   useEffect(() => {
     const controller = new AbortController();
     const query = {
       industry: industry || undefined,
       region: region.trim() || undefined,
+      ...(geoLat !== null && geoLng !== null && geoRadius !== null
+        ? { lat: geoLat, lng: geoLng, radiusKm: geoRadius }
+        : {}),
     };
     const call =
       tab === "listings"
@@ -89,7 +108,7 @@ export function MarketClient() {
         setState({ kind: "error", tab, error: describeV2Error(err) });
       });
     return () => controller.abort();
-  }, [tab, queryKey, reloadTick, region, industry]);
+  }, [tab, queryKey, reloadTick, region, industry, geoLat, geoLng, geoRadius]);
 
   function changeTab(next: TabKey) {
     if (next === tab) return;
@@ -116,6 +135,38 @@ export function MarketClient() {
     }
     setState({ kind: "loading", tab });
     setRegion(next);
+  }
+
+  function findNearby() {
+    if (typeof navigator === "undefined" || !navigator.geolocation) {
+      setGeoMessage("이 브라우저에서는 위치를 쓸 수 없어요. 지역으로 찾아 주세요.");
+      return;
+    }
+    setGeoMessage("내 위치를 확인하고 있어요…");
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        setState({ kind: "loading", tab });
+        setGeo({ lat: pos.coords.latitude, lng: pos.coords.longitude, radiusKm });
+        setGeoMessage(`내 위치 반경 ${radiusKm}km 안의 매물만 가까운 순으로 보여 드려요.`);
+      },
+      (err) => setGeoMessage(geoErrorMessage(err.code)),
+      { enableHighAccuracy: false, timeout: 10000, maximumAge: 300000 },
+    );
+  }
+
+  function changeRadius(next: number) {
+    setRadiusKm(next);
+    if (geo) {
+      setState({ kind: "loading", tab });
+      setGeo({ ...geo, radiusKm: next });
+      setGeoMessage(`내 위치 반경 ${next}km 안의 매물만 가까운 순으로 보여 드려요.`);
+    }
+  }
+
+  function clearNearby() {
+    setState({ kind: "loading", tab });
+    setGeo(null);
+    setGeoMessage("");
   }
 
   const readyData = state.kind === "ready" && state.tab === tab ? state.data : null;
@@ -185,6 +236,32 @@ export function MarketClient() {
             </button>
             <span className="v2-micro">위치는 구·동까지만 적어 주세요. 집 주소는 받지 않아요.</span>
           </div>
+          {tab === "listings" && (
+            <div className="v2-row v2-mt12" style={{ flexWrap: "wrap" }} role="group" aria-label="내 위치 반경 검색">
+              <label className="v2-label" htmlFor="mk-radius">반경</label>
+              <select
+                id="mk-radius"
+                className="v2-select"
+                value={radiusKm}
+                onChange={(e) => changeRadius(Number(e.target.value))}
+              >
+                {RADIUS_OPTIONS_KM.map((km) => (
+                  <option key={km} value={km}>{km}km</option>
+                ))}
+              </select>
+              <button type="button" className="v2-btn v2-btn--outline v2-btn--sm" onClick={findNearby}>
+                내 위치로 찾기
+              </button>
+              {geo && (
+                <button type="button" className="v2-btn v2-btn--outline v2-btn--sm" onClick={clearNearby}>
+                  위치 해제
+                </button>
+              )}
+              <span className="v2-micro" role="status" aria-live="polite">
+                {geoMessage || "내 위치는 이 검색에만 쓰고 저장하지 않아요. 매물 위치는 약 1km 격자의 대략 위치예요."}
+              </span>
+            </div>
+          )}
         </>
       ) : (
         <p className="v2-micro">
@@ -264,6 +341,9 @@ function ListingsView({ data }: { data: { items: MarketListing[]; count: number;
                   <p className="v2-listing__meta">
                     <span>{item.industry}</span>
                     <span>{[item.region, item.district, item.neighborhood].filter(Boolean).join(" ")}</span>
+                    {typeof item.distance_km === "number" && (
+                      <span>내 위치에서 {formatDistanceKm(item.distance_km)}</span>
+                    )}
                     {item.remaining_sessions !== null && item.remaining_sessions !== undefined && (
                       <span>
                         남은 {formatCount(item.remaining_sessions)}회

@@ -33,9 +33,9 @@
 |---|---|
 | 결제 화면·PG 어댑터·웹훅 어댑터·동의 기록·운영 결제 게이트 | 코드 있음(PR #4·#11·#12·#13). 실제 PG로는 미확인 |
 | 환불 규칙(열람 여부·기간)을 서버에서 강제 | 안 됨 |
-| 계정·세션을 지울 때 공유 링크 닫기 | 안 됨 |
-| 약관·방침·사업자 정보 화면 반영 | 안 됨. 7번 확정본이 있어야 함 |
-| Caddy 뒤 이용자 IP 구분(`TRUSTED_PROXY_*`) | 안 됨 |
+| 계정·세션을 지울 때 공유 링크 닫기 | 차용 링크는 PR #30, 점검 공유 링크(`/api/r/`)는 `feat/launch-hardening-privacy-proxy`에서 즉시 파기 |
+| 약관·방침·사업자 정보 화면 반영 | 방침 `/privacy`는 가족·장터·PG 예정·삭제 뒤 기록까지 코드 반영(`feat/launch-hardening-privacy-proxy`). 약관·사업자 정보는 7번 확정본이 있어야 함 |
+| Caddy 뒤 이용자 IP 구분(`TRUSTED_PROXY_*`) | `setup.sh`·`compose.yml`·`Caddyfile` 기본 포함. 기존 서버는 `.env`에 두 줄 추가(`deploy/aws/README.md`) |
 
 ## 순서 요약
 

@@ -4,6 +4,7 @@
 - GET    /api/family/groups                         내가 속한 가족 목록
 - GET    /api/family/overview                       내 가족 요약 + 나에게 공유된 이용권(동의 항목만)
 - GET    /api/family/groups/{family_id}             가족 개요(구성원·공유 목록)
+- DELETE /api/family/groups/{family_id}             가족 그룹 해체(대표만, 계정 유지·공유/초대 정리)
 - POST   /api/family/groups/{family_id}/invites     초대 토큰 발급(대표만, 1회용·기본 7일)
 - POST   /api/family/invites                        초대 토큰 발급(같은 동작, family_id 본문)
 - GET    /api/family/groups/{family_id}/invites     초대 목록(대표만)
@@ -212,6 +213,19 @@ def get_family_group(family_id: str, request: Request):
         return _err(401, "session_required", NO_SESSION)
     try:
         return family_service.group_overview(_registry(request), family_id, principal=principal)
+    except FamilyError as e:
+        return _fail(e)
+
+
+@router.delete("/family/groups/{family_id}")
+@router.post("/family/groups/{family_id}/dissolve")
+def dissolve_family_group(family_id: str, request: Request):
+    """가족 대표가 계정은 유지한 채 가족 그룹만 해체한다 (S-11)."""
+    principal, _sid = _who(request)
+    if principal is None:
+        return _err(401, "session_required", NO_SESSION)
+    try:
+        return family_service.dissolve_group(_registry(request), family_id, principal=principal)
     except FamilyError as e:
         return _fail(e)
 

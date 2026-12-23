@@ -62,3 +62,44 @@ def test_live_eval_v2_script_and_docs_exist_without_hardcoded_keys():
     assert not re.search(r"lsv2_[A-Za-z0-9_]{10,}", script)
     for name in ("ENV_CHECKLIST.md", "COST_PROTECTION_AUDIT.md", "TTEDON_LIVE_EVAL_READY_V2.md"):
         assert (DEPLOY / name).is_file(), name
+
+
+def test_aws_deploy_trusts_only_the_caddy_network_for_client_ip(monkeypatch):
+    """S-07: Caddy 뒤에서 클라이언트 IP로 레이트리밋이 세어지도록 배포 설정이 같은 대역을 쓴다."""
+    from starlette.requests import Request
+
+    from app.api import session as session_api
+
+    setup = (DEPLOY / "setup.sh").read_text(encoding="utf-8")
+    compose = (DEPLOY / "compose.yml").read_text(encoding="utf-8")
+    caddy = (DEPLOY / "Caddyfile").read_text(encoding="utf-8")
+
+    assert "TRUSTED_PROXY_HOPS=1" in setup
+    assert 'TRUSTED_PROXY_CIDRS=["172.30.0.0/24"]' in setup
+    assert "SESSION_CREATE_LIMIT=10" in setup
+    assert "subnet: ${TTEDON_SUBNET:-172.30.0.0/24}" in compose
+    # Caddy가 들어오는 X-Forwarded-For를 버리고 실제 연결 주소로 다시 채운다
+    assert "header_up X-Forwarded-For {remote_host}" in caddy
+    assert "header_up X-Forwarded-Proto {scheme}" in caddy
+
+    # setup.sh가 넣는 값 그대로 설정이 받아들여야 한다
+    monkeypatch.setenv("TRUSTED_PROXY_HOPS", "1")
+    monkeypatch.setenv("TRUSTED_PROXY_CIDRS", '["172.30.0.0/24"]')
+    s = Settings(_env_file=None)
+    assert s.trusted_proxy_hops == 1
+    assert s.trusted_proxy_cidrs == ["172.30.0.0/24"]
+    monkeypatch.setattr(session_api, "get_settings", lambda: s)
+
+    def _req(peer: str, xff: str) -> Request:
+        return Request(
+            {
+                "type": "http",
+                "client": (peer, 443),
+                "headers": [(b"x-forwarded-for", xff.encode())],
+            }
+        )
+
+    # compose 망 안의 Caddy가 넘긴 실제 클라이언트 IP를 쓴다
+    assert session_api.client_key(_req("172.30.0.5", "203.0.113.9")) == "203.0.113.9"
+    # 다른 대역에서 직접 온 요청이 보낸 위조 헤더는 믿지 않는다
+    assert session_api.client_key(_req("198.51.100.7", "203.0.113.9")) == "198.51.100.7"
