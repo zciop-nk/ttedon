@@ -66,6 +66,8 @@ class Repayment(Schema):
     # 원금·이자 배분. 서버 검증 전에는 None
     principal_applied: Won | None = Field(default=None, ge=0)
     interest_applied: Won | None = Field(default=None, ge=0)
+    # 분할 상환(F05-03) 몇 회차인지. 분할로 정하지 않은 약속의 기록이면 None
+    installment_no: int | None = Field(default=None, ge=1)
     status: RepaymentStatus = RepaymentStatus.PENDING
 
     @model_validator(mode="after")
@@ -88,6 +90,8 @@ class LoanAgreement(Schema):
     principal: Won | None = Field(default=None, gt=0)  # None = 후보 단계에서 아직 모름
     due_on: date | None = None
     interest: InterestTerms = Field(default_factory=InterestTerms)
+    # 분할 상환 횟수(F05-03). None = 분할로 정하지 않음(한 번에 갚기)
+    installment_count: int | None = Field(default=None, ge=2, le=120)
     funded_status: FundedStatus = FundedStatus.UNKNOWN
     terms_version: int = Field(ge=1)  # 조건이 바뀌면(양측 확인 후) +1
     repayment_version: int = Field(default=0, ge=0)  # 상환 기록이 바뀌면 +1

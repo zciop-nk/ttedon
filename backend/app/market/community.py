@@ -35,6 +35,8 @@ from .service import (
     MarketError,
     _median_int,
     _norm,
+    _price_per_day,
+    _price_per_month,
     _price_per_session,
 )
 
@@ -115,6 +117,8 @@ class PriceSampleIn(BaseModel):
     business_name: str | None = Field(default=None, max_length=80)
     price: int = Field(ge=0, le=100_000_000)
     remaining_sessions: int | None = Field(default=None, ge=0, le=10_000)
+    # 기간제 이용권의 이용 기간(일). 있으면 하루 단가를 계산한다 (F07-04)
+    duration_days: int | None = Field(default=None, ge=1, le=3650)
     observed_on: date
     source: str | None = Field(default=None, max_length=120)
     source_url: str | None = Field(default=None, max_length=300)
@@ -150,6 +154,7 @@ def create_price_sample(
         "business_name": (body.business_name or "").strip() or None,
         "price": int(body.price),
         "remaining_sessions": body.remaining_sessions,
+        "duration_days": body.duration_days,
         "observed_on": body.observed_on.isoformat(),
         "source": mask_or_fail(source, label="출처", max_len=120),
         "source_url": (body.source_url or "").strip() or None,
@@ -166,6 +171,7 @@ def create_price_sample(
 
 def _sample_view(row: dict[str, Any]) -> dict[str, Any]:
     per = _price_per_session(row.get("price"), row.get("remaining_sessions"))
+    per_day = _price_per_day(row.get("price"), row.get("duration_days"))
     return {
         "sample_id": row["sample_id"],
         "kind": "public_price_sample",
@@ -177,7 +183,10 @@ def _sample_view(row: dict[str, Any]) -> dict[str, Any]:
         "price": row.get("price"),
         "asking_price": row.get("price"),
         "remaining_sessions": row.get("remaining_sessions"),
+        "duration_days": row.get("duration_days"),
         "price_per_session": per,
+        "price_per_day": per_day,
+        "price_per_month": _price_per_month(row.get("price"), row.get("duration_days")),
         "observed_on": row.get("observed_on"),
         "basis_date": row.get("observed_on"),
         "source": row.get("source"),
@@ -226,6 +235,7 @@ class PriceReportIn(BaseModel):
     business_name: str | None = Field(default=None, max_length=80)
     price: int = Field(ge=0, le=100_000_000)
     remaining_sessions: int | None = Field(default=None, ge=0, le=10_000)
+    duration_days: int | None = Field(default=None, ge=1, le=3650)
     observed_on: date | None = None
     source: str | None = Field(default=None, max_length=120)
     evidence: str | None = Field(default=None, max_length=30)
@@ -302,6 +312,7 @@ def create_price_report(
         "business_name": business_name,
         "price": int(body.price),
         "remaining_sessions": body.remaining_sessions,
+        "duration_days": body.duration_days,
         "observed_on": observed_on.isoformat(),
         "source": mask_or_fail(source, label="출처", max_len=120),
         "evidence": evidence,
@@ -337,7 +348,9 @@ def _report_view(row: dict[str, Any]) -> dict[str, Any]:
         "price": row.get("price"),
         "asking_price": row.get("price"),
         "remaining_sessions": row.get("remaining_sessions"),
+        "duration_days": row.get("duration_days"),
         "price_per_session": _price_per_session(row.get("price"), row.get("remaining_sessions")),
+        "price_per_day": _price_per_day(row.get("price"), row.get("duration_days")),
         "observed_on": row.get("observed_on"),
         "basis_date": row.get("observed_on"),
         "source": row.get("source"),
@@ -1114,6 +1127,8 @@ def extra_price_rows(
         if exp is not None and exp > as_of_d:
             continue
         per = _price_per_session(int(price), b.get("remaining_sessions"))
+        duration_days = b.get("duration_days")
+        per_day = _price_per_day(int(price), int(duration_days) if duration_days else None)
         key = (str(b.get("region") or ""), str(b.get("industry") or ""))
         out.append(
             (
@@ -1123,7 +1138,10 @@ def extra_price_rows(
                     "original_price": None,
                     "actual_price": None,
                     "per_session": per,
-                    "per_month": None,
+                    "per_day": per_day,
+                    "per_month": _price_per_month(
+                        int(price), int(duration_days) if duration_days else None
+                    ),
                     "source": b.get("source"),
                     "observed_on": b.get("observed_on"),
                     "origin": "price_sample" if "sample_id" in b else "price_report",
@@ -1131,6 +1149,231 @@ def extra_price_rows(
             )
         )
     return out
+
+
+# ---------------------------------------------------------------- 하루 단가·단위 가격 비교 (F07-04)
+
+
+def _unit_price_values(
+    store,
+    *,
+    industry: str | None,
+    region: str | None,
+    district: str | None,
+    neighborhood: str | None,
+    today: date,
+) -> tuple[list[int], list[int]]:
+    """같은 업종·지역의 공개 매물 + 공개 가격 표본에서 하루 단가·회당 단가를 모은다."""
+    per_day: list[int] = []
+    per_session: list[int] = []
+    for _i, _v, row in store.list_docs(LISTING):
+        if row.get("status") != STATUS_ACTIVE or not row.get("publish_consent"):
+            continue
+        if not _match_filters(
+            row, industry=industry, region=region, district=district, neighborhood=neighborhood
+        ):
+            continue
+        price = row.get("price")
+        if price is None:
+            continue
+        expires_on = as_date(row.get("expires_on"))
+        days_left = (expires_on - today).days if expires_on else None
+        d = _price_per_day(int(price), days_left)
+        s = _price_per_session(int(price), row.get("remaining_sessions"))
+        if d is not None:
+            per_day.append(d)
+        if s is not None:
+            per_session.append(s)
+    for _key, extra in extra_price_rows(
+        store,
+        industry=industry,
+        region=region,
+        district=district,
+        neighborhood=neighborhood,
+        as_of_d=today,
+    ):
+        if extra.get("per_day") is not None:
+            per_day.append(int(extra["per_day"]))
+        if extra.get("per_session") is not None:
+            per_session.append(int(extra["per_session"]))
+    return per_day, per_session
+
+
+def _unit_compare(own: int | None, values: list[int]) -> dict[str, Any]:
+    """내 단가를 주변 표본 중앙값과 비교. 표본 3건 미만이면 비율·순위를 단정하지 않는다."""
+    if own is None:
+        return {"own": None, "status": "not_computed", "market_median": None, "sample_count": 0}
+    if not values:
+        return {
+            "own": own,
+            "status": "insufficient_data",
+            "market_median": None,
+            "sample_count": 0,
+            "note": "비교할 표본이 없어 시세를 지어내지 않아요",
+        }
+    median = _median_int(values)
+    diff = own - median
+    base = {
+        "own": own,
+        "market_median": median,
+        "market_min": min(values),
+        "market_max": max(values),
+        "sample_count": len(values),
+        "diff_from_median": diff,
+    }
+    if len(values) < MIN_RATIO_SAMPLES:
+        return {
+            **base,
+            "status": "sample_too_small",
+            "position": None,
+            "diff_from_median_pct": None,
+            "ratio_permitted": False,
+            "note": (
+                f"표본이 {len(values)}건뿐이라 중앙값만 참고로 보여 주고 "
+                f"비율·순위는 단정하지 않아요(표본 {MIN_RATIO_SAMPLES}건 이상부터)"
+            ),
+        }
+    ratio_pct = (
+        (Decimal(diff) / Decimal(median) * Decimal(100)).quantize(
+            Decimal("0.1"), rounding=ROUND_HALF_UP
+        )
+        if median > 0
+        else Decimal(0)
+    )
+    position = "below_median" if diff < 0 else ("above_median" if diff > 0 else "at_median")
+    return {
+        **base,
+        "status": "ok",
+        "position": position,
+        "diff_from_median_pct": float(ratio_pct),
+        "ratio_permitted": True,
+        "note": "같은 업종·지역 표본의 중앙값과 비교한 참고 수치예요",
+    }
+
+
+def unit_price(
+    store,
+    price: int,
+    *,
+    expires_on: date | None = None,
+    duration_days: int | None = None,
+    remaining_sessions: int | None = None,
+    industry: str | None = None,
+    region: str | None = None,
+    district: str | None = None,
+    neighborhood: str | None = None,
+    as_of: date | None = None,
+) -> dict[str, Any]:
+    """기간제·횟수제 이용권의 하루/회당 단가를 계산하고 주변 시세와 비교한다 (F07-04).
+
+    - 남은 일수: expires_on이 있으면 expires_on − as_of, 없으면 duration_days(이용 기간)
+    - 하루 단가 = 가격 / 남은 일수, 회당 단가 = 가격 / 남은 횟수, 월당 단가 = 가격 / (일수/30)
+    - 표본은 공개 동의된 활성 양도 매물 + 공개 가격 표본 + 검증된 제보만 쓴다
+    """
+    if price is None or price < 0:
+        raise MarketError(422, "invalid_price", "가격은 0원 이상이어야 해요")
+    today = as_date(as_of) or now_kst().date()
+    days_left: int | None = None
+    if expires_on is not None:
+        days_left = (expires_on - today).days
+        if days_left <= 0:
+            raise MarketError(422, "invalid_expires_on", "만료일은 오늘 이후여야 해요")
+    elif duration_days is not None:
+        if duration_days <= 0:
+            raise MarketError(422, "invalid_duration_days", "이용 기간은 1일 이상이어야 해요")
+        days_left = int(duration_days)
+    if remaining_sessions is not None and remaining_sessions <= 0:
+        remaining_sessions = None
+
+    price_per_day = _price_per_day(price, days_left)
+    price_per_session = _price_per_session(price, remaining_sessions)
+    price_per_month = _price_per_month(price, days_left)
+    filters = {
+        "industry": industry,
+        "region": region,
+        "district": district,
+        "neighborhood": neighborhood,
+    }
+    if price_per_day is None and price_per_session is None:
+        return {
+            "status": "insufficient_input",
+            "as_of": today.isoformat(),
+            "input": {
+                "price": price,
+                "expires_on": expires_on.isoformat() if expires_on else None,
+                "days_left": days_left,
+                "remaining_sessions": remaining_sessions,
+                "filters": filters,
+            },
+            "unit_prices": {
+                "price_per_day": None,
+                "price_per_session": None,
+                "price_per_month": None,
+            },
+            "market": {"sample_count": 0},
+            "comparison": {
+                "price_per_day": _unit_compare(None, []),
+                "price_per_session": _unit_compare(None, []),
+            },
+            "note": (
+                "하루 단가를 내려면 만료일이나 이용 기간(일)을, "
+                "회당 단가를 내려면 남은 횟수를 알려 주세요"
+            ),
+        }
+    market_per_day, market_per_session = _unit_price_values(
+        store,
+        industry=industry,
+        region=region,
+        district=district,
+        neighborhood=neighborhood,
+        today=today,
+    )
+    return {
+        "status": "ok",
+        "as_of": today.isoformat(),
+        "input": {
+            "price": price,
+            "expires_on": expires_on.isoformat() if expires_on else None,
+            "days_left": days_left,
+            "remaining_sessions": remaining_sessions,
+            "filters": filters,
+        },
+        "unit_prices": {
+            "price_per_day": price_per_day,
+            "price_per_session": price_per_session,
+            "price_per_month": price_per_month,
+        },
+        "market": {
+            "sample_count": max(len(market_per_day), len(market_per_session)),
+            "price_per_day": {
+                "sample_count": len(market_per_day),
+                "median": _median_int(market_per_day) if market_per_day else None,
+                "min": min(market_per_day) if market_per_day else None,
+                "max": max(market_per_day) if market_per_day else None,
+            },
+            "price_per_session": {
+                "sample_count": len(market_per_session),
+                "median": _median_int(market_per_session) if market_per_session else None,
+                "min": min(market_per_session) if market_per_session else None,
+                "max": max(market_per_session) if market_per_session else None,
+            },
+        },
+        "comparison": {
+            "price_per_day": _unit_compare(price_per_day, market_per_day),
+            "price_per_session": _unit_compare(price_per_session, market_per_session),
+        },
+        "calculation_basis": {
+            "price_field": "buyer_price",
+            "formula_per_day": "price / days_left (만료일 - 기준일, 또는 이용 기간 일수)",
+            "formula_per_session": "price / remaining_sessions",
+            "formula_per_month": "price / (days_left / 30)",
+            "as_of": today.isoformat(),
+        },
+        "note": (
+            "내가 적은 가격을 같은 업종·지역의 공개 표본과 비교한 참고 수치예요. "
+            "실제 시세는 지점·잔여 횟수·만료일에 따라 달라요"
+        ),
+    }
 
 
 # ---------------------------------------------------------------- 가격 조사 PDF (F07-08)

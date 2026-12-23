@@ -157,6 +157,13 @@ def _price_per_month(price: int | None, days_left: int | None) -> int | None:
     return _rot(Decimal(price) / months)
 
 
+def _price_per_day(price: int | None, days_left: int | None) -> int | None:
+    """하루 단가 = 희망가 / 남은 일수 (F07-04 기간제 이용권). 남은 일수가 없거나 지났으면 None."""
+    if price is None or days_left is None or days_left <= 0:
+        return None
+    return _rot(Decimal(price) / Decimal(days_left))
+
+
 # 마스킹으로 안전하게 가릴 수 없는 연락처 표현(한글 숫자 낱말·메신저 아이디 안내)
 _KOREAN_DIGITS = "공영일이삼사오육칠팔구"
 _OBFUSCATED_PHONE = re.compile(rf"(?:[{_KOREAN_DIGITS}])(?:[\s\-_.]*[{_KOREAN_DIGITS}]){{6,}}")
@@ -263,6 +270,7 @@ def _listing_view(
     per = _price_per_session(row.get("price"), row.get("remaining_sessions"))
     months_left = _months_left(days_left)
     per_month = _price_per_month(row.get("price"), days_left)
+    per_day = _price_per_day(row.get("price"), days_left)
     flags: list[dict[str, str]] = []
     if days_left is not None and days_left < 0:
         flags.append({"code": "expired", "label": "유효기간이 지났어요"})
@@ -301,6 +309,7 @@ def _listing_view(
             "actual_price": row.get("actual_price"),
         },
         "price_per_session": per,
+        "price_per_day": per_day,
         "price_per_month": per_month,
         "months_left": float(months_left) if months_left is not None else None,
         "price_basis": {
@@ -310,6 +319,7 @@ def _listing_view(
             "days_left": days_left,
             "months_left": float(months_left) if months_left is not None else None,
             "formula_per_session": "asking_price / remaining_sessions",
+            "formula_per_day": "asking_price / days_left",
             "formula_per_month": "asking_price / (days_left / 30)",
             "as_of": as_of.isoformat(),
         },
@@ -935,6 +945,7 @@ def prices(
 
     - 단가·통계의 기준은 희망가(asking_price)만이다. actual_price는 따로 통계내고 합산하지 않는다.
     - 회당 단가 = asking_price / remaining_sessions
+    - 하루 단가 = asking_price / days_left  (기간제 이용권 F07-04)
     - 월당 단가 = asking_price / (days_left / 30)  (days_left = expires_on - as_of)
     """
     as_of_d = as_date(as_of) or now_kst().date()
@@ -960,10 +971,12 @@ def prices(
         price = row.get("price")
         rem = row.get("remaining_sessions")
         per = _price_per_session(price, rem)
-        if price is None or per is None:
-            continue
         expires_on = as_date(row.get("expires_on"))
         days_left = (expires_on - as_of_d).days if expires_on else None
+        per_day = _price_per_day(int(price) if price is not None else None, days_left)
+        # 회당(횟수제) 또는 하루(기간제) 단가 중 하나라도 계산되는 매물만 표본으로 센다
+        if price is None or (per is None and per_day is None):
+            continue
         per_month = _price_per_month(int(price), days_left)
         actual = row.get("actual_price")
         key = (str(row.get("region") or ""), str(row.get("industry") or ""))
@@ -975,6 +988,7 @@ def prices(
                 else None,
                 "actual_price": int(actual) if actual is not None else None,
                 "per_session": per,
+                "per_day": per_day,
                 "per_month": per_month,
                 "source": "market_listing",
                 "observed_on": row.get("published_at") or row.get("created_at"),
@@ -1006,6 +1020,7 @@ def prices(
             "calculation_basis": {
                 "price_field": "asking_price",
                 "formula_per_session": "asking_price / remaining_sessions",
+                "formula_per_day": "asking_price / days_left",
                 "formula_per_month": "asking_price / (days_left / 30)",
                 "days_left": "expires_on - as_of (KST date)",
                 "as_of": as_of_d.isoformat(),
@@ -1021,6 +1036,7 @@ def prices(
     all_dates: set[str] = set()
     for (grp_region, grp_industry), rows in sorted(groups.items()):
         per_values = [r["per_session"] for r in rows if r.get("per_session") is not None]
+        per_day_values = [r["per_day"] for r in rows if r.get("per_day") is not None]
         total_values = [r["asking_price"] for r in rows]
         original_values = [r["original_price"] for r in rows if r["original_price"] is not None]
         actual_values = [r["actual_price"] for r in rows if r["actual_price"] is not None]
@@ -1053,6 +1069,15 @@ def prices(
                 }
                 if per_values
                 else None,
+                "price_per_day": _stats_or_empty(per_day_values),
+                "median_price_per_day": _median_int(per_day_values) if per_day_values else None,
+                "range_price_per_day": {
+                    "min": min(per_day_values),
+                    "max": max(per_day_values),
+                }
+                if per_day_values
+                else None,
+                "sample_count_price_per_day": len(per_day_values),
                 "median_price_per_month": _median_int(monthly_values) if monthly_values else None,
                 "range_price_per_month": {
                     "min": min(monthly_values),
@@ -1069,6 +1094,7 @@ def prices(
                 "calculation_basis": {
                     "price_field": "asking_price",
                     "formula_per_session": "asking_price / remaining_sessions",
+                    "formula_per_day": "asking_price / days_left",
                     "formula_per_month": "asking_price / (days_left / 30)",
                     "days_left": "expires_on - as_of (KST date)",
                     "as_of": as_of_d.isoformat(),

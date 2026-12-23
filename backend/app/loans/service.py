@@ -7,9 +7,11 @@
 - 상대에게 실제로 보내지 않는다. 승인하면 모의 발송함에 결과물당 1건
 """
 
+import calendar
 import hashlib
 import json
 from datetime import date, datetime
+from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
 
 from app.agents.personal_completion import evaluate_repayment_snapshot
@@ -141,7 +143,10 @@ def balance(loan: LoanAgreement) -> int | None:
 
 def snapshot_hash(loan: LoanAgreement) -> str:
     """양측 확인 대상(조건 + 상환 기록)의 해시. 하나라도 바뀌면 옛 확인은 무효."""
-    body = loan.model_dump(mode="json", include={"principal", "due_on", "interest", "repayments"})
+    body = loan.model_dump(
+        mode="json",
+        include={"principal", "due_on", "interest", "installment_count", "repayments"},
+    )
     body["terms_version"], body["repayment_version"] = loan.terms_version, loan.repayment_version
     return hashlib.sha256(json.dumps(body, sort_keys=True).encode()).hexdigest()
 
@@ -359,6 +364,7 @@ def create_loan(store, req: dict) -> dict:
             interest=_interest(
                 req.get("interest_kind"), req.get("interest_basis"), req.get("annual_rate_pct")
             ),
+            installment_count=req.get("installment_count"),
             funded_status=FundedStatus.CONFIRMED if req.get("funded") else FundedStatus.UNKNOWN,
             terms_version=1,
             source_refs=list(req.get("source_refs") or []),
@@ -383,6 +389,9 @@ def update_terms(store, loan_id: str, req: dict) -> dict:
         for key in ("principal", "due_on"):
             if key in req and req[key] is not None:
                 upd[key] = req[key]
+        if "installment_count" in req:
+            # None = 분할 취소(한 번에 갚기). 2~120 범위는 모델이 검사한다
+            upd["installment_count"] = req["installment_count"]
         if req.get("interest_kind") is not None:
             upd["interest"] = _interest(
                 req["interest_kind"], req.get("interest_basis"), req.get("annual_rate_pct")
@@ -410,6 +419,160 @@ def _jsonable(upd: dict) -> dict:
         k: (_j(v) if hasattr(v, "model_dump") else v.isoformat() if isinstance(v, date) else v)
         for k, v in upd.items()
     }
+
+
+# ---------------- 이자·분할 상환 (F05-03) ----------------
+
+
+def _rot_won(value: Decimal) -> int:
+    """원 단위 반올림(사사오입). 계산 규칙을 한 곳에 둔다."""
+    return int(value.quantize(Decimal("1"), rounding=ROUND_HALF_UP))
+
+
+def _sub_months(day: date, months: int) -> date:
+    """day에서 months개월 전 날짜. 그 달에 없는 날(31일)은 말일로 맞춘다."""
+    total = day.year * 12 + (day.month - 1) - months
+    year, month0 = divmod(total, 12)
+    month = month0 + 1
+    last_day = calendar.monthrange(year, month)[1]
+    return date(year, month, min(day.day, last_day))
+
+
+def _build_installment_plan(
+    *,
+    loan_id: str | None,
+    principal: int,
+    due_on: date,
+    interest: InterestTerms,
+    installment_count: int,
+    paid_map: dict[int, str],
+    as_of: date,
+) -> dict[str, Any]:
+    """결정형 분할 상환 계획. 추정·LLM 없이 원금과 약정 이율만으로 계산한다.
+
+    - 원금: 원 단위까지 나누고, 나머지는 앞 회차에 1원씩 더한다 (합계 = 원금)
+    - 만기일: 마지막 회차 = due_on, 앞 회차는 한 달 간격으로 뒤로 센다 (31일은 말일)
+    - 무이자 명시: 회차 이자 0
+    - 이자 약정: 회차 시작 시 남은 원금 × 연이율 ÷ 12 (월 단순, 원 단위 반올림)
+    - 이자 미확정(unknown): 이자를 지어내지 않는다. 회차 이자·합계는 None, status=interest_unknown
+    """
+    interest_known = interest.kind is not InterestKind.UNKNOWN
+    base, remainder = divmod(principal, installment_count)
+    remaining = principal
+    rows: list[dict[str, Any]] = []
+    total_interest = 0
+    for no in range(1, installment_count + 1):
+        p = base + (1 if no <= remainder else 0)
+        if interest.kind is InterestKind.NONE_EXPLICIT:
+            i: int | None = 0
+        elif interest.kind is InterestKind.AGREED and interest.annual_rate_pct is not None:
+            i = _rot_won(
+                Decimal(remaining) * Decimal(str(interest.annual_rate_pct)) / Decimal(1200)
+            )
+        else:
+            i = None
+        total = None if i is None else p + i
+        if i is not None:
+            total_interest += i
+        after = remaining - p
+        row_due = _sub_months(due_on, installment_count - no)
+        paid_id = paid_map.get(no)
+        rows.append(
+            {
+                "installment_no": no,
+                "due_on": row_due.isoformat(),
+                "principal": p,
+                "interest": i,
+                "total": total,
+                "remaining_principal_after": after,
+                "status": "paid" if paid_id else "unpaid",
+                "repayment_id": paid_id,
+            }
+        )
+        remaining = after
+    paid_rows = [r for r in rows if r["status"] == "paid"]
+    status = "ok" if interest_known else "interest_unknown"
+    note = (
+        "연이율 ÷ 12 × 그 회차 시작 시 남은 원금으로 계산했어요. "
+        "실제 이자·수수료는 약속한 내용을 따라요"
+        if interest.kind is InterestKind.AGREED
+        else "무이자로 정한 약속이라 이자 없이 원금만 나눴어요"
+        if interest.kind is InterestKind.NONE_EXPLICIT
+        else "이자 약정 근거가 없어 이자 금액은 계산하지 않았어요. 원금만 나눈 금액이에요"
+    )
+    return {
+        "loan_id": loan_id,
+        "as_of": as_of.isoformat(),
+        "status": status,
+        "interest_kind": str(interest.kind),
+        "annual_rate_pct": interest.annual_rate_pct,
+        "installment_count": installment_count,
+        "principal": principal,
+        "rows": rows,
+        "total_interest": total_interest if interest_known else None,
+        "total_amount": (principal + total_interest) if interest_known else None,
+        "paid_count": len(paid_rows),
+        "paid_principal": sum(r["principal"] for r in paid_rows),
+        "remaining_principal": remaining,
+        "basis": {
+            "principal_split": "원금 ÷ 회차, 나머지는 앞 회차에 1원씩",
+            "due_dates": "마지막 회차 = 상환일, 앞 회차는 한 달 간격",
+            "interest_formula": (
+                "round(회차 시작 남은 원금 × 연이율 ÷ 12)"
+                if interest.kind is InterestKind.AGREED
+                else None
+            ),
+        },
+        "note": note,
+    }
+
+
+def preview_installment_plan(req: dict) -> dict:
+    """저장하기 전 분할 상환 미리보기 (POST /api/loans/installment-plan)."""
+    principal = req.get("principal")
+    due_on = req.get("due_on")
+    count = req.get("installment_count")
+    if principal is None or principal <= 0:
+        raise LoanError(422, "invalid_terms", "나눠 갚을 원금을 1원 이상으로 적어 주세요")
+    if due_on is None:
+        raise LoanError(422, "invalid_terms", "마지막 회차의 상환일을 골라 주세요")
+    if count is None or count < 2 or count > 120:
+        raise LoanError(422, "invalid_terms", "분할 상환 횟수는 2~120회예요")
+    interest = _interest(
+        req.get("interest_kind"), req.get("interest_basis"), req.get("annual_rate_pct")
+    )
+    return _build_installment_plan(
+        loan_id=None,
+        principal=int(principal),
+        due_on=due_on,
+        interest=interest,
+        installment_count=int(count),
+        paid_map={},
+        as_of=now().date(),
+    )
+
+
+def installment_plan_for(store, loan_id: str, *, as_of: date | None = None) -> dict:
+    """저장한 약속의 분할 상환 계획 + 기록된 회차 (GET /api/loans/{id}/installment-plan)."""
+    loan = get_loan(store, loan_id)
+    if loan.installment_count is None:
+        raise LoanError(422, "no_installment_plan", "분할 상환으로 정하지 않은 약속이에요")
+    if loan.principal is None or loan.due_on is None:
+        raise LoanError(422, "missing_terms", "금액과 상환일을 먼저 정해 주세요")
+    paid_map = {
+        r.installment_no: r.repayment_id
+        for r in loan.repayments
+        if r.status is RepaymentStatus.CONFIRMED and r.installment_no is not None
+    }
+    return _build_installment_plan(
+        loan_id=loan.loan_id,
+        principal=loan.principal,
+        due_on=loan.due_on,
+        interest=loan.interest,
+        installment_count=loan.installment_count,
+        paid_map=paid_map,
+        as_of=as_of or now().date(),
+    )
 
 
 # ---------------- 알림 설정 (D-3 · D0 · 끔 · 미설정) ----------------
@@ -1033,6 +1196,24 @@ def add_repayment(store, loan_id: str, req: dict) -> dict:
             p, i = amount, 0  # 무이자 명시면 전액 원금
         if p is not None and i is not None and p + i != amount:
             return _amount_conflict(store, loan, req, p, i)
+        installment_no = req.get("installment_no")
+        if installment_no is not None:
+            in_range = loan.installment_count is not None and (
+                1 <= installment_no <= loan.installment_count
+            )
+            if not in_range:
+                raise LoanError(
+                    422,
+                    "invalid_installment_no",
+                    f"분할 회차는 1~{loan.installment_count or 0} 사이예요",
+                )
+            if any(
+                r.status is RepaymentStatus.CONFIRMED and r.installment_no == installment_no
+                for r in loan.repayments
+            ):
+                raise LoanError(
+                    409, "duplicate_installment", f"{installment_no}회차는 이미 기록돼 있어요"
+                )
         # 같은 날·같은 금액·같은 증빙이면 같은 입금을 두 번 적은 것으로 본다 (QA-P1-02)
         if any(
             r.status is RepaymentStatus.CONFIRMED
@@ -1057,6 +1238,7 @@ def add_repayment(store, loan_id: str, req: dict) -> dict:
                 evidence_ref=req["evidence_ref"],
                 principal_applied=p,
                 interest_applied=i,
+                installment_no=installment_no,
                 status=RepaymentStatus.CONFIRMED,
             )
         except ValueError as e:

@@ -2,8 +2,9 @@
 
 - 상대 B의 응답·확인은 시연용 모의 입력이다. 실제로 상대에게 전달·발송하지 않는다
 - 409 stale(약속이 그새 바뀜) · version_conflict(선호가 그새 바뀜)
-  · completed · not_active · not_pending · nothing_to_confirm
+  · completed · not_active · not_pending · nothing_to_confirm · duplicate_installment
 - 422 invalid_terms · invalid_preference · invalid_repayment · invalid_response · no_change
+  · no_installment_plan · invalid_installment_no · missing_terms
 """
 
 import json
@@ -37,6 +38,7 @@ class LoanIn(_In):
     interest_kind: Literal["none_explicit", "agreed", "unknown"] | None = None
     interest_basis: str | None = Field(default=None, max_length=200)
     annual_rate_pct: float | None = None
+    installment_count: int | None = Field(default=None, ge=2, le=120)  # 분할 상환 횟수 (F05-03)
     funded: bool | None = None  # 돈을 실제로 보냈는지 (모르면 비움)
     source_refs: list[str] = []
 
@@ -48,7 +50,19 @@ class TermsIn(_In):
     interest_kind: Literal["none_explicit", "agreed", "unknown"] | None = None
     interest_basis: str | None = Field(default=None, max_length=200)
     annual_rate_pct: float | None = None
+    installment_count: int | None = Field(default=None, ge=2, le=120)  # null = 분할 취소
     funded: bool | None = None
+
+
+class InstallmentPlanIn(_In):
+    """저장 전 분할 상환 미리보기. 저장은 하지 않는다."""
+
+    principal: int = Field(gt=0)
+    due_on: date
+    interest_kind: Literal["none_explicit", "agreed", "unknown"] = "unknown"
+    interest_basis: str | None = Field(default=None, max_length=200)
+    annual_rate_pct: float | None = None
+    installment_count: int = Field(ge=2, le=120)
 
 
 class PreferenceIn(_In):
@@ -91,6 +105,7 @@ class RepaymentIn(_In):
     evidence_ref: str = Field(min_length=1, max_length=200)  # 증빙 위치 (필수)
     principal_applied: int | None = Field(default=None, ge=0)
     interest_applied: int | None = Field(default=None, ge=0)
+    installment_no: int | None = Field(default=None, ge=1)  # 분할 회차 (F05-03)
 
 
 class ConfirmIn(_In):
@@ -212,6 +227,18 @@ def _persisted_balance_events(request: Request, case_id: str, after_id: int) -> 
 def create_loan(body: LoanIn, store: Store):
     """약속 등록. 원금·상환일·이자 근거·송금 여부가 다 있어야 진행 중(active)이 된다 (S10)."""
     return _run(svc.create_loan, store, body.model_dump())
+
+
+@router.post("/loans/installment-plan")
+def preview_installment_plan(body: InstallmentPlanIn):
+    """저장 전 분할 상환 계획 미리보기 (F05-03). 이자·원금 배분을 결정형 규칙으로 계산한다."""
+    return _run(svc.preview_installment_plan, body.model_dump())
+
+
+@router.get("/loans/{loan_id}/installment-plan")
+def get_installment_plan(loan_id: str, store: Store, as_of: date | None = None):
+    """저장한 약속의 분할 상환 계획과 기록된 회차 (F05-03)."""
+    return _run(svc.installment_plan_for, store, loan_id, as_of=as_of)
 
 
 @router.get("/loans")

@@ -128,6 +128,19 @@
           "default": null,
           "title": "Interest Applied"
         },
+        "installment_no": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Installment No"
+        },
         "status": {
           "$ref": "#/$defs/RepaymentStatus",
           "default": "pending"
@@ -196,6 +209,20 @@
     },
     "interest": {
       "$ref": "#/$defs/InterestTerms"
+    },
+    "installment_count": {
+      "anyOf": [
+        {
+          "maximum": 120,
+          "minimum": 2,
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Installment Count"
     },
     "funded_status": {
       "$ref": "#/$defs/FundedStatus",

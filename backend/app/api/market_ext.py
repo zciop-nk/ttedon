@@ -418,6 +418,40 @@ def list_price_report_comments(report_id: str, store: Market):
     return community.list_price_comments(store, report_id, kind="report")
 
 
+# ---------------------------------------------------------------- 단위 가격 비교 (F07-04)
+
+
+@router.get("/market/unit-price")
+def market_unit_price(
+    store: Market,
+    price: int = Query(ge=0, le=100_000_000),
+    expires_on: date | None = None,
+    duration_days: int | None = Query(default=None, ge=1, le=3650),
+    remaining_sessions: int | None = Query(default=None, ge=0, le=10_000),
+    industry: str | None = None,
+    region: str | None = None,
+    district: str | None = None,
+    neighborhood: str | None = None,
+    as_of: date | None = None,
+):
+    """기간제 이용권의 하루 단가·회당 단가를 계산하고 같은 업종·지역 시세와 비교한다 (F07-04)."""
+    try:
+        return community.unit_price(
+            store,
+            price,
+            expires_on=expires_on,
+            duration_days=duration_days,
+            remaining_sessions=remaining_sessions,
+            industry=industry,
+            region=region,
+            district=district,
+            neighborhood=neighborhood,
+            as_of=as_of,
+        )
+    except MarketError as e:
+        return _err(e.status, e.code, e.detail)
+
+
 # ---------------------------------------------------------------- 시세 비교·PDF
 
 
