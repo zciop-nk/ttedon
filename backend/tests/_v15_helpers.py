@@ -8,7 +8,11 @@ from typing import Any
 from app.api.deps import get_store
 from app.main import app
 
-FONT_FILE = "/usr/share/fonts/pickle-hwp/NotoSansCJKkr-Regular.ttf"
+# 런타임 PDF 생성기(app/reports/pdf.py)와 같은 번들 한글 폰트(OFL)를 쓴다. CI 러너에 시스템 한글
+# 폰트가 없어도 테스트 PDF를 만들 수 있다.
+FONT_FILE = (
+    Path(__file__).resolve().parents[1] / "app" / "reports" / "fonts" / "NanumGothic-Regular.ttf"
+)
 
 
 def store_of():
@@ -16,22 +20,18 @@ def store_of():
 
 
 def make_pdf(pages: list[str | None]) -> bytes:
-    """pages: 문자열(한 쪽 텍스트) 또는 None(빈 쪽). PyMuPDF로 실제 텍스트층 PDF를 만든다."""
-    import pymupdf
+    """pages: 문자열(한 쪽 텍스트) 또는 None(빈 쪽). fpdf2로 실제 텍스트층 PDF를 만든다."""
+    from fpdf import FPDF
 
-    doc = pymupdf.open()
-    has_font = Path(FONT_FILE).exists()
+    pdf = FPDF(unit="pt", format=(595, 842))
+    pdf.add_font("Nanum", "", str(FONT_FILE))
+    pdf.set_font("Nanum", size=11)
     for text in pages:
-        page = doc.new_page(width=595, height=842)
+        pdf.add_page()
         if text:
-            if has_font:
-                page.insert_text((60, 80), text, fontsize=11, fontname="noto", fontfile=FONT_FILE)
-            else:
-                page.insert_text((60, 80), text, fontsize=11, fontname="korea")
-    doc.subset_fonts()
-    data = doc.tobytes(garbage=4, deflate=True)
-    doc.close()
-    return data
+            for i, line in enumerate(text.splitlines()):
+                pdf.text(60, 80 + i * 16, line)
+    return bytes(pdf.output())
 
 
 CONTRACT_TEXT = (

@@ -12,7 +12,7 @@
 | 3 | 회전·잘림·흐림 처리 | `app/passes/image_prep.py`: EXIF 방향 보정(1~8), 긴 변 2000px 리사이즈, 라플라시안 분산 흐림 점수(기준 80), 테두리 잉크 비율로 잘림 의심, 재촬영 경고 | `test_image_preprocess_exif_rotate_resize_blur_and_crop` |
 | 4 | GPT-6 Luna Vision 지원 검증 구조 | `app/passes/vision_probe.py` + `scripts/ocr_vision_probe.py`(기본 dry-run, `--live`만 실제 호출). 모델 목록 + 최소 Vision 요청 둘 다 성공해야 `supported`; 키 없음/dry-run은 `unverified`. `GET /api/ocr/capability`는 항상 `verified:false`로 정직 표시 | `test_vision_probe_dry_run_and_live_contract`, `test_ocr_capability_endpoint_is_honest_about_unverified` |
 | 5 | 페이지·조항·원문 영역 좌표(bbox) | `pages[].width/height`, `pages[].lines[{text,bbox,confidence,char_start,char_end}]`, 조항 `bbox`(줄 bbox 합집합), `field_evidence{page,char_start,char_end,bbox,confidence}`를 저장·API·화면(좌표 박스맵, 활성 필드 강조)에 연결 | `test_multipage_pdf_splits_text_layer_and_pending_scan`, `test_paddle_fake_installed_preserves_bbox_lines_and_low_confidence`, E2E `bbox_map_present` |
-| 6 | 스캔 PDF·여러 페이지 OCR | `app/passes/pdf_ocr.py`(PyMuPDF): 쪽별 텍스트층/빈 쪽 판별. 텍스트 있는 쪽은 `text_layer`, 스캔 쪽은 렌더링 후 Vision/Paddle로만 OCR. 쪽별 `ocr_status` 추적, 실패 쪽 목록 경고, 최대 20쪽 제한 안내 | `test_multipage_pdf...`, `test_vision_pdf_ocrs_only_scanned_pages` |
+| 6 | 스캔 PDF·여러 페이지 OCR | `app/passes/pdf_ocr.py`(pypdf+pypdfium2): 쪽별 텍스트층/빈 쪽 판별. 텍스트 있는 쪽은 `text_layer`, 스캔 쪽은 렌더링 후 Vision/Paddle로만 OCR. 쪽별 `ocr_status` 추적, 실패 쪽 목록 경고, 최대 20쪽 제한 안내 | `test_multipage_pdf...`, `test_vision_pdf_ocrs_only_scanned_pages` |
 | 7 | PaddleOCR 등 무료 한국어 OCR 대안 | `PaddleOcrParser`(로컬·비외부, Apache-2.0). 미설치면 `ocr_status="unavailable"` + 설치 안내만 돌려주고 성공 위장 금지. `OCR_ENGINE=paddleocr`로 선택 | `test_paddle_adapter_missing_is_unavailable_not_success`, fake 엔진 테스트 |
 | 8 | 원문 ↔ 추출 필드 나란히 비교 UI | `components/ocr-compare.tsx`: 데스크톱 2단(원문/추출 항목), 모바일 전환 탭, 불확실 필드 배지·안내·목록, 필드 선택 시 원문 문자 범위 `<mark>` + bbox 박스 강조 | `lib/ocr-compare.test.ts`, E2E 390/1280 |
 | 9 | 인식 실패·불확실 표시·사용자 수정·이력 | `field_meta`의 `uncertain/reason`(누락·저신뢰·규칙 추출 등), `PassFields` 강조·이유 표시, 초안 확인·PATCH 수정마다 `diff_draft`로 `edits`/`revisions` 보존(`GET /api/passes/{id}/ocr-record`) | `test_uncertain_fields_user_edits_and_ocr_record_api` |
@@ -80,5 +80,5 @@ uv run python scripts/ocr_accuracy.py --engine openai_vision --live --yes-cost  
 
 - 실제 GPT-6 Luna Vision 호출은 이 환경에 키가 없어 실행하지 않았다 → `unverified`. `--live`로만 확인된다.
 - PaddleOCR도 미설치라 실측 OCR 정확도는 아직 없다(fake 엔진으로 어댑터·bbox·저신뢰 처리만 테스트). 실제 한국어 계약서 사진/스캔에 대한 CER·필드 정확도는 PaddleOCR 설치 후 `scripts/ocr_accuracy.py --engine paddleocr`로 측정해야 한다.
-- Vision API의 이미지 응답은 줄별 bbox를 신뢰성 있게 주지 않으므로 Vision 경로의 `lines[].bbox`는 비어 있고, 필드 좌표는 원문 텍스트의 문자 범위(`char_start/char_end`)로만 남는다(bbox=null). 텍스트층 PDF(PyMuPDF)·PaddleOCR 경로는 실제 bbox가 남는다.
+- Vision API의 이미지 응답은 줄별 bbox를 신뢰성 있게 주지 않으므로 Vision 경로의 `lines[].bbox`는 비어 있고, 필드 좌표는 원문 텍스트의 문자 범위(`char_start/char_end`)로만 남는다(bbox=null). 텍스트층 PDF(pypdfium2)·PaddleOCR 경로는 실제 bbox가 남는다.
 - 멀티페이지 스캔 PDF를 Vision으로 읽을 때 OCR 호출 한도는 업로드 1건당 1회로 차감된다(쪽별 추가 차감은 하지 않음). PaddleOCR은 무료라 차감이 없다.

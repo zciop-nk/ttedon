@@ -149,3 +149,21 @@
 - pypdfium2 라이선스: pypdfium2 문서 "Licensing" 절(`Apache-2.0` / `BSD-3-Clause`, PDFium BSD-3).
 - pdfplumber: GitHub `jsvine/pdfplumber`(MIT, `pdfminer.six` MIT 기반).
 - pypdf: 패키지 메타데이터 `pypdf 7.4.2`(`BSD-3-Clause`).
+
+## 8. 교체 실행 결과 (2026-12-23, `feat/replace-pymupdf-permissive` PR)
+
+이 PR에서 P2~P4를 한 번에 마무리했다. 이 문서의 1~6장은 교체 전(`main` `ad5e313`) 기준의 조사 기록이다.
+
+| 항목 | 결과 |
+|---|---|
+| `backend/pyproject.toml` | 런타임 `"pymupdf>=2.3"` 삭제, `"pypdf>=7.4.2"`(dev→런타임)와 `"pypdfium2>=5.14.0"` 추가 |
+| `backend/uv.lock` | `pymupdf`·`pymupdf-layout`·`pymupdf4llm`·`onnxruntime`·`networkx`·`flatbuffers`·`protobuf`·`psutil`·`tabulate` 제거, `pypdfium2 5.16.0` 추가 |
+| `backend/app/passes/pdf_ocr.py` | 구현을 pypdf(열기·암호·쪽 수) + pypdfium2(텍스트·문자 좌표·래스터화)로 교체. `open_pdf`, `PdfDocument.page_text`, `render_png`, 쪽당 20쪽 제한·오류 문자열(`empty`/`password_protected`) 유지 |
+| 공개 헬퍼·오류 이름 | `pymupdf_available()` → `pdf_backend_available()`, `pymupdf_not_installed` → `pdf_backend_unavailable` (호출부 0건이라 호환 별칭 두지 않음) |
+| 테스트 PDF 생성기 | `tests/_v15_helpers.py`·`tests/test_ocr_complete.py`의 PyMuPDF 생성기를 fpdf2 + 번들 NanumGothic으로 교체 |
+| `tests/test_pdf_rotation_boxes.py` | 회전 PDF는 pypdf `/Rotate`로 지정, 픽셀 대조 렌더는 pypdfium2로 교체 |
+| 오류 경로 테스트 | `tests/test_pdf_ocr_backend.py` 신설: `empty`, 손상 PDF, `password_protected`, 빈 사용자 암호, `pdf_backend_unavailable`, `render_png` DPI·RGB PNG |
+| 문서 | `docs/pm/OCR_GUIDE.md` 문구 갱신, `docs/legal/THIRD_PARTY_NOTICES.md` 추가(fpdf2 LGPL-3.0-only 고지 포함) |
+
+검증: 좌표 회전 변환은 PyMuPDF `rotation_matrix` 결과와 4회전 모두 0.2pt 이내 일치, 픽셀 대조
+테스트 통과. `git grep -niE "pymupdf|fitz"` 잔여는 이 기록 문서·`docs/pm/qa/ocr-1222/verify.py`(과거 1회용 QA 기록)·`docs/research` PDF 바이너리뿐이며 런타임 코드·테스트·잠금에는 0건이다.
