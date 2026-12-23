@@ -596,6 +596,27 @@ export type ReportInput = {
 };
 export type AbuseReport = { report_id: string; target_id: string | null; reason: string; status: string; sla_due_at: string | null; created_at: string | null };
 
+/** 담당자 화면이 보는 문의·신고 한 건. 문의와 신고를 같은 모양으로 맞춘다. */
+export type AdminInboxItem = {
+  kind: "ticket" | "report";
+  id: string;
+  title: string;
+  body: string;
+  category: string;
+  status: string;
+  /** 아직 답할 일이면 true (서버가 나눈 목록 기준) */
+  open: boolean;
+  flow: string | null;
+  target_type: string | null;
+  target_id: string | null;
+  owner_kind: string;
+  anonymized: boolean;
+  sla_due_at: string | null;
+  created_at: string | null;
+  replies: { text: string; at: string | null }[];
+};
+export type AdminInbox = { open: AdminInboxItem[]; done: AdminInboxItem[]; done_total: number };
+
 export type MarketWanted = {
   wanted_id: string;
   kind?: string;
@@ -1431,6 +1452,43 @@ function parseReport(v: unknown): AbuseReport {
   };
 }
 
+function parseAdminItem(v: unknown, open: boolean): AdminInboxItem {
+  if (!isObj(v) || typeof v.status !== "string") invalid("접수 건");
+  const isTicket = typeof v.ticket_id === "string";
+  const id = isTicket ? v.ticket_id : v.report_id;
+  if (typeof id !== "string") invalid("접수 건");
+  const events = Array.isArray(v.events) ? v.events.filter(isObj) : [];
+  return {
+    kind: isTicket ? "ticket" : "report",
+    id,
+    title: optStr(isTicket ? v.subject : v.reason) ?? "",
+    body: optStr(isTicket ? v.body : v.details) ?? "",
+    category: optStr(v.category) ?? "other",
+    status: v.status,
+    open,
+    flow: optStr(v.flow),
+    target_type: optStr(v.target_type),
+    target_id: optStr(v.target_id),
+    owner_kind: optStr(v.owner_kind) ?? "",
+    anonymized: v.anonymized === true,
+    sla_due_at: optStr(v.sla_due_at),
+    created_at: optStr(v.created_at),
+    replies: events.flatMap((e) => {
+      const text = optStr(isTicket ? e.reply : e.resolution);
+      return text ? [{ text, at: optStr(e.at) }] : [];
+    }),
+  };
+}
+
+function parseAdminInbox(data: unknown): AdminInbox {
+  if (!isObj(data) || !Array.isArray(data.open) || !Array.isArray(data.done)) invalid("접수 목록");
+  return {
+    open: data.open.map((v) => parseAdminItem(v, true)),
+    done: data.done.map((v) => parseAdminItem(v, false)),
+    done_total: typeof data.done_total === "number" ? data.done_total : data.done.length,
+  };
+}
+
 function parseWanted(v: unknown): MarketWanted {
   if (!isObj(v) || typeof v.wanted_id !== "string" || typeof v.industry !== "string" || typeof v.region !== "string") {
     invalid("양수 희망");
@@ -1715,6 +1773,8 @@ type RequestOptions = {
   signal?: AbortSignal;
   query?: Record<string, string | number | undefined | null>;
   session?: boolean;
+  /** 담당자 API 전용. 헤더로만 보내고 저장하지 않는다. */
+  adminToken?: string;
 };
 
 export function createV2Api(options: V2ClientOptions = {}) {
@@ -1757,6 +1817,13 @@ export function createV2Api(options: V2ClientOptions = {}) {
     }
     const url = `${baseUrl}${path}${buildQuery(opts.query)}`;
     const headers: Record<string, string> = { Accept: "application/json" };
+    if (opts.adminToken) {
+      // 헤더에는 ASCII만 실을 수 있다. 그대로 보내면 fetch가 던져 '연결 실패'로 잘못 보인다
+      if (!/^[\x21-\x7e]+$/.test(opts.adminToken)) {
+        throw new V2ApiError(403, "admin_required", "관리자 키는 영문·숫자·기호로만 되어 있어요. 한글 입력 상태인지 확인해 주세요.", {});
+      }
+      headers["X-Admin-Token"] = opts.adminToken;
+    }
     let body: string | undefined;
     if (opts.body !== undefined) {
       headers["Content-Type"] = "application/json";
@@ -2017,6 +2084,21 @@ export function createV2Api(options: V2ClientOptions = {}) {
       request<AbuseReport>("/api/reports", { method: "POST", session: true, body: input }, parseReport),
     listReports: (opts: { signal?: AbortSignal } = {}) =>
       request<AbuseReport[]>("/api/reports", { session: true, signal: opts.signal }, (d) => parseItems(d, "신고", parseReport).items),
+
+    adminInbox: (adminToken: string) =>
+      request<AdminInbox>("/api/admin/support", { adminToken }, parseAdminInbox),
+    adminUpdate: (adminToken: string, item: Pick<AdminInboxItem, "kind" | "id">, input: { status: string; text: string }) => {
+      const isTicket = item.kind === "ticket";
+      return request<{ notified: boolean }>(
+        `/api/${isTicket ? "support/tickets" : "reports"}/${encodeURIComponent(item.id)}/status`,
+        {
+          method: "POST",
+          adminToken,
+          body: { status: input.status, ...(input.text ? { [isTicket ? "reply" : "resolution"]: input.text } : {}) },
+        },
+        (d) => ({ notified: isObj(d) && d.notification_created === true }),
+      );
+    },
     listMatches: (opts: { minScore?: number; signal?: AbortSignal } = {}) =>
       request<MarketList<MarketMatch>>(
         "/api/market/matches",
@@ -2172,6 +2254,9 @@ const CODE_TITLE: Record<string, { title: string; detail?: string }> = {
   order_mismatch: { title: "주문번호가 결제 내역과 달라요", detail: "결제를 확정하지 않았어요. 고객센터에 문의해 주세요." },
   payment_not_approved: { title: "결제가 아직 승인되지 않았어요", detail: "결제사 승인을 확인한 뒤 다시 시도해 주세요." },
   payment_provider_conflict: { title: "결제 요청이 겹쳤어요", detail: "잠시 뒤 결제 상태를 다시 확인해 주세요." },
+  admin_required: { title: "관리자 키가 맞지 않아요" },
+  admin_not_configured: { title: "관리자 키가 아직 없어요", detail: "서버에 관리자 키를 먼저 넣어 주세요." },
+  record_anonymized: { title: "내용이 삭제된 접수 건이에요" },
   masking_failed: { title: "연락처가 들어 있어 보내지 않았어요" },
   pii_not_allowed: { title: "연락처 같은 개인정보는 적을 수 없어요" },
   already_applied: { title: "이미 신청한 매물이에요", detail: "‘내 거래’에서 진행 상황을 볼 수 있어요." },
