@@ -179,6 +179,29 @@ class CheckRegistry:
                     tokens.append(token)
         return [t for t in tokens if self.delete_share(t)]
 
+    def transfer_guest_shares(self, *, guest_session_id: str, user_id: str, session_id: str) -> int:
+        """게스트로 만든 점검 공유 링크를 로그인한 계정으로 옮긴다 (S-16).
+
+        기존 계정에 로그인하면 게스트 세션이 사라진다. 옮기지 않으면 그 계정을 지울 때 못 찾는다.
+        """
+        owner = {"owner_user_id": user_id, "owner_session_id": session_id}
+        if self.pool is None:
+            with self.lock:
+                mine = [
+                    s
+                    for s in self._data[COLLECTION_SHARE].values()
+                    if s.get("owner_session_id") == guest_session_id
+                ]
+                for share in mine:
+                    share.update(owner)
+            return len(mine)
+        with self.lock, self.pool.connection() as conn:
+            return conn.execute(
+                "UPDATE public_checks SET body = body || %s"
+                " WHERE collection = %s AND body->>'owner_session_id' = %s",
+                (Jsonb(owner), COLLECTION_SHARE, guest_session_id),
+            ).rowcount
+
     # ---- 확장 컬렉션 공용 읽기/쓰기 (퍼널·실험·목표 초안) ------------------------------
     def put_kv(self, collection: str, key: str, body: dict[str, Any]) -> None:
         """collection이 위 상수 중 하나일 때만 저장한다(임의 테이블 오염 방지)."""

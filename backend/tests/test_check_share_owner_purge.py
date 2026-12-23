@@ -1,6 +1,7 @@
 """계정·세션이 지워지면 점검 공유 링크(/api/r/{token})도 즉시 파기한다 (S-16, memory + Postgres).
 
-계정 삭제, 세션 삭제, 게스트 세션 만료, 비회원 점검 TTL 만료. 남의 링크는 그대로 둔다.
+계정 삭제, 세션 삭제, 게스트 로그아웃, 게스트로 만든 뒤 기존 계정에 로그인한 경우,
+게스트 세션 만료, 비회원 점검 TTL 만료. 남의 링크는 그대로 둔다.
 """
 
 from __future__ import annotations
@@ -115,6 +116,39 @@ def test_session_delete_destroys_check_share_links(check_env):
     assert check_env.get_share(token) is None
     assert TestClient(app).get(f"/api/r/{token}").status_code == 404
     assert check_env.get_share(other_token) is not None
+
+
+def test_guest_logout_destroys_check_share_links(check_env):
+    mine, other = _guest(), _guest()
+    token, other_token = _share(mine), _share(other)
+
+    assert mine.post("/api/auth/logout").status_code == 200
+    assert check_env.get_share(token) is None
+    assert TestClient(app).get(f"/api/r/{token}").status_code == 404
+    assert TestClient(app).get(f"/api/r/{other_token}").status_code == 200
+
+
+def test_account_logout_keeps_check_share_links(check_env):
+    mine = _login(_guest(), "check-share-logout")
+    token = _share(mine)
+    assert mine.post("/api/auth/logout").status_code == 200
+    assert TestClient(app).get(f"/api/r/{token}").status_code == 200
+
+
+@pytest.mark.parametrize("path", ["/api/account", "/api/session"])
+def test_guest_link_follows_login_to_existing_account(check_env, path):
+    """게스트로 만든 링크는 기존 계정에 로그인해도 열리고, 그 계정을 지우면 함께 지워진다."""
+    _login(_guest(), "check-share-existing")
+    mine, other = _guest(), _guest()
+    token, other_token = _share(mine), _share(other)
+
+    _login(mine, "check-share-existing")
+    assert TestClient(app).get(f"/api/r/{token}").status_code == 200
+
+    assert mine.delete(path).status_code in (200, 204)
+    assert check_env.get_share(token) is None
+    assert TestClient(app).get(f"/api/r/{token}").status_code == 404
+    assert TestClient(app).get(f"/api/r/{other_token}").status_code == 200
 
 
 def test_guest_session_expiry_destroys_check_share_links(check_env):
