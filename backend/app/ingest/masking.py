@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import re
 import unicodedata
 
@@ -43,7 +44,28 @@ def clean_sender_name(raw: str | None, *, max_len: int = 40) -> str:
     return cleaned[:max_len].strip() or "알 수 없음"
 
 
+_MOBILE = re.compile(r"(?<!\d)(?:\+?82[-.\s]?0?|0)(1[016789])[-.\s]?(\d{3,4})[-.\s]?(\d{4})(?!\d)")
+_EMAIL = re.compile(r"[\w.+-]+@([\w-]+(?:\.[\w-]+)+)")
+
+
+def display_sender(name: str) -> str:
+    """저장·화면에 쓰는 보낸 사람. 저장 안 된 번호로 온 문자는 이름 자리에 전화번호가 온다.
+
+    누구인지 구분할 만큼만 남긴다: 전화번호는 끝 네 자리, 이메일은 주소의 회사 부분.
+    """
+    out = _MOBILE.sub(lambda m: f"번호 끝 {m.group(3)}", name)
+    out = _EMAIL.sub(lambda m: f"***＠{m.group(1)}", out)
+    return mask_text(out, limit=40).replace("＠", "@")
+
+
 def person_key(sender_name: str) -> str:
-    """타임라인을 묶는 키. 같은 사람의 이름 표기 차이(대소문자·공백)를 흡수한다."""
+    """타임라인을 묶는 키. 같은 사람의 이름 표기 차이(대소문자·공백)를 흡수한다.
+
+    전화번호·이메일로 온 사람은 원래 값 대신 해시로 묶는다(번호 표기가 달라도 같은 사람).
+    """
     base = unicodedata.normalize("NFC", sender_name or "").casefold()
-    return re.sub(r"\s+", "", base) or "unknown"
+    base = _MOBILE.sub(lambda m: "0" + "".join(m.groups()), base)
+    base = re.sub(r"\s+", "", base) or "unknown"
+    if display_sender(sender_name or "") != (sender_name or ""):
+        return "hidden:" + hashlib.sha256(base.encode("utf-8")).hexdigest()[:32]
+    return base

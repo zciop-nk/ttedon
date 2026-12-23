@@ -39,13 +39,13 @@ function EventRow({ e }: { e: IngestEvent }) {
   const due = e.extracted.due_on ? `기한 ${e.extracted.due_on}` : "";
   return <article className="ig-event" id={`event-${e.event_id}`}>
     <div className="ig-event-top">
-      <span className="who">{e.sender_name}</span>
+      <span className="who">{e.sender_name || "보낸 사람 저장 안 함"}</span>
       <span className="chip sm line">{SOURCE_LABELS[e.source] ?? e.source}</span>
       <span className={`chip sm ${badge.tone}`}>{badge.label}</span>
       <span className="when">{formatWhen(e.occurred_at)}</span>
     </div>
     {e.ignored
-      ? <p className="ig-event-text ignored">기록하지 않았어요 · {REASON_LABELS[e.reason] ?? e.reason}. 원문은 저장하지 않아요.</p>
+      ? <p className="ig-event-text ignored">{REASON_LABELS[e.reason] ?? e.reason} · 보낸 사람과 내용은 저장하지 않았어요.</p>
       : <p className="ig-event-text">{e.masked_text}</p>}
     {!e.ignored && (amount || due) && <p className="ig-event-extra">{[amount, due].filter(Boolean).join(" · ")}</p>}
   </article>;
@@ -197,7 +197,7 @@ export function AutomationClient() {
         </div>
         {test && <p className="ig-result" role="status">
           {test.duplicate ? "이미 받은 연결 확인이에요(중복은 한 번만 쌓여요). " : "연결됐어요. "}
-          <b>{test.sender_name}</b> · {categoryBadge(test).label} · {test.ignored ? "기록하지 않음" : (test.masked_text ?? "")}
+          <b>{test.sender_name || "테스트"}</b> · {categoryBadge(test).label} · {test.ignored ? "기록하지 않음" : (test.masked_text ?? "")}
           {test.timeline ? ` · 타임라인 ${test.timeline.entry_count}건` : ""}
         </p>}
         {testFail && <p className="ig-result err" role="alert">{testFail}</p>}
