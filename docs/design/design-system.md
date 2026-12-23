@@ -1,5 +1,14 @@
 # 떼돈 디자인 시스템
 
+> **v4.1 (2026-12-23 확정 · HYBRID SIGNATURE × CHARACTER STUDIO) — 지금의 마지막 층**
+>
+> - `frontend/styles/tokens.v41.css`가 토큰을 v4.1 값으로 다시 연결하고, `frontend/styles/v41.css`가 기존 `.td`·`.v2`·`.sj` 클래스 위에 v4.1 활자·테두리·하드 섀도·여백을 덧씌웁니다(둘 다 `app/globals.css` 맨 끝에서 import).
+> - **서체** SUIT Variable 100~900 한 파일(`app/fonts/SUIT-Variable.woff2`, `--font-suit`). 본문 16/600, 섹션 20/800, 화면 제목 26/850, 히어로·금액 32/850, 숫자 `tabular-nums`.
+> - **색** 소프트 포레스트 `#174C40 / #F7F8F4 / #172522` + 종이 `#FCFBF6`, 장식 악센트 lime·sun·sky. **문서**는 종이(#FCFBF6)·1.5px 먹 테두리·5px 하드 섀도·2겹 인장(-5°), 스티커 0개.
+> - **장치** `components/td/brand.tsx`(도장체 워드마크·떼콩 심볼), `components/td/v41.tsx`(Sticker·NumBadge·Seal·Paper·SecHead). 스티커는 화면당 1개 이하.
+> - **5탭 IA** 홈 · 내 돈(`/twin`) · 떼돈(`/agent`, 가운데 떼콩 원 58px) · 장터(`/market`) · 맡긴 일(`/goals`). `/check`·`/r/[token]`은 탭 밖 비회원 점검·공유 문서.
+> - 아래 v1.5·v1.2 설명과 다르면 **이 절이 우선**합니다. 104행 대조는 `docs/design/v41-implementation-mapping.md`.
+
 > **v1.5 UX 개편 (2026-12-22)** — `frontend/styles/ux.css`가 마지막 층이고, 아래 v1.5·v1.2 설명과 다르면 이 표가 우선합니다.
 >
 > - **메뉴 4개**: 홈 · 내 약속 · 떼돈에게 · 기록. 알림·설정은 위쪽, 실험실·디자인 화면은 설정 맨 아래 심사·팀용. 주소 23개는 그대로.

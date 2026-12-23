@@ -11,6 +11,9 @@
 @import "../styles/agent.css";
 @import "../styles/legal.css";
 @import "../styles/v2.css";
+/* v4.1 브랜드 시스템 — 기존 토큰·화면 규칙 뒤에 와서 토큰을 v4.1 값으로 다시 연결한다 */
+@import "../styles/tokens.v41.css";
+@import "../styles/v41.css";
 
 /*
  * 떼돈 디자인 시스템 v1.5 · 소프트 포레스트 — Tailwind 연결
@@ -74,7 +77,7 @@
   --color-focus: var(--focus);
   --color-background: var(--surface);
   --color-foreground: var(--ink);
-  --font-sans: var(--font-pretendard), -apple-system, "Apple SD Gothic Neo", sans-serif;
+  --font-sans: var(--font-suit), "SUIT Variable", -apple-system, "Apple SD Gothic Neo", "Noto Sans KR", sans-serif;
 }
 
 :root {
@@ -86,7 +89,7 @@
 body {
   background: var(--surface);
   color: var(--ink);
-  font-family: var(--font-pretendard), -apple-system, "Apple SD Gothic Neo", sans-serif;
+  font-family: var(--font-suit), "SUIT Variable", -apple-system, "Apple SD Gothic Neo", "Noto Sans KR", sans-serif;
   letter-spacing: -0.01em;
   word-break: keep-all;
 }

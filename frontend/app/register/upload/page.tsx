@@ -10,6 +10,7 @@ import { ProductShell } from "@/components/product-shell";
 import { RegisterDone } from "@/components/td/pass-form";
 import { TdIcon } from "@/components/td/icon";
 import { Face, SCENE } from "@/components/td/ui";
+import { Sticker } from "@/components/td/v41";
 import { Fold, Lead } from "@/components/td/flow";
 import { ApiError, errorMessage, p0b, wave, type Intake, type OcrCapability } from "@/lib/api";
 import { fieldLabel, formErrors, fromDraft, missingKeys, toPayload, type PassForm } from "@/lib/pass-form";
@@ -78,7 +79,10 @@ export default function UploadPass() {
     return <ProductShell current="/passes" back="/register" title="읽은 내용 확인"
       cta={view === "source" ? <button type="button" className="btn pri" disabled={!!busy} onClick={() => { setView("fields"); window.scrollTo(0, 0); }}>읽은 값 확인하기</button>
         : <button type="button" className="btn pri" disabled={!!busy} onClick={save}>{busy === "save" ? "저장하고 있어요…" : "확인했어요, 저장하기"}</button>}>
-      {view === "source" ? <p className="read-tip">{nothing ? (st.tone === "coral" ? st.honest : "등록에 필요한 내용을 찾지 못했어요. 원문을 보며 직접 채워 주세요.") : st.isRealOcr || intake.pages?.some((p) => p.text) ? "일부 내용을 자동으로 읽었어요. 원문과 같은지 확인해 주세요." : st.honest}</p> : <Lead title={nothing ? "문서를 읽지 못했어요." : "맞는지 확인해 주세요."}>{nothing ? (st.tone === "coral" ? st.honest : "등록에 필요한 내용을 찾지 못했어요. 아래 칸을 직접 채워 주세요.") : st.isRealOcr || intake.pages?.some((p) => p.text) ? "일부 내용을 자동으로 읽었어요. 원문과 같은지 확인해 주세요." : st.honest}</Lead>}
+      {view === "source" ? <>
+        {!nothing && <div className="mt-8"><Sticker tone="lime">사진에서 찾았어요</Sticker></div>}
+        <p className="read-tip">{nothing ? (st.tone === "coral" ? st.honest : "등록에 필요한 내용을 찾지 못했어요. 원문을 보며 직접 채워 주세요.") : st.isRealOcr || intake.pages?.some((p) => p.text) ? "항목을 누르면 원문의 어디에서 읽었는지 보여 드려요. 흐린 글자는 직접 확인해 주세요." : st.honest}</p>
+      </> : <Lead title={nothing ? "문서를 읽지 못했어요." : "맞는지 확인해 주세요."}>{nothing ? (st.tone === "coral" ? st.honest : "등록에 필요한 내용을 찾지 못했어요. 아래 칸을 직접 채워 주세요.") : st.isRealOcr || intake.pages?.some((p) => p.text) ? "일부 내용을 자동으로 읽었어요. 원문과 같은지 확인해 주세요." : st.honest}</Lead>}
       {intake.missing_fields.length > 0 && view === "fields" && <div className="guard amber mt-8"><div>
         <b>{intake.missing_fields.length}칸을 읽지 못했어요.</b> {intake.missing_fields.map(fieldLabel).join(", ")} 칸을 직접 채워 주세요.</div></div>}
       {view === "fields" && warnings.filter((w) => !isMethodNote(w)).map((w) => <p className="help mt-8" key={w}>{w.replace(/\s*—\s*/g, ". ")}</p>)}

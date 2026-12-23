@@ -9,6 +9,7 @@
  */
 import { useEffect, useState, type FormEvent } from "react";
 import { SignalBadge, V2Shell } from "@/components/v2";
+import { Sticker } from "@/components/td/v41";
 import {
   describeV2Error,
   v2Api,
@@ -121,16 +122,7 @@ export function MarketClient() {
   const loadingNow = !tabError && !(state.kind === "ready" && state.tab === tab);
 
   return (
-    <V2Shell where="떼돈 장터" width="mid">
-      <header className="v2-pagehead">
-        <span className="v2-eyebrow">떼돈 장터 · 서울 한 동네에서 시작해요</span>
-        <h1 className="v2-h1">이용권, 넘기거나 구해 보세요</h1>
-        <p className="v2-lead">
-          지금은 헬스·필라테스 두 업종만 다뤄요. 금액은 모두 희망가라 실제 거래 가격이 아니고, 판매자 연락처는 서로 합의하기 전에는
-          보이지 않아요. 파는 분이 동의하기 전에는 매물을 공개하지 않아요.
-        </p>
-      </header>
-
+    <V2Shell tab current="/market" width="mid" title="장터">
       <div className="v2-tabs" role="group" aria-label="떼돈 장터">
         {TABS.map((t) => (
           <button
@@ -143,6 +135,11 @@ export function MarketClient() {
             {t.label}
           </button>
         ))}
+      </div>
+
+      <div className="v41-market-lead">
+        <Sticker tone="lime">서로 OK해야 넘어가요</Sticker>
+        <p className="v2-micro">금액은 모두 판매자가 적은 희망가라 실제 거래 가격이 아니에요. 가짜 연락처는 서로 합의하기 전에는 보여 주지 않아요.</p>
       </div>
 
       {tab !== "matches" ? (

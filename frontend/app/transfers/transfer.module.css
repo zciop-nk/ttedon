@@ -14,14 +14,14 @@
   min-width: 0;
   padding: 14px;
   border-radius: 16px;
-  border: 1px solid #d9dfe8;
+  border: 1px solid var(--line);
   font: inherit;
   background: white;
   text-align: left;
 }
-.guide blockquote, .guide details { border-top: 1px solid #dde4ed; padding: 12px 0; }
+.guide blockquote, .guide details { border-top: 1px solid var(--line); padding: 12px 0; }
 .guide details p { white-space: pre-line; font-size: 14px; margin: 12px 0; }
 .guide summary, .answer { cursor: pointer; }
 .guide a { text-decoration: underline; }
-.guide ul { background: #fff4df; color: #784009; padding: 14px 16px 14px 30px; border-radius: 16px; list-style: disc; }
-.tag, .answer small, .guide a { display: block; font-size: 14px; color: #126253; font-weight: 650; }
+.guide ul { background: var(--amber-100); color: var(--hold); padding: 14px 16px 14px 30px; border-radius: 12px; list-style: disc; }
+.tag, .answer small, .guide a { display: block; font-size: 14px; color: var(--brand); font-weight: 650; }

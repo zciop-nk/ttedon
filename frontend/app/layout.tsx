@@ -2,15 +2,13 @@ import type { Metadata } from "next";
 import localFont from "next/font/local";
 import "./globals.css";
 
-// Pretendard (SIL OFL 1.1) — 한국어 KS X 1001 서브셋, 4굵기
-const pretendard = localFont({
-  src: [
-    { path: "./fonts/Pretendard-Regular.subset.woff2", weight: "400", style: "normal" },
-    { path: "./fonts/Pretendard-Medium.subset.woff2", weight: "500", style: "normal" },
-    { path: "./fonts/Pretendard-SemiBold.subset.woff2", weight: "600", style: "normal" },
-    { path: "./fonts/Pretendard-Bold.subset.woff2", weight: "700", style: "normal" },
-  ],
-  variable: "--font-pretendard",
+// SUIT Variable (SIL OFL 1.1) — v4.1 떼돈 기본 서체. 100~900 굵기를 한 파일로 써요.
+// 8단계 굵기 구분과 tabular-nums(숫자 폭 고정) 실측에서 1순위였다 (v4.1 서체 검수).
+const suit = localFont({
+  src: "./fonts/SUIT-Variable.woff2",
+  weight: "100 900",
+  style: "normal",
+  variable: "--font-suit",
   display: "swap",
 });
 
@@ -23,9 +21,10 @@ export const metadata: Metadata = {
   manifest: "/manifest.webmanifest",
 };
 
+// Pretendard 정적 4종(app/fonts/Pretendard-*.subset.woff2)은 롤백용으로만 남겨 두고 불러오지 않아요.
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
-    <html lang="ko" className={`${pretendard.variable} ${crayon.variable} h-full antialiased`}>
+    <html lang="ko" className={`${suit.variable} ${crayon.variable} h-full antialiased`}>
       <body className="min-h-full flex flex-col">{children}</body>
     </html>
   );

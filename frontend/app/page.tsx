@@ -14,6 +14,7 @@ import { RowLink, State, TodayAction } from "@/components/td/flow";
 import { Face, SCENE } from "@/components/td/ui";
 import { TdIcon } from "@/components/td/icon";
 import { CrayonLine } from "@/components/td/crayon";
+import { SecHead } from "@/components/td/v41";
 import { api, errorMessage, getCase, request, v15, wave, type Goal, type LoanView, type RefundCheck, type WeeklyBriefing } from "@/lib/api";
 import { formatDate } from "@/lib/copy";
 import { goalStatus } from "@/lib/goal";
@@ -88,16 +89,17 @@ export default function Home() {
   const doing = goals.length === 1 ? `/goals/${encodeURIComponent(goals[0].goal_id)}` : "/goals";
 
   return <><AgentChat current="/" first={ask} intro={<div className="brief-today">
-    <p className="day">{data.label}</p>
+    <p className="day">{data.label}{data.name ? ` · ${data.name} 님` : ""}</p>
     {data.partial && <div className="td-note" role="status">
       <span>일부 소식을 불러오지 못했어요. 보이는 내용은 그대로 확인할 수 있어요.</span>
       <button type="button" className="btn xs ghost" onClick={() => window.location.reload()}>다시 불러오기</button></div>}
 
     {first ? <>
       <h2 className="h-xl">{items.length === 1 ? <>{call}오늘은<br />이것만 봐 주세요.</> : <>{call}오늘 챙길 일이<br /><span className="cr">{items.length}개<CrayonLine tone="red" /></span> 있어요.</>}</h2>
-      <TodayAction tone={first.tone} chip={first.chip} title={first.title} reason={first.reason} face={first.face}>
+      <TodayAction tone={first.tone} chip={first.chip} title={first.title} reason={first.reason} face={first.face} sticker="오늘은 이것만">
         <Link className="btn pri" href={first.href}>{first.action}</Link>
       </TodayAction>
+      <div className="hero-note"><TdIcon name="lock" /><span>지금은 보내기 전 초안으로만 보관해요. 승인한 뒤에만 보내요.</span></div>
       {rest.length > 0 && <section className="mt-12" aria-label="다른 할 일">
         <button type="button" className="rowlink more" aria-expanded={more} onClick={() => setMore(!more)}><span className="t"><b>다른 할 일 {rest.length}개</b></span><span className="e">{more ? "접기" : "펼치기"}</span></button>
         {more && rest.map(x => <RowLink key={x.key} href={x.href} chip={x.chip} tone={x.tone} title={x.title} end={x.meta} />)}
@@ -113,7 +115,7 @@ export default function Home() {
       <Link href="/notices/new"><TdIcon name="paste" />소식 넣기</Link>
       <button type="button" onClick={() => setWeek(true)}><TdIcon name="cal" />이번 주</button>
     </div>
-    {!empty && <section className="watch" aria-label="챙기는 중"><h3>챙기는 중</h3>
+    {!empty && <section className="watch" aria-label="챙기는 중"><SecHead num="01" title="챙기는 중" right={promises ? `약속 ${promises}건` : undefined} />
       <RowLink href="/passes" title="내 약속" end={`${promises}건`} />
       {goals.length > 0 && <RowLink href={doing} title="떼돈이 맡은 일" end={`${goals.length}건${goals.length === 1 ? ` · ${goalStatus(goals[0].status).label}` : ""}`} />}
       {next && <RowLink onClick={() => setWeek(true)} title="다음 확인" sub={next.what} end={formatDate(next.date)} />}
