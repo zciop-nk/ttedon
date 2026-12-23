@@ -8,7 +8,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { CheckItemBlock, DisclaimerLine, LedgerCard, SignalBadge, V2Shell } from "@/components/v2";
 import { SHARE_CTA_EXPERIMENT, shareCtaCopy, variantFromAssignment, type ExperimentVariant } from "@/lib/experiments";
-import { recordSharedView } from "@/lib/share-funnel";
+import { recordSharedView, rememberShareRef } from "@/lib/share-funnel";
 import { describeV2Error, v2Api, type SharedReport, type V2ErrorInfo } from "@/lib/v2-api";
 import { formatDateKo, formatDateShort, formatUntilKo } from "@/lib/v2-format";
 import { browserVisitorId } from "@/lib/visitor";
@@ -30,8 +30,10 @@ export function SharedReportClient({ token }: { token: string }) {
       .then((report) => {
         if (controller.signal.aborted) return;
         setState({ kind: "ready", report });
-        // B09 공유 유입: 확인서를 연 방문자를 click → free → (유료면) paid로 기록한다(실패해도 화면은 그대로).
-        void recordSharedView(v2Api, token, report, browserVisitorId());
+        // B09 공유 유입: 확인서를 연 방문자를 click → free로 기록한다(실패해도 화면은 그대로).
+        // 이 방문자가 자기 점검을 결제로 열면 서버가 paid를 센다.
+        rememberShareRef(token);
+        void recordSharedView(v2Api, token, browserVisitorId());
       })
       .catch((err) => {
         if (controller.signal.aborted) return;

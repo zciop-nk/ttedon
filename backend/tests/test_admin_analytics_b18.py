@@ -8,6 +8,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.billing.store import BillingRegistry
+from app.check import extensions as check_ext
 from app.check.store import CheckRegistry
 from app.config import get_settings
 from app.main import app
@@ -221,13 +222,21 @@ def test_share_funnel_splits_by_token_and_marks_revoked(analytics_env):
     cid = analyzed.json()["check_id"]
     first = owner.post(f"/api/check/{cid}/share").json()["token"]
     second = owner.post(f"/api/check/{cid}/share").json()["token"]
-    for visitor, stage in (("v1", "click"), ("v2", "click"), ("v1", "free"), ("v1", "paid")):
+    for visitor, stage in (("v1", "click"), ("v2", "click"), ("v1", "free")):
         assert (
             TestClient(app)
             .post(f"/api/r/{first}/events", json={"stage": stage, "visitor_id": visitor})
             .status_code
             == 201
         )
+    checks = app.state.check_registry
+    check_ext.record_paid_conversion(checks, first, visitor_id="v1", unlocked_check_id="chk-mine")
+    # 예전 화면이 '유료 공유본을 봤다'고 보낸 paid(출처 없음)는 결제가 아니라서 세지 않는다
+    checks.put_kv(
+        "funnel_event",
+        "fun-old",
+        {"event_id": "fun-old", "token": first, "check_id": cid, "stage": "paid", "at": "x"},
+    )
     assert owner.delete(f"/api/r/{second}").status_code == 200
 
     funnel = owner.get("/api/admin/analytics/share-funnel", headers=ADMIN).json()

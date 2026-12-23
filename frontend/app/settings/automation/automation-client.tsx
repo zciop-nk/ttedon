@@ -11,7 +11,7 @@ import { Lead } from "@/components/td/flow";
 import { Failed, Loading, useAction, useServer } from "@/components/td/state";
 import { Bar, Guard, SCENE } from "@/components/td/ui";
 import { TdIcon } from "@/components/td/icon";
-import { API_BASE, errorMessage, wave, type Me } from "@/lib/api";
+import { API_BASE, ApiError, errorMessage, wave, type Me } from "@/lib/api";
 import {
   ANDROID_BODY_EXAMPLE, ANDROID_CANNOT, ANDROID_FILTER_RULES, ANDROID_READY,
   ENTRY_LABELS, REASON_LABELS, SOURCE_LABELS, categoryBadge, endpointFor, formatWhen, formatWon,
@@ -133,7 +133,11 @@ export function AutomationClient() {
       try {
         const made = await ingestApi.createToken({ label: label.trim() || undefined, daily_limit: limit ?? undefined });
         setCreated(made); setLabel(""); reload();
-      } catch (e) { setFail(errorMessage(e)); }
+      } catch (e) {
+        // 토큰 수·하루 한도는 서버가 이유와 할 일을 함께 알려 준다
+        const limited = e instanceof ApiError && (e.status === 409 || e.status === 429) && typeof e.data.detail === "string";
+        setFail(limited ? (e.data.detail as string) : errorMessage(e));
+      }
     });
   }
 

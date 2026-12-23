@@ -88,6 +88,9 @@ class CheckAnalyzeIn(BaseModel):
 class CheckUnlockIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
     payment_id: str | None = None
+    # B09: 공유 링크를 보고 들어온 방문자면 그 링크와 방문자 표시(임의 문자열)
+    share_token: str | None = Field(default=None, max_length=120)
+    visitor_id: str | None = Field(default=None, max_length=120)
 
 
 def _err(status: int, code: str, detail: str, **extra: Any) -> JSONResponse:
@@ -316,15 +319,21 @@ def _paid_access(request: Request, record: dict[str, Any]) -> tuple[bool, dict[s
     }
 
 
-def _account_view(request: Request, record: dict[str, Any], **kw: Any) -> dict[str, Any]:
+def _account_view(
+    request: Request, record: dict[str, Any], *, channel: str = "check_view", **kw: Any
+) -> dict[str, Any]:
     paid_active, access = _paid_access(request, record)
-    return check_service.public_view(
+    view = check_service.public_view(
         record,
         paid_active=paid_active,
         access=access,
         payment_readiness=_payment_readiness(),
         **kw,
     )
+    if view.get("paid") and not view.get("preview"):
+        # B05·P-11: 유료 항목을 내려 주는 응답은 어느 경로든 열람이다(환불 규칙 판정 근거)
+        _record_paid_view(request, record, channel=channel)
+    return view
 
 
 def _analyze_upload(request: Request, form: Any) -> dict[str, Any] | JSONResponse:
@@ -498,11 +507,7 @@ def get_check(check_id: str, request: Request):
     record, error = _resolve_record(request, check_id)
     if error is not None:
         return error
-    view = _account_view(request, record)
-    if view.get("paid") and not view.get("preview"):
-        # B05·P-11: 유료 항목이 열린 공개본을 내려 줬으면 열람으로 기록한다(환불 규칙 판정 근거)
-        _record_paid_view(request, record, channel="check_view")
-    return view
+    return _account_view(request, record)
 
 
 def _record_paid_view(request: Request, record: dict[str, Any], *, channel: str) -> None:
@@ -668,7 +673,26 @@ def unlock_check(check_id: str, request: Request, body: CheckUnlockIn | None = N
     if err is not None:
         return err
     _refresh_shares(request, updated)
-    return _account_view(request, updated, reveal_all=True)
+    _record_share_conversion(request, updated, req)
+    # 결제로 연 점검은 여기서 유료 항목을 싣지 않는다. 결과를 열기 전까지는 환불할 수 있어야 하고,
+    # 싣는 순간 열람이 되기 때문이다. 내용은 GET /api/check/{id}·PDF로 연다(그때 열람으로 기록).
+    return _account_view(request, updated, reveal_all=not updated.get("payment_id"))
+
+
+def _record_share_conversion(request: Request, record: dict[str, Any], req: CheckUnlockIn) -> None:
+    """공유 링크를 보고 온 사람이 자기 점검을 결제로 열었으면 유입의 '유료' 단계로 센다."""
+    if not req.share_token or not record.get("payment_id"):
+        return
+    try:
+        check_ext.record_paid_conversion(
+            _registry(request),
+            req.share_token,
+            visitor_id=req.visitor_id,
+            unlocked_check_id=str(record["check_id"]),
+            now=now(),
+        )
+    except Exception:  # noqa: BLE001 — 집계 실패가 잠금 해제를 막지 않는다
+        pass
 
 
 def _refresh_shares(request: Request, record: dict[str, Any]) -> None:
@@ -768,10 +792,24 @@ def public_share(token: str, request: Request):
         resp = _err(e.status, e.code, e.detail)
         resp.headers["Cache-Control"] = "no-store"
         return resp
+    if view.get("paid"):
+        # 공유 링크로 유료 전체를 열어도 열람이다(결제자가 자기 링크로 보고 환불하는 우회 방지)
+        _record_shared_paid_view(request, token)
     resp = JSONResponse(view)
     # 공유 링크는 철회·만료 즉시 무효 — 브라우저·프록시 캐시에 남기지 않는다
     resp.headers["Cache-Control"] = "no-store"
     return resp
+
+
+def _record_shared_paid_view(request: Request, token: str) -> None:
+    """공유본의 유료 전체를 내려 줬음을 그 결제에 남긴다."""
+    share = _registry(request).get_share(token) or {}
+    record = _registry(request).get_check(str(share.get("check_id") or ""))
+    if record is None:
+        record = _guest_cache(request).peek(str(share.get("check_id") or ""))
+    grant = (check_service.share_grant(record) if record else None) or share.get("grant") or {}
+    if grant.get("payment_id"):
+        _record_paid_view(request, {"payment_id": grant["payment_id"]}, channel="share_view")
 
 
 @router.delete("/r/{token}")
@@ -792,7 +830,13 @@ class ShareEventIn(BaseModel):
 
 @router.post("/r/{token}/events")
 def share_funnel_event(token: str, body: ShareEventIn, request: Request):
-    """공유 유입 퍼널 이벤트(click → free → paid). 같은 유입은 1건으로 합쳐요."""
+    """공유 유입 퍼널 이벤트(click → free). 같은 유입은 1건으로 합쳐요.
+
+    paid(유료 잠금해제)는 브라우저가 보낼 수 없다. 방문자가 자기 점검을 실제로 결제해 열었을 때
+    서버가 기록한다(POST /check/{check_id}/unlock의 share_token).
+    """
+    if body.stage == "paid":
+        return _err(422, "paid_stage_server_only", "유료 잠금해제는 결제가 확인될 때만 기록해요")
     share = _registry(request).get_share(token)
     if share is None or share.get("revoked_at"):
         return _err(404, "share_not_found", "공유 점검서를 찾을 수 없어요")
@@ -838,6 +882,8 @@ def check_goal_draft(check_id: str, request: Request):
         return error
     paid_active, _access = _paid_access(request, record)
     out = check_ext.save_goal_draft(_registry(request), record, paid=paid_active)
+    if paid_active:  # 잠긴 항목의 결론이 실렸으니 열람이다
+        _record_paid_view(request, record, channel="goal_draft")
     return JSONResponse(out, status_code=201 if out.get("created") else 200)
 
 

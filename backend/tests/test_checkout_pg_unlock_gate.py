@@ -360,12 +360,15 @@ def test_real_payment_unlock_allowed_only_after_provider_confirm(checkout_env, m
     unlocked = c.post(f"/api/check/{cid}/unlock", json={"payment_id": pid})
     assert unlocked.status_code == 200, unlocked.text
     ub = unlocked.json()
-    assert ub["paid"] is True and ub["preview"] is False and ub["locked_count"] == 0
+    # 잠금은 풀렸지만 내용은 싣지 않는다 — 리포트를 여는 순간부터 열람(환불 불가)이다
+    assert ub["paid"] is True and ub["preview"] is True and ub["locked_count"] == 4
     assert ub["payment_id"] == pid and ub["payment"]["payment_id"] == pid
     assert ub["payment"]["mode"] == "real" and ub["payment"]["provider"] == "toss"
     assert ub["payment"]["real_payment"] is True
     assert ub["payment"]["withdrawn_consent_at"] == payment["withdrawn_consent_at"]
-    assert all(i["locked"] is False for i in ub["items"])
+    opened = c.get(f"/api/check/{cid}").json()
+    assert opened["preview"] is False and opened["locked_count"] == 0
+    assert all(i["locked"] is False for i in opened["items"])
     # 해제된 뒤 조회·PDF도 열린다
     assert c.get(f"/api/check/{cid}").json()["paid"] is True
     pdf = c.get(f"/api/check/{cid}/report.pdf")
@@ -449,8 +452,8 @@ def test_refunded_real_payment_revokes_access_and_blocks_unlock(checkout_env, mo
     pid, _paid = _pay_real(c, "refund-1")
     assert c.post(f"/api/check/{cid}/unlock", json={"payment_id": pid}).status_code == 200
 
+    # 유료 링크를 열면 열람이 되어 환불할 수 없으므로, 열기 전에 환불한다
     token = c.post(f"/api/check/{cid}/share").json()["token"]
-    assert c.get(f"/api/r/{token}").json()["locked_count"] == 0
 
     # 부분 환불 → 실결제 게이트는 환불이 한 푼이라도 있으면 열람을 차단한다
     partial = c.post(
@@ -590,7 +593,7 @@ def test_portone_checkout_carries_redirect_url_and_unlocks_after_confirm(checkou
     unlocked = c.post(f"/api/check/{cid}/unlock", json={"payment_id": pid})
     assert unlocked.status_code == 200, unlocked.text
     body = unlocked.json()
-    assert body["paid"] is True and body["locked_count"] == 0
+    assert body["paid"] is True and body["preview"] is True
     assert body["payment"]["mode"] == "real" and body["payment"]["provider"] == "portone"
     assert body["payment"]["real_payment"] is True
     assert c.get(f"/api/check/{cid}").json()["paid"] is True

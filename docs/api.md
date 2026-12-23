@@ -683,3 +683,13 @@ rules_researcher · request_writer)를 실행한다 (`app/graph/notice_graph.py`
 - `POST /api/check/{check_id}/listing` `{vendor?, amount?, remaining?}`: 매물에서 빠진 칸을 **같은 점검**에 채운다. 응답은 점검 조회와 같다. 점검 번호·결제·공유 링크와 먼저 채운 칸은 그대로다. 금액을 읽지 못하면 `listing.override_errors.amount`. 소유자가 아니면 404, 보관이 끝났으면 410.
 - `GET /api/market/listings` 반경 검색 응답에 `without_location_count`(위치가 없어 빠진 매물 수)를 더한다. 반경 검색이 아니면 `null`.
 - 사업자 상태가 연습용 명부(`source: "fake"`)에서 나왔으면 문구에 국세청 결과라고 적지 않는다. 명부에 없는 번호의 `label`은 "확인하지 못했어요"다. `status`·판정 값은 그대로다.
+
+## 환불 규칙·자동 수집 한도·보관 기간 (2026-12-23, `fix/review-findings-3`)
+
+- **유료 열람 기록**: 유료 항목을 실제로 내려 주는 모든 응답을 열람으로 남긴다. 점검 조회·칸 채우기·계정으로 옮기기(`check_view`), PDF(`report_pdf`), 목표 초안(`goal_draft`), 유료 공유 링크(`share_view`). 열람한 결제는 환불할 수 없다.
+- **`POST /api/check/{check_id}/unlock` 응답 변경**: `payment_id`로 연 경우 `paid: true`, `preview: true`이고 유료 항목은 싣지 않는다. 내용은 `GET /api/check/{check_id}`로 읽는다. 결제 없는 테스트 모드 해제는 전과 같다. 선택 값 `share_token`·`visitor_id`를 받는다.
+- **`POST /api/r/{token}/events`**: `stage: "paid"`는 422 `paid_stage_server_only`. 공유 링크를 연 방문자가 자기 점검을 결제로 열 때 서버가 센다. 집계는 `source: "unlock"`인 paid만 센다(예전 기록은 지우지 않고 제외).
+- **`POST /api/ingest/tokens`**: 쓰는 토큰 5개까지(409 `too_many_tokens`), 하루 10개까지(429 `token_daily_limit`). 이벤트 수신은 한 사람의 토큰을 모두 합쳐 하루 500건까지(429 `owner_daily_limit_exceeded`).
+- **보관 기간**: 받은 알림·중복표·폐기한 토큰 90일, 사람별 기록 1년(마지막 변경 기준, 1년 지난 항목은 먼저 삭제). 서버 시작 때, `POST /api/internal/tick` 때, 앱 안 스케줄러가 켜져 있으면 한 시간마다 지운다. tick 응답에 `ingest_purged`가 붙는다. 가족 감사 로그 정리도 앱 안 스케줄러에서 함께 돈다.
+- **`POST /api/loans/read-capture`** (multipart `file`, `consent_external`): 카톡 캡처에서 글자만 읽어 `{text, saved: false}`로 돌려준다. 원본과 읽은 글은 저장하지 않는다. 415·422·428·429.
+- 차용 응답에 `relation_label`, 이용권 묶음 응답에 `unusable_reason`(`closed`·`all_used`·`expired`)을 더한다.

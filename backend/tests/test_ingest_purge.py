@@ -6,6 +6,9 @@
 
 from __future__ import annotations
 
+import asyncio
+from datetime import UTC, datetime, timedelta
+
 import pytest
 from fastapi.testclient import TestClient
 
@@ -13,6 +16,8 @@ from app.auth.provider import StubOAuthProvider
 from app.ingest import service as ingest_service
 from app.ingest.store import COLLECTIONS, IngestRegistry
 from app.main import app
+from app.scheduler.housekeeping import run_housekeeping
+from app.scheduler.runner import scheduler_loop
 from app.session import (
     COOKIE,
     PgSessionRegistry,
@@ -194,3 +199,103 @@ def test_guest_session_expiry_purges_ingest_data():
     finally:
         for k, v in old.items():
             setattr(app.state, k, v)
+
+
+# --- 토큰 수·하루 한도, 보관 기간 ---
+NOW = datetime(2026, 12, 23, 3, 0, tzinfo=UTC)
+
+
+def _issue(reg, sid="ses-a", user=None, now=NOW, **kw):
+    made = ingest_service.issue_token(reg, user_id=user, session_id=sid, now=now, **kw)
+    return ingest_service.authenticate(reg, made["token"])[0], made["token_id"]
+
+
+def _feed(reg, key, text, now=NOW, ext=None, who="하린"):
+    return ingest_service.ingest_event(
+        reg,
+        token_key=key,
+        token={},
+        source="ios_shortcut",
+        sender_name=who,
+        text=text,
+        external_id=ext,
+        now=now,
+    )
+
+
+def test_one_person_cannot_make_endless_tokens(ingest_env):
+    reg, _sessions = ingest_env
+    ids = [_issue(reg)[1] for _ in range(ingest_service.MAX_ACTIVE_TOKENS)]
+    with pytest.raises(ingest_service.IngestError) as full:
+        _issue(reg)
+    assert (full.value.status, full.value.code) == (409, "too_many_tokens")
+    _issue(reg, sid="ses-b")  # 다른 사람은 만들 수 있다
+    # 폐기하고 다시 만들기를 되풀이해도 하루 한도에서 멈춘다
+    for n in range(ingest_service.MAX_TOKENS_PER_DAY - len(ids)):
+        ingest_service.revoke_token(reg, user_id=None, session_id="ses-a", token_id=ids[n], now=NOW)
+        ids.append(_issue(reg)[1])
+    ingest_service.revoke_token(reg, user_id=None, session_id="ses-a", token_id=ids[-1], now=NOW)
+    with pytest.raises(ingest_service.IngestError) as daily:
+        _issue(reg)
+    assert (daily.value.status, daily.value.code) == (429, "token_daily_limit")
+    _issue(reg, now=NOW + timedelta(days=1))
+
+
+def test_token_limit_answers_with_reason(ingest_env):
+    c = _guest()
+    for _ in range(ingest_service.MAX_ACTIVE_TOKENS):
+        assert c.post("/api/ingest/tokens", json={}).status_code == 201
+    r = c.post("/api/ingest/tokens", json={})
+    assert r.status_code == 409 and r.json()["error"] == "too_many_tokens"
+    assert "폐기" in r.json()["detail"]
+
+
+def test_daily_events_are_capped_across_tokens(ingest_env, monkeypatch):
+    reg, _sessions = ingest_env
+    monkeypatch.setattr(ingest_service, "MAX_OWNER_DAILY_EVENTS", 3)
+    first, second = _issue(reg)[0], _issue(reg)[0]
+    for n in range(3):
+        _feed(reg, first if n % 2 else second, "점심 먹자", ext=f"m-{n}")
+    with pytest.raises(ingest_service.IngestError) as over:
+        _feed(reg, second, "점심 먹자", ext="m-9")
+    assert over.value.code == "owner_daily_limit_exceeded"
+    _feed(reg, _issue(reg, sid="ses-b")[0], "점심 먹자", ext="m-9")
+    _feed(reg, first, "점심 먹자", ext="m-9", now=NOW + timedelta(days=1))
+
+
+def test_old_records_are_deleted_and_current_ones_stay(ingest_env):
+    reg, _sessions = ingest_env
+    days = lambda n: NOW - timedelta(days=n)  # noqa: E731
+    live = _issue(reg, now=days(500))[0]
+    _dead, dead_id = _issue(reg, now=days(500))
+    ingest_service.revoke_token(
+        reg, user_id=None, session_id="ses-a", token_id=dead_id, now=days(91)
+    )
+    _feed(reg, live, "30만원만 빌려줘", now=days(400), ext="old", who="지난사람")
+    _feed(reg, live, "50만원만 빌려줘", now=days(400), ext="a", who="하린")
+    _feed(reg, live, "20만원 갚았어", now=days(91), ext="b", who="하린")
+    _feed(reg, live, "10만원 갚았어", now=days(89), ext="c", who="하린")
+
+    counts = ingest_service.purge_expired(reg, now=NOW)
+    assert counts == {"event": 3, "dedupe": 3, "token": 1, "timeline": 1, "timeline_entry": 1}
+    assert len(reg.list("token")) == 1 and len(reg.list("event")) == 1
+    [tl] = reg.list("timeline")
+    assert tl["sender_name"] == "하린" and len(tl["entries"]) == 2
+    assert tl["loan"]["balance"] == 200_000  # 오래된 항목이 빠져도 잔액은 그대로
+    assert not any(ingest_service.purge_expired(reg, now=NOW).values())
+
+
+def test_housekeeping_runs_from_the_built_in_scheduler(ingest_env):
+    reg, _sessions = ingest_env
+    key = _issue(reg, now=NOW - timedelta(days=500))[0]
+    _feed(reg, key, "점심 먹자", now=datetime.now(UTC) - timedelta(days=200))
+    assert len(reg.list("event")) == 1
+
+    class Runner:
+        def run_once(self):
+            raise RuntimeError("tick 실패")  # tick이 실패해도 정리는 돈다
+
+    asyncio.run(
+        scheduler_loop(Runner(), 1, max_runs=1, housekeeping=lambda: run_housekeeping(app.state))
+    )
+    assert reg.list("event") == [] and len(reg.list("token")) == 1

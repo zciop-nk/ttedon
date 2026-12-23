@@ -390,10 +390,13 @@ def test_paid_check_report_linked_to_payment_and_revoked_after_refund_keeps_free
     unlocked = c.post(f"/api/check/{cid}/unlock", json={"payment_id": pid})
     assert unlocked.status_code == 200, unlocked.text
     ub = unlocked.json()
-    assert ub["paid"] is True and ub["preview"] is False and ub["locked_count"] == 0
+    # 잠금은 풀렸지만 내용은 싣지 않는다 — 리포트를 여는 순간부터 열람(환불 불가)이다
+    assert ub["paid"] is True and ub["preview"] is True and ub["locked_count"] == 4
     assert ub["payment_id"] == pid and ub["payment"]["payment_id"] == pid
     assert ub["access"]["paid"] is True and ub["access"]["payment_status"] == "paid"
-    assert all(i["locked"] is False for i in ub["items"])
+    opened = c.get(f"/api/check/{cid}").json()
+    assert opened["preview"] is False and opened["locked_count"] == 0
+    assert all(i["locked"] is False for i in opened["items"])
     # 유료 PDF 발급 가능
     pdf = c.get(f"/api/check/{cid}/report.pdf")
     assert pdf.status_code == 200 and pdf.content.startswith(b"%PDF")
