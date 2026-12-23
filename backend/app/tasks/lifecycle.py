@@ -394,6 +394,31 @@ def _run_tool(tools: dict, name: str, args: dict, audit: list) -> Any:
     return out
 
 
+def _gated_runner(gate, principal: str | None, origin: str = "system"):
+    """도구 실행 직전에 독립 권한 계층(AuthorityGate)을 검사하는 실행기.
+
+    부작용 행동에 매핑되는 도구는 사용자의 1회성 user_direct 동의(grant)가 없으면 실행하지 않는다.
+    읽기 전용 도구(tool_capability→None)는 그대로 지나 _run_tool을 부른다.
+    """
+    from app.security.authority import AuthorityError
+
+    def run(tools: dict, name: str, args: dict, audit: list) -> Any:
+        try:
+            gate.authorize_tool_call(
+                tool_name=name,
+                principal=principal or "",
+                origin=origin,
+                args=args,
+                origin_ref="lifecycle:goal",
+            )
+        except AuthorityError as e:
+            audit.append({"tool": name, "ok": False, "error": e.code})
+            raise
+        return _run_tool(tools, name, args, audit)
+
+    return run
+
+
 def _evidence_query(store, case_id: str) -> str:
     case = store.get_case(case_id)
     kind = case.classification.notice_type.value if case is not None and case.classification else ""
@@ -405,12 +430,17 @@ def _evidence_query(store, case_id: str) -> str:
 
 def _exec_step(store, goal: dict, step: dict, obs: dict, now: datetime, ctx: dict) -> str:
     """단계 하나 실행. 반환 = 새 단계 상태."""
+    from app.security.authority import AuthorityGate, principal_for_pass
+
     kind = step["kind"]
     case_id = obs["case_id"]
     audit: list = []
+    # 맡긴 일의 도구 실행도 같은 권한 계층을 지난다 (지금 도구는 모두 읽기 전용이라 그대로 통과)
+    gate = AuthorityGate(store)
+    run_tool = _gated_runner(gate, principal_for_pass(store, goal.get("pass_id")))
     if kind in ("confirm_contract", "check_preferences"):
         tools = ctx.setdefault("tools", _tools(store, goal, case_id, ctx.get("searcher")))
-        res = {n: _run_tool(tools, n, {}, audit) for n in STEP_TOOLS[kind]}
+        res = {n: run_tool(tools, n, {}, audit) for n in STEP_TOOLS[kind]}
         step["evidence"] = audit
         if kind == "confirm_contract":
             contract = res["get_contract"] if isinstance(res["get_contract"], dict) else {}
@@ -437,8 +467,11 @@ def _exec_step(store, goal: dict, step: dict, obs: dict, now: datetime, ctx: dic
         return "done"
     if kind == "search_evidence":
         tools = ctx.setdefault("tools", _tools(store, goal, case_id, ctx.get("searcher")))
-        found = _run_tool(
-            tools, "search_rules", {"query": _evidence_query(store, case_id), "k": 3}, audit
+        found = run_tool(
+            tools,
+            "search_rules",
+            {"query": _evidence_query(store, case_id), "k": 3},
+            audit,
         )
         rows = (found or {}).get("results", []) if isinstance(found, dict) else []
         if not rows:
@@ -447,7 +480,7 @@ def _exec_step(store, goal: dict, step: dict, obs: dict, now: datetime, ctx: dic
             step["error"] = "근거 조항을 찾지 못해 요청서를 만들지 않아요"
             return "blocked"
         top = rows[0]["id"]
-        src = _run_tool(tools, "read_source", {"article_id": top}, audit)
+        src = run_tool(tools, "read_source", {"article_id": top}, audit)
         step["evidence"] = audit
         step["result"] = {
             "citations": [r["id"] for r in rows[:3]],

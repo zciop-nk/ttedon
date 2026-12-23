@@ -52,7 +52,10 @@ def _check_registry(request: Request):
 def _guest_cache(request: Request) -> GuestCheckCache:
     cache = getattr(request.app.state, "guest_check_cache", None)
     if cache is None:
-        cache = GuestCheckCache(ttl_s=int(getattr(get_settings(), "guest_check_ttl_s", 1800)))
+        pool = getattr(getattr(request.app.state, "sessions", None), "pool", None)
+        cache = GuestCheckCache(
+            ttl_s=int(getattr(get_settings(), "guest_check_ttl_s", 1800)), pool=pool
+        )
         request.app.state.guest_check_cache = cache
     return cache
 

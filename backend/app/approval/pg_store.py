@@ -273,8 +273,20 @@ def merge_sessions(pool: ConnectionPool, src_session_id: str, dst_session_id: st
 
 
 def open_pool(url: str, max_size: int = 10) -> ConnectionPool:
-    """DATABASE_URL(postgres:// 또는 postgresql://)로 연결 풀을 연다."""
-    pool = ConnectionPool(url, min_size=1, max_size=max_size, open=True, name="kch")
+    """DATABASE_URL(postgres:// 또는 postgresql://)로 연결 풀을 연다.
+
+    check=ConnectionPool.check_connection: 풀에서 꺼낸 연결에 빈 쿼리로 헬스체크를 건다.
+    PostgreSQL이 재시작돼 풀에 남은 연결이 끊겨 있어도(AdminShutdown, 57P01) 그 연결을 버리고
+    새 연결로 요청을 처리한다 — 재시작 직후 첫 요청이 stale 연결로 500이 나지 않는다 (평가 2.3).
+    """
+    pool = ConnectionPool(
+        url,
+        min_size=1,
+        max_size=max_size,
+        open=True,
+        name="kch",
+        check=ConnectionPool.check_connection,
+    )
     pool.wait(timeout=10)
     return pool
 

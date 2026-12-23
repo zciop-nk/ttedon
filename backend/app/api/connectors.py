@@ -458,6 +458,14 @@ def mcp_delete(server_id: str, store: Store):
     return {"server_id": server_id, "deleted": True}
 
 
+def _principal(request: Request) -> str | None:
+    """권한 계층의 주체 — 로그인 계정 우선, 없으면 게스트 세션(api.billing._who와 같은 규칙)."""
+    from app.api.billing import _who
+
+    principal, _sid = _who(request)
+    return principal
+
+
 @router.post("/connectors/mcp/{server_id}/call", response_model=MCPToolCallResult)
 def mcp_call(server_id: str, body: MCPToolCallRequest, request: Request, store: Store):
     settings = get_settings()
@@ -468,6 +476,7 @@ def mcp_call(server_id: str, body: MCPToolCallRequest, request: Request, store: 
             tool_name=body.tool,
             arguments=body.arguments,
             key_material=tokens.connector_key(settings),
+            principal=_principal(request),
             timeout_s=settings.mcp_timeout_s,
             max_response_bytes=settings.mcp_max_response_bytes,
             opener=getattr(request.app.state, "mcp_opener", None),

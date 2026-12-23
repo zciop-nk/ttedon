@@ -85,10 +85,13 @@ def _registry(request: Request) -> CheckRegistry:
 
 
 def _guest_cache(request: Request) -> GuestCheckCache:
-    """비회원 점검 임시 캐시(TTL·메모리 전용)."""
+    """비회원 점검 임시 캐시(TTL). DATABASE_URL이 있으면 PostgreSQL 공유 테이블, 없으면 메모리."""
     cache = getattr(request.app.state, "guest_check_cache", None)
     if cache is None:
-        cache = GuestCheckCache(ttl_s=int(getattr(get_settings(), "guest_check_ttl_s", 1800)))
+        pool = getattr(getattr(request.app.state, "sessions", None), "pool", None)
+        cache = GuestCheckCache(
+            ttl_s=int(getattr(get_settings(), "guest_check_ttl_s", 1800)), pool=pool
+        )
         request.app.state.guest_check_cache = cache
     return cache
 

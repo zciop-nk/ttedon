@@ -643,6 +643,28 @@ def _check_tool(server: dict[str, Any], tool_name: str) -> dict[str, Any]:
     return tool
 
 
+def _authorize_tool(
+    store, *, principal: str | None, server_id: str, tool_name: str, arguments: dict[str, Any]
+) -> None:
+    """독립 AI 권한 계층(AuthorityGate) — 부작용 행동에 매핑되는 MCP 도구는 동의(grant) 없이 거부.
+
+    이미 읽기 전용 검사를 통과한 도구는 tool_capability→None이라 그대로 통과한다.
+    """
+    from app.security.authority import AuthorityError, enforce_tool_call
+
+    try:
+        enforce_tool_call(
+            store,
+            tool_name=tool_name,
+            principal=principal,
+            origin="mcp",
+            args=arguments,
+            origin_ref=f"mcp:{server_id}",
+        )
+    except AuthorityError as e:
+        raise MCPError(e.status, e.code, e.detail, **e.extra) from e
+
+
 def call_tool(
     store,
     server_id: str,
@@ -650,17 +672,25 @@ def call_tool(
     tool_name: str,
     arguments: dict[str, Any],
     key_material: str,
+    principal: str | None = None,
     timeout_s: float = 10.0,
     max_response_bytes: int = 256 * 1024,
     opener: Any = None,
 ) -> dict[str, Any]:
-    """허용목록·읽기 전용·스키마·크기 검증을 통과한 도구만 호출하고 감사 기록을 남긴다."""
+    """허용목록·읽기 전용·권한·스키마·크기 검증을 통과한 도구만 호출하고 감사 기록을 남긴다."""
     audit_id = new_id("mcpaudit")
     started = time.monotonic()
     server: dict[str, Any] | None = None
     try:
         server = get_server(store, server_id)
         tool = _check_tool(server, tool_name)
+        _authorize_tool(
+            store,
+            principal=principal,
+            server_id=server_id,
+            tool_name=tool_name,
+            arguments=arguments if isinstance(arguments, dict) else {},
+        )
         if not isinstance(arguments, dict):
             raise MCPError(422, "invalid_arguments", "도구 인자는 객체여야 해요")
         try:

@@ -48,7 +48,7 @@ from app.award import api as award_api
 from app.billing.store import BillingRegistry
 from app.bizstatus import get_provider as make_status_provider
 from app.check.limiter import CheckAnalyzeRateLimiter
-from app.check.store import CheckRegistry
+from app.check.store import CheckRegistry, GuestCheckCache
 from app.config import get_settings
 from app.connectors.google import make_workspace_provider
 from app.connectors.tokens import ConnectorKeyMissing
@@ -110,12 +110,16 @@ app.add_middleware(
 
 # DATABASE_URL이 있으면 Postgres 세션·저장소(재시작해도 남음), 없으면 메모리 (app/session.py)
 app.state.sessions = make_registry(settings)
-# 비회원 안심 점검 기록·공유 토큰 저장소(세션과 별개). DATABASE_URL이 있으면 Postgres에 영속
-app.state.check_registry = CheckRegistry(getattr(app.state.sessions, "pool", None))
-# 비회원 점검(/api/check/analyze) 남용 방지 레이트리밋 — 세션/IP당 분당·시간당 결정형
-app.state.check_analyze_limiter = CheckAnalyzeRateLimiter()
-# UI-06 차용 상대방 공유 링크 · UI-12 장기 업무 이벤트 로그 저장소(같은 pool 사용)
 _pool = getattr(app.state.sessions, "pool", None)
+# 비회원 안심 점검 기록·공유 토큰 저장소(세션과 별개). DATABASE_URL이 있으면 Postgres에 영속
+app.state.check_registry = CheckRegistry(_pool)
+# 비회원 점검 임시 캐시(TTL) — DATABASE_URL이 있으면 PostgreSQL 공유 테이블(다중 워커·재시작 일관),
+# 없으면 프로세스 메모리
+app.state.guest_check_cache = GuestCheckCache(ttl_s=int(settings.guest_check_ttl_s), pool=_pool)
+# 비회원 점검(/api/check/analyze) 남용 방지 레이트리밋 — 세션/IP당 분당·시간당 결정형.
+# DATABASE_URL이 있으면 PostgreSQL 공유 테이블로 다중 워커 한도를 일관되게 센다
+app.state.check_analyze_limiter = CheckAnalyzeRateLimiter(pool=_pool)
+# UI-06 차용 상대방 공유 링크 · UI-12 장기 업무 이벤트 로그 저장소(같은 pool 사용)
 app.state.share_registry = LoanShareRegistry(_pool)
 app.state.event_log_registry = EventLogRegistry(_pool)
 # Phase 5: 가족 이용권 공유·결제 상태 머신 저장소(계정 간 레코드, 같은 pool에 영속)
@@ -237,6 +241,7 @@ def health_ready() -> dict:
         db["durable"] = False
     pd_status = publicdata_service.get_status(settings)
     ws = getattr(app.state, "workspace_provider", None)
+    guest_cache = getattr(app.state, "guest_check_cache", None)
     return {
         "status": "ok" if db_ok else "degraded",
         "checks": {
@@ -260,6 +265,20 @@ def health_ready() -> dict:
                 "session_cookie_secure": bool(settings.session_cookie_secure),
                 "cors_origin_count": len(settings.cors_origins),
                 "approval_ttl_s": settings.approval_ttl_s,
+            },
+            # 운영 안전 스위치 — 켜짐/설정 여부만 보여 준다. 비밀값(토큰·시크릿 원문)은 싣지 않는다
+            "guards": {
+                "payment_test_mode": bool(settings.payment_test_mode),
+                "voice_allow_paid_fallback": bool(settings.voice_allow_paid_fallback),
+                "seed_demo_fixtures": bool(settings.seed_demo_fixtures),
+                "demo_fixtures_enabled": bool(settings.demo_fixtures_enabled),
+                "billing_webhook_secret_set": bool(settings.billing_webhook_secret.strip()),
+                "internal_tick_token_set": bool(settings.internal_tick_token.strip()),
+            },
+            # 비회원 점검 임시 캐시 저장 위치 (DATABASE_URL이 있으면 PostgreSQL 공유 테이블)
+            "guest_cache": {
+                "kind": "postgres" if getattr(guest_cache, "pool", None) is not None else "memory",
+                "ttl_s": int(getattr(guest_cache, "ttl_s", settings.guest_check_ttl_s)),
             },
         },
         "checked_at": datetime.now(UTC).isoformat(),

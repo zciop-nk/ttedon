@@ -18,6 +18,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from app.security.authority import AuthorityError, AuthorityGate, principal_for_pass
+
 from .personal_budget import ExecutionBudget
 from .tools import READ_ONLY_TOOL_NAMES, build_tools, is_forbidden_tool
 from .tracing import trace_config
@@ -110,8 +112,22 @@ def _tool_name(tool: Any) -> str | None:
 EMPTY_RESULT = "[] (조회 성공, 기록 0건. 다시 조회해도 같습니다)"
 
 
-def tool_gate_middleware(allowed: set[str] | frozenset[str], audit: list | None = None):
-    """허용목록 밖 도구와 외부 발송·결제 도구를 모델에게 주지 않고 호출도 거부한다."""
+def tool_gate_middleware(
+    allowed: set[str] | frozenset[str],
+    audit: list | None = None,
+    *,
+    gate: AuthorityGate | None = None,
+    principal: str | None = None,
+    origin: str = "model_output",
+    origin_ref: str | None = None,
+):
+    """허용목록 밖 도구와 외부 발송·결제 도구를 모델에게 주지 않고 호출도 거부한다.
+
+    gate(AuthorityGate)가 있으면 허용목록을 통과한 도구도 실행 직전에 독립 권한 계층으로 검사한다.
+    부작용 행동(send·pay·approve·write·delete·publish 등)에 매핑되는 도구는 사용자의 1회성
+    user_direct 동의(grant)가 없으면 구조적으로 차단한다(도구 목록이 틀려도 실행되지 않는다).
+    읽기 전용 도구는 tool_capability→None이라 그대로 통과한다.
+    """
     from langchain.agents.middleware import AgentMiddleware
     from langchain_core.messages import ToolMessage
 
@@ -142,6 +158,25 @@ def tool_gate_middleware(allowed: set[str] | frozenset[str], audit: list | None 
                     name=name,
                     status="error",
                 )
+            if gate is not None:
+                args = request.tool_call.get("args") or {}
+                try:
+                    gate.authorize_tool_call(
+                        tool_name=name,
+                        principal=principal or "",
+                        origin=origin,
+                        args=args if isinstance(args, dict) else {"value": args},
+                        origin_ref=origin_ref,
+                    )
+                except AuthorityError as e:
+                    if audit is not None:
+                        audit.append({"name": name, "status": "error"})
+                    return ToolMessage(
+                        content=f"authority_required ({e.code}): {e.detail}",
+                        tool_call_id=call_id,
+                        name=name,
+                        status="error",
+                    )
             outcome = handler(request)
             if audit is not None and isinstance(outcome, ToolMessage):
                 audit.append({"name": name, "status": outcome.status})
@@ -189,6 +224,17 @@ def build_main_agent(
         by_name[name] = t
 
     tool_audit: list[dict[str, str]] = []
+    # 독립 권한 계층: 도구 이름이 부작용 행동에 매핑되면 사용자 1회성 동의(grant) 없이
+    # 실행하지 않는다. 모델이 고른 도구 호출의 출처는 model_output(비신뢰)이다.
+    gate = AuthorityGate(store)
+    principal = principal_for_pass(store, pass_id)
+    origin_ref = f"pass:{pass_id}" if pass_id else None
+    gate_kw = {
+        "gate": gate,
+        "principal": principal,
+        "origin": "model_output",
+        "origin_ref": origin_ref,
+    }
 
     def subagent(role: str) -> dict[str, Any]:
         names = [n for n in ROLE_TOOLS[role] if n in by_name]
@@ -198,7 +244,7 @@ def build_main_agent(
             "system_prompt": ROLE_PROMPTS[role],
             "tools": [by_name[n] for n in names],
             "middleware": [
-                tool_gate_middleware(set(names), audit=tool_audit),
+                tool_gate_middleware(set(names), audit=tool_audit, **gate_kw),
                 *personal_budget_middleware(budget),
                 delegation_limit_middleware(0),  # 하위는 다시 위임 금지
             ],
@@ -212,7 +258,7 @@ def build_main_agent(
         tools=all_tools,
         subagents=[subagent(role) for role in ROLE_TOOLS],
         middleware=[
-            tool_gate_middleware(main_allowed, audit=tool_audit),
+            tool_gate_middleware(main_allowed, audit=tool_audit, **gate_kw),
             *personal_budget_middleware(budget),
             delegation_limit_middleware(max_delegations),
         ],

@@ -32,6 +32,26 @@
 - 서비스 전체 하루 AI 사용 한도(`SERVICE_DAILY_*`)는 인스턴스 메모리 카운터라 여러 대로 늘리면 Postgres로 옮겨야 한다
 - LangGraph 체크포인트(P2)는 아직 Postgres에 두지 않는다
 
+**상용 하드닝 추가 (12/23 · `feat/v2-commercial-hardening`, base `main 99a4d78`)**
+- 커넥션 풀 stale 연결 복구: `open_pool`(`app/approval/pg_store.py`)이 `check=ConnectionPool.check_connection`으로
+  풀에서 꺼낸 연결을 검사한다. PostgreSQL이 재시작(`AdminShutdown`, 57P01)돼 풀에 남은 연결이 끊겨 있어도
+  첫 요청부터 새 연결로 처리한다(평가 2.3의 "PG 재시작 직후 첫 요청 1회 500" 해소). 회귀: `tests/test_pg_resilience.py`
+- 비회원 점검 임시 캐시·429 레이트리밋의 PostgreSQL 공유(다중 워커·재시작 일관):
+  - `guest_checks` 표 — `GuestCheckCache(pool=...)`이 쓰는 TTL 임시 캐시. 소유 브라우저 쿠키(`kch_check`) 해시에 묶고,
+    TTL(기본 1800초)이 지나면 410 `check_expired`, grace(3600초) 뒤 정리, 상한 초과 시 만료·오래된 것부터 삭제.
+    `DATABASE_URL`이 없으면 기존처럼 프로세스 메모리(monotonic 시계). PG 경로는 벽시계(epoch) 기준
+  - `check_analyze_hits` 표 — `CheckAnalyzeRateLimiter(pool=...)`의 분당·시간당 슬라이딩 윈도. 판정은
+    `pg_advisory_xact_lock`으로 직렬화하고, 거절 시 어느 키에도 기록하지 않는다
+  - 두 저장소 모두 `app.main` 시작 시 `DATABASE_URL`(풀)이 있으면 자동으로 PG를 쓰고, 없으면 메모리로 폴백한다
+  - 회귀: `tests/test_pg_guest_state.py`
+- 헬스 진단: `GET /health/ready`의 `checks.guards`에 운영 안전 스위치(`PAYMENT_TEST_MODE`, `VOICE_ALLOW_PAID_FALLBACK`,
+  `SEED_DEMO_FIXTURES`/실효 `demo_fixtures_enabled`, `BILLING_WEBHOOK_SECRET`·`INTERNAL_TICK_TOKEN` 설정 여부)를
+  **부울로만** 싣고, `checks.guest_cache`에 저장 위치(postgres/memory)·TTL을 보여 준다. 비밀값 원문은 싣지 않는다
+- AI 도구 실행 권한 계층(`app/security/authority.py`) 배선: Deep Agents 도구 미들웨어(`main_agent.tool_gate_middleware`),
+  맡긴 일 실행기(`tasks/lifecycle._gated_runner`), MCP 도구 호출(`connectors/mcp.call_tool`)이 모두
+  `AuthorityGate.authorize_tool_call`을 지난다. 부작용 행동(send·pay·approve·write·delete·publish 등)에 매핑되는 도구는
+  사용자의 1회성 `user_direct` 동의(grant)가 없으면 실행하지 않는다(읽기 전용 도구는 그대로 통과). 회귀: `tests/test_ai_authority_wiring.py`
+
 ---
 
 작성 12/17 · 기준 main `6676459` (+ #25 그래프 브랜치)
