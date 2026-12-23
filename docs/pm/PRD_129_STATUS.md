@@ -1,29 +1,30 @@
 # PRD 129개 요구사항 현황표
 
-기준: `main` **`62bbb44`**(2026-12-23, PR #35 머지) 코드를 바탕으로 앞선 판정(113/129)을 이어 가고, 이번 작업에서 `F11-05` 음성 등록 · `B02` 외부 매물 입력 · `E03` 모델 라우팅 3건을 실제 코드·화면·테스트에 반영한 뒤 그 3건의 판정과 근거를 다시 대조했습니다. 직전 문서값 89/129는 `22af43f` 초판 판정(71/129, PR #22)에 PR #26·#28·#29의 18개를 반영한 값이었고(PR #28 시점 88/129), PR #34 재판정에서 111/129, PR #35 머지로 F06-03·F06-04가 더해져 113/129가 됐습니다. 요구사항 번호와 이름은 PRD v1.1을 따랐고, 상태는 PRD에 적힌 값이 아니라 **지금 코드**를 보고 판정했습니다.
+기준: `main` **`e7fcfcf`**(2026-12-23, PR #36 머지) 코드를 바탕으로 앞선 판정(115/129)을 이어 가고, 이번 작업에서 `B16` 정산 대사 · `B13` 빌링키·자동 갱신 골격 · `F08-02` 가족 구독 연결 버튼 · `E12` 전화 업무 동의 관리 화면 4건을 실제 코드·화면·테스트에 반영한 뒤 그 4건의 판정과 근거를 다시 대조했습니다. 직전 문서값 115/129는 앞선 재판정(111/129, PR #34)과 PR #35의 F06-03·F06-04, PR #36의 B02·E03(+2)를 반영한 값입니다. 요구사항 번호와 이름은 PRD v1.1을 따랐고, 상태는 PRD에 적힌 값이 아니라 **지금 코드**를 보고 판정했습니다.
 
 ## 한눈에 보기
 
 | 칸 | ✅ 됨 | 🟡 일부 | ❌ 없음 | – 해당 없음 |
 |---|---:|---:|---:|---:|
-| 서버 | 115 | 8 | 4 | 2 |
-| 화면 | 115 | 5 | 5 | 4 |
-| 테스트 | 123 | 1 | 5 | 0 |
+| 서버 | 116 | 8 | 3 | 2 |
+| 화면 | 119 | 3 | 3 | 4 |
+| 테스트 | 125 | 0 | 4 | 0 |
 | 실제 환경 확인 | 0 | 8 | 121 | 0 |
 
 | 지금 상태 | 개수 | 다음에 할 일 |
 |---|---:|---|
-| 서버·화면·테스트가 모두 있음 | 115 | 배포 환경에서 확인 |
-| 서버는 있고 화면이 없거나 일부 | 1 | 화면 연결 |
+| 서버·화면·테스트가 모두 있음 | 117 | 배포 환경에서 확인 |
+| 서버는 있고 화면이 없거나 일부 | 0 | – |
 | 서버 기능이 일부 | 8 | 빠진 부분 채우기 |
 | 실기기 시험만 남음 | 1 | iPhone·Android 실제 기기 시험 |
-| 기능이 아직 없음 | 4 | 새로 만들기 (일부는 승인 먼저) |
+| 기능이 아직 없음 | 3 | 새로 만들기 (일부는 승인 먼저) |
 | **합계** | **129** | |
 
-- **코드·화면·테스트 완료 수: 115 / 129 = 89.15%** (서버·화면·테스트 세 칸이 모두 ✅ 또는 –인 요구사항. 직전 113/129 = 87.60%에서 B02·E03 두 항목이 ✅/✅/✅가 되어 +2개)
+- **코드·화면·테스트 완료 수: 117 / 129 = 90.70%** (서버·화면·테스트 세 칸이 모두 ✅ 또는 –인 요구사항. 직전 115/129 = 89.15%에서 B16·F08-02 두 항목이 ✅/✅/✅가 되어 +2개)
 - **실제 배포 환경 확인 수: 0 / 129 = 0.00%** (실환경 칸이 ✅인 요구사항. 이전 RC9 등 배포 기록으로 🟡인 8개는 그대로이며, 최신 `main`을 배포해 확인한 항목은 없습니다)
 - F11-05는 신청·동의 기록·샘플 형식 검증·철회/삭제와 화면·테스트까지 들어갔지만, 실제 음성 복제·합성 모델 연결은 법무 확인 전(`external_pending`)이라 서버를 🟡로 두었고 코드 완료 수에 넣지 않았습니다.
-- 직전 문서값 89 / 129 = 68.99%에서 지금까지 **+26개**가 ✅/✅/✅로 올라왔습니다(PR #34 재판정 +22개, PR #35 +2개, 이번 B02·E03 +2개). 네 칸이 모두 ✅인 요구사항은 아직 0개입니다.
+- B13은 빌링키·자동 갱신 어댑터 골격(503 잠금)과 화면·테스트까지 들어갔지만 실제 빌링키 발급·자동 청구는 PG 계약 전이라 서버 🟡, E12는 동의 등록·목록·철회 화면까지 들어갔지만 실제 전화 발신은 법무·통신 승인 전이라 서버 🟡로 두었고 코드 완료 수에 넣지 않았습니다.
+- 직전 문서값 89 / 129 = 68.99%에서 지금까지 **+28개**가 ✅/✅/✅로 올라왔습니다(PR #34 재판정 +22개, PR #35 +2개, PR #36 B02·E03 +2개, 이번 B16·F08-02 +2개). 네 칸이 모두 ✅인 요구사항은 아직 0개입니다.
 
 ### 이번 재판정에서 ✅/✅/✅로 올라간 항목 (24개)
 
@@ -42,17 +43,19 @@
 
 | 작업 | 요구사항 | 개수 |
 |---|---|---:|
-| F11-05·B02·E03 작업 | B02 외부 매물 입력 · E03 모델 라우팅 | 2 |
+| B16·B13·F08-02·E12 작업 | B16 정산 검토 · F08-02 결제·이용 | 2 |
 
-### 아직 ✅/✅/✅로 못 올린 항목 (14개)과 사유
+> B13(B 🟡/✅/✅)과 E12(🟡/✅/✅)는 화면·테스트가 ✅가 됐지만 PG 계약·전화 발신 승인이 먼저라 코드 완료 수에는 넣지 않았습니다.
+
+### 아직 ✅/✅/✅로 못 올린 항목 (12개)과 사유
 
 | 사유 | 항목 | 남은 것 |
 |---|---|---|
-| PG 계약·실결제 필요 | F08-02 결제·이용(화면 일부), B13 구독 | 가족 구독 연결 버튼, 정기 결제(빌링키)·자동 갱신 |
-| 법무·PG 승인 먼저 | F06-07 결제·명의 변경, B16 정산 검토, F11-05 음성 등록(복제 모델) | 거래 대금 결제·명의 변경 확인, 정산 대사, 실제 음성 복제·합성 모델 연결(지금은 신청·동의·샘플 검증·철회/삭제까지 🟡) |
+| PG 계약·실결제 필요 | B13 구독 | 실제 빌링키 발급·자동 갱신 청구(PG 계약). 골격·잠금 화면·테스트는 있음 |
+| 법무·PG 승인 먼저 | F06-07 결제·명의 변경, F11-05 음성 등록(복제 모델) | 거래 대금 결제·명의 변경 확인, 실제 음성 복제·합성 모델 연결(지금은 신청·동의·샘플 검증·철회/삭제까지 🟡) |
 | 격리 브라우저·외부 사이트 접근 정책 승인 | F10-05, E11 | 격리 브라우저 전체 |
 | 음성 서버 배포·실기기 | F11-02 캐릭터 TTS, E13 실시간 음성, F11-08 실기기 접근성 | 음성 서버 배포·음질, iPhone·Android 실기기 시험 |
-| 전화 발신 승인 | E12 전화 업무 | 실제 전화 발신과 화면(법무·통신 승인). 지금은 동의 기록만 |
+| 전화 발신 승인 | E12 전화 업무 | 실제 전화 발신(법무·통신 승인). 동의 등록·목록·철회 화면·기록은 있음 |
 | 외부 결과 자동 확인 | F10-08, F12-08, E15 성과 검증 | 입금·해결 결과 자동 확인 |
 
 ## 칸을 읽는 법
@@ -158,7 +161,7 @@
 | 번호 | 요구사항 | 서버 | 화면 | 테스트 | 실환경 | 남은 일 |
 |---|---|:-:|:-:|:-:|:-:|---|
 | F08-01 | 별칭 | ✅ | ✅ | ✅ | ❌ | 개인정보 정책 문구 확정 |
-| F08-02 | 결제·이용 | ✅ | 🟡 | ✅ | ❌ | 가족 구독을 연결하는 버튼(결제 계약 뒤). 결제·이용 보기는 있음 |
+| F08-02 | 결제·이용 | ✅ | ✅ | ✅ | ❌ | 가족 구독 연결 버튼과 잠금 게이트(PG 미연결 시 비활성·사유 표시). 실제 결제는 PG 계약 뒤 |
 | F08-03 | 일정·만료 | ✅ | ✅ | ✅ | ❌ | 배포 환경 확인 |
 | F08-04 | 초대 | ✅ | ✅ | ✅ | ❌ | 개인정보 정책 문구 확정 |
 | F08-05 | 동의 공유 | ✅ | ✅ | ✅ | ❌ | 배포 환경 확인, 개인정보 정책 문구 확정 |
@@ -234,10 +237,10 @@
 | B10 | 전환 실험 | ✅ | ✅ | ✅ | ❌ | 배포 환경 확인 |
 | B11 | 비용·남용 제한 | ✅ | – | ✅ | ❌ | 배포 서버의 프록시 설정(이용자별 한도), 화면 429 안내 확인 |
 | B12 | 업무 위임 연결 | ✅ | ✅ | ✅ | ❌ | 배포 환경 확인 |
-| B13 | 구독 | 🟡 | 🟡 | 🟡 | ❌ | 정기 결제(빌링키)·자동 갱신, PG 계약 |
+| B13 | 구독 | 🟡 | ✅ | ✅ | ❌ | 정기 결제(빌링키)·자동 갱신 어댑터 골격(503 잠금 · payment_connected=false). 실제 발급·자동 청구는 PG 계약 뒤 |
 | B14 | 제휴 표시 | ✅ | ✅ | ✅ | ❌ | 배포 환경 확인 |
 | B15 | 제휴 전환 | ✅ | ✅ | ✅ | ❌ | 배포 환경 확인 |
-| B16 | 정산 검토 | ❌ | ❌ | ❌ | ❌ | 정산 대사 전체. 법무·PG 승인 먼저 |
+| B16 | 정산 검토 | ✅ | ✅ | ✅ | ❌ | PG 정산 CSV ↔ 내부 결제 결정형 대조(일치·금액불일치·내부누락·PG누락) · 담당자 화면. 실제 PG 정산 양식·수수료 검토는 PG 계약 뒤 |
 | B17 | 고객 문의·신고 | ✅ | ✅ | ✅ | ❌ | 담당자 키를 넣고 배포 환경 확인 |
 | B18 | 운영 분석 | ✅ | ✅ | ✅ | ❌ | 담당자 키를 넣고 배포 환경 확인 |
 
@@ -256,14 +259,14 @@
 | E09 | 기회 탐색 | ✅ | ✅ | ✅ | ❌ | 배포 환경 확인. 기회 알림 자동 생성은 스케줄러를 켜야 함 |
 | E10 | 거래 매칭 | ✅ | ✅ | ✅ | ❌ | 배포 환경 확인 |
 | E11 | 격리 브라우저 | ❌ | ❌ | ❌ | ❌ | 격리 브라우저 전체. 외부 사이트 접근 정책 승인 먼저 |
-| E12 | 전화 업무 | 🟡 | ❌ | ✅ | ❌ | 실제 전화 발신과 화면. 법무·통신 승인 먼저. 지금은 동의 기록만 |
+| E12 | 전화 업무 | 🟡 | ✅ | ✅ | ❌ | 동의 등록·목록·철회 화면(/settings/phone-consents)과 철회 API. 실제 전화 발신은 법무·통신 승인 먼저 |
 | E13 | 실시간 음성 | 🟡 | ✅ | ✅ | ❌ | 음성 서버 배포, 실기기 확인 |
 | E14 | 실행 권한 | ✅ | ✅ | ✅ | 🟡 | 현재 버전에서 재확인 |
 | E15 | 성과 검증 | 🟡 | ✅ | ✅ | ❌ | 입금·해결 결과 자동 확인 |
 
 ## 채우는 순서
 
-### 1. 아직 ✅/✅/✅가 아닌 14개
+### 1. 아직 ✅/✅/✅가 아닌 12개
 
 바로 이어서 만들 수 있는 것:
 
@@ -272,12 +275,10 @@
 승인·계약이 먼저 필요한 것:
 
 - F06-07 결제·명의 변경: 거래 대금 결제·명의 변경 확인. 법무·PG 승인 먼저
-- F08-02 결제·이용: 가족 구독을 연결하는 버튼. PG 계약 뒤 (결제·이용 보기는 있음)
-- B13 구독: 정기 결제(빌링키)·자동 갱신. PG 계약
-- B16 정산 검토: 정산 대사 전체. 법무·PG 승인 먼저
+- B13 구독: 정기 결제(빌링키)·자동 갱신 실제 발급·청구. PG 계약(골격·잠금 화면·테스트는 있음)
 - F11-05 음성 등록: 신청·동의·샘플 검증·철회/삭제는 ✅, 실제 음성 복제·합성 모델 연결은 법무 확인 뒤(서버 🟡)
 - F10-05·E11 격리 브라우저: 격리 브라우저 전체. 외부 사이트 접근 정책 승인 먼저
-- E12 전화 업무: 실제 전화 발신과 화면. 법무·통신 승인 먼저. 지금은 동의 기록만
+- E12 전화 업무: 실제 전화 발신. 법무·통신 승인 먼저(동의 등록·목록·철회 화면은 있음)
 
 배포·기기 확인이 필요한 것:
 
@@ -285,9 +286,9 @@
 - E13 실시간 음성: 음성 서버 배포, 실기기 확인
 - F11-08 실기기 접근성: iPhone·Android 실제 기기 시험 전체
 
-### 2. 배포해서 확인하기 (115개)
+### 2. 배포해서 확인하기 (117개)
 
-서버·화면·테스트가 모두 있는 115개는 배포본에서 확인하고 실환경 칸을 채웁니다. 실제 모델 호출, 결제, 배포는 각각 승인을 받고 진행합니다.
+서버·화면·테스트가 모두 있는 117개는 배포본에서 확인하고 실환경 칸을 채웁니다. 실제 모델 호출, 결제, 배포는 각각 승인을 받고 진행합니다.
 
 ## 실제 환경 칸이 🟡인 근거
 
@@ -313,8 +314,9 @@
 - 테스트 칸은 테스트가 있다는 뜻이며, PRD 완료 조건을 전부 검사한다는 뜻은 아닙니다. 이 문서를 만들면서 전체 테스트를 새로 돌리지는 않았습니다. `05f9583`의 CI(백엔드 **3,692 passed·3 skipped**, PM 128 passed, 프런트 lint·build)와 Final integration은 통과 상태입니다. PR #33 머지 커밋 `91772ac`은 프런트 타입 오류(`lib/api.ts`의 중복 `invalid_period` 키)로 CI가 실패했고, `05f9583`에서 고친 뒤 통과했습니다.
 - PR #35 머지 뒤에는 PR #35의 변경 파일만 다시 대조해 F06-03(내 위치 반경 검색: `backend/app/market/service.py`·`frontend/app/market/market-client.tsx`·`frontend/lib/market-geo.ts`)·F06-04(매칭 정확도 기록: `/api/market/matches/feedback`·`/api/market/matches/accuracy`) 두 항목을 ✅/✅/✅로 올렸습니다. PR #35 PR CI(백엔드 **3,718 passed·3 skipped**, PM 128 passed, 프런트 lint·build)와 Final integration도 통과 상태입니다.
 - 이번 F11-05·B02·E03 작업에서는 바뀐 파일만 다시 대조해 판정했습니다. F11-05는 `/api/voice/registrations`(GET·POST)·`/api/voice/registrations/{}`(DELETE)·화면(`frontend/components/voice-registration.tsx`·`frontend/lib/api.ts`)·`test_voice_registration.py`, B02는 `/api/check/analyze`의 `listing` 응답·화면(`frontend/components/check-listing-intake.tsx`·`frontend/lib/check-listing.ts`)·`test_check_listing_b02.py`·`check-listing.test.ts`, E03은 `backend/app/llm_routing.py`·`config.py`의 `OPENAI_MODEL_SIMPLE/STANDARD/COMPLEX`·분류기·Personal·음성 대화·요청서·메인 에이전트 연결·`test_llm_routing.py`를 근거로 판정했습니다.
-- 이 작업의 로컬 검증: 백엔드 `ruff check`/`format` 통과, 신규·관련 테스트 289 passed·7 skipped(로컬 Postgres 없음), 전체 스위트 3,544 passed·224 skipped(동시성 테스트 1건은 실행 환경 스레드 한도로 실패 뒤 단독 재실행에서 통과). 프런트 `npm test` 339 passed, `npm run lint`·`npm run build` 통과. 실제 유료 API 호출·실배포·음성 복제 모델 호출은 없습니다.
-- 이 PR의 CI(PR #36): 백엔드 **3,766 passed·3 skipped**(PM 128 passed 포함), 프런트 lint·build, Final integration·validate·Vercel 통과, browser skipped.
+- 이번 B16·B13·F08-02·E12 작업에서는 바뀐 파일만 다시 대조해 판정했습니다. B16은 `/api/admin/reconciliation`·`/api/admin/reconciliation/settlements`(GET·POST)·`/api/admin/reconciliation/settlements/{}`·`/api/admin/reconciliation/run`·화면(`frontend/app/admin/reconciliation/`·`frontend/lib/admin-reconciliation.ts`)·`test_reconciliation_b16.py`·`admin-reconciliation.test.ts`, F08-02는 `/api/family/groups/{}/billing`의 `connect_gate`·화면(`frontend/app/family/family-client.tsx`·`frontend/lib/family-billing.ts`)·`test_billing_key_b13_f08_02.py`·`family-billing.test.ts`, B13은 `backend/app/billing/billing_key.py`·`/api/billing/billing-key/readiness`·`/api/billing/subscriptions/{}/billing-key`·`/renew`·구독 화면의 잠금 안내·`test_billing_key_b13_f08_02.py`, E12는 `DELETE /api/phone-consents/{}`·화면(`frontend/app/settings/phone-consents/`·`frontend/lib/phone-consents.ts`)·`test_phone_consent_management_e12.py`·`phone-consents.test.ts`를 근거로 판정했습니다.
+- 이 작업의 로컬 검증: 백엔드 `ruff check`/`format` 통과, 신규 테스트 21 passed, 관련 테스트 포함 58 passed. 전체 스위트 3,565 passed·224 skipped(동시성 테스트 1건은 실행 환경 스레드 한도로 실패 뒤 단독 재실행에서 통과). 프런트 `npm test` 355 passed, `npm run lint`·`npm run build` 통과. 실제 결제(PG) 호출·전화 발신·실배포는 없습니다.
+- 이 PR의 CI(PR #37): 백엔드 **3,787 passed·3 skipped**(PM 128 passed 포함), 프런트 lint·build, Final integration·validate·Vercel 통과, browser skipped.
 - F11-05의 서버 🟡 근거: 등록 신청·동의 기록·샘플 형식/메타 검증·철회/삭제는 구현했지만, 실제 음성 복제·합성 모델(`voice-model-v1` 등) 연결은 법무 확인 전이라 연결하지 않았습니다(`external_pending`·`synthesis_ready=false`).
 - 실제 환경 칸은 이전 기록 그대로입니다. 이번 작업에서 새로 배포하거나 실제 계정·PG·음성 서버에서 확인하지 않았습니다.
 - 화면 디자인 완성도는 [화면 적용표](../design/v41-implementation-mapping.md)에서 따로 봅니다.
@@ -381,7 +383,7 @@
 | F07-07 | `/api/market/price-reports` | `/api/market/price-reports` | `test_market_family_extensions.py` |
 | F07-08 | `/api/market/price-report/pdf` | `/api/market/price-report/pdf` | `test_market_family_extensions.py` |
 | F08-01 | `/api/family/groups/{}/members/{}/alias` | `/api/family/groups/{}/members/{}/alias` | `test_family_api.py` |
-| F08-02 | `/api/family/groups/{}/billing` | `/api/family/groups/{}/billing` | `test_market_family_extensions.py` |
+| F08-02 | `/api/family/groups/{}/billing` | `/api/family/groups/{}/billing`<br>`/api/billing/subscriptions` | `test_market_family_extensions.py`<br>`test_billing_key_b13_f08_02.py`<br>`family-billing.test.ts` |
 | F08-03 | `/api/family/groups/{}/alerts`<br>`/api/family/overview` | `/api/family/groups/{}/alerts`<br>`/api/family/overview` | `test_market_family_extensions.py`<br>`test_family_api.py` |
 | F08-04 | `/api/family/groups/{}/invites`<br>`/api/family/invites/{}/accept` | `/api/family/groups/{}/invites`<br>`/api/family/invites/{}/accept` | `test_family_api.py` |
 | F08-05 | `/api/family/groups/{}/shares`<br>`/api/family/groups/{}/members/{}/minor-policy` | `/api/family/groups/{}/shares`<br>`/api/family/groups/{}/members/{}/minor-policy` | `test_family_api.py`<br>`test_market_family_extensions.py` |
@@ -432,10 +434,10 @@
 | B10 | `/api/experiments/{}/assignment`<br>`/api/experiments/{}/exposures`<br>`/api/experiments/{}/conversions`<br>`/api/experiments/{}/metrics` | `/api/experiments/{}/assignment`<br>`/api/experiments/{}/exposures`<br>`/api/experiments/{}/conversions` | `test_check_extensions_1223.py`<br>`experiments.test.ts`<br>`prd129-c-api.test.ts` |
 | B11 | `/api/usage/summary` | – | `test_check_extensions_1223.py`<br>`test_track_c_safety.py` |
 | B12 | `/api/check/{}/goal-draft` | `/api/check/{}/goal-draft` | `test_check_extensions_1223.py` |
-| B13 | `/api/billing/subscriptions` | `/api/billing/subscriptions` | `test_billing_state_machine.py` |
+| B13 | `/api/billing/subscriptions`<br>`/api/billing/billing-key/readiness` | `/api/billing/subscriptions`<br>`/api/billing/billing-key/readiness` | `test_billing_state_machine.py`<br>`test_billing_key_b13_f08_02.py` |
 | B14 | `/api/market/partner-offers`<br>`/api/market/offers` | `/api/market/partner-offers` | `test_partner_offers_b14_b15.py`<br>`partner-offers.test.ts` |
 | B15 | `/api/market/partner-offers/{}/clicks`<br>`/api/market/partner-offers/{}/bookings`<br>`/api/market/partner-offers/{}/stats` | `/api/market/partner-offers/{}/clicks`<br>`/api/market/partner-offers/{}/bookings`<br>`/api/market/partner-offers/{}/stats` | `test_partner_offers_b14_b15.py`<br>`partner-offers.test.ts` |
-| B16 | – | – | – |
+| B16 | `/api/admin/reconciliation`<br>`/api/admin/reconciliation/settlements`<br>`/api/admin/reconciliation/settlements/{}`<br>`/api/admin/reconciliation/run` | `/api/admin/reconciliation`<br>`/api/admin/reconciliation/settlements`<br>`/api/admin/reconciliation/run` | `test_reconciliation_b16.py`<br>`admin-reconciliation.test.ts` |
 | B17 | `/api/support/tickets`<br>`/api/support/tickets/{}/status`<br>`/api/reports` | `/api/support/tickets`<br>`/api/reports`<br>`/api/admin/support` | `test_market_family_extensions.py` |
 | B18 | `/api/admin/analytics/daily`<br>`/api/admin/analytics/overview`<br>`/api/admin/analytics/experiments`<br>`/api/admin/analytics/partners` | `/api/admin/analytics/overview`<br>`/api/admin/analytics/daily` | `test_admin_analytics_b18.py`<br>`admin-analytics.test.ts` |
 | E01 | `/api/session` | – | `test_sec_isolation.py`<br>`test_closed_store_writes.py` |
@@ -449,7 +451,7 @@
 | E09 | `/api/opportunities` | `/api/opportunities` | `test_opportunities.py`<br>`opportunity.test.ts` |
 | E10 | `/api/market/matches` | `/api/market/matches` | `test_market_api.py` |
 | E11 | – | – | – |
-| E12 | `/api/phone-consents` | – | `test_tasks_extensions_1223.py` |
+| E12 | `/api/phone-consents`<br>`/api/phone-consents/{}` | `/api/phone-consents`<br>`/api/phone-consents/{}` | `test_tasks_extensions_1223.py`<br>`test_phone_consent_management_e12.py`<br>`phone-consents.test.ts` |
 | E13 | `/api/agent/chat/stream` | `/api/agent/chat/stream (코드 검색)` | `test_voice_streaming.py` |
 | E14 | `/api/drafts/{}/approve` | `/api/drafts/{}/{}` | `test_approval_expiry.py`<br>`test_approval_reverify_guards.py` |
 | E15 | `/api/award/result-report`<br>`/api/impact/summary` | `/api/award/result-report`<br>`/api/impact/summary` | `test_award_result_report.py` |

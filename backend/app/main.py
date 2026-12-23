@@ -40,6 +40,7 @@ from app.api import (
     publicdata,
     push,
     receipt,
+    reconciliation,
     refunds,
     session,
     share_loan,
@@ -261,6 +262,7 @@ for r in (
     tasks_ext.router,
     analytics.router,
     ingest.router,
+    reconciliation.router,
 ):
     app.include_router(r)
 

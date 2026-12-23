@@ -6,6 +6,9 @@
 - 전화 업무 동의: 발신 전에 동의 여부·요약을 기록해야만 동의 레코드가 생긴다(동의 없으면 422).
   감사 로그는 앞 기록의 해시를 이어 붙인 결정형 체인(``audit.prev_hash → audit.hash``)이고,
   기록마다 ``실제 발신 없음``을 명시한다(법무 승인 대기).
+- 동의 철회(E12 화면): ``revoke_phone_consent`` 가 철회 시각·사유를 남긴다. 원래 해시 체인에
+  들어가는 값(동의번호·목적·요약·기록 시각)은 바꾸지 않으므로 체인 검증은 그대로 유효하다.
+  철회해도 실제 발신 기록은 없다.
 """
 
 from __future__ import annotations
@@ -185,6 +188,44 @@ def get_phone_consent(store, consent_id: str) -> dict[str, Any] | None:
     return dict(hit[1]) if hit is not None else None
 
 
+def revoke_phone_consent(
+    store,
+    consent_id: str,
+    *,
+    reason: str | None = None,
+    now_dt: datetime | None = None,
+) -> dict[str, Any]:
+    """전화 업무 동의를 철회한다. 두 번째 철회는 처음 결과를 그대로 돌려준다(멱등)."""
+    clean_reason = (reason or "").strip()
+    if len(clean_reason) > 200:
+        raise DelegationError(422, "invalid_reason", "철회 사유는 200자 이하여야 해요")
+    moment = now_dt or now_kst()
+    at = moment.isoformat()
+    with store.lock:
+        hit = store.get_doc(PHONE_CONSENT_DOC, consent_id)
+        if hit is None:
+            raise DelegationError(404, "consent_not_found", "전화 업무 동의 기록을 찾을 수 없어요")
+        doc = dict(hit[1])
+        if doc.get("revoked_at"):
+            return {**doc, "idempotent": True}
+        doc.update(
+            status="revoked",
+            revoked_at=at,
+            revocation_reason=clean_reason or None,
+            updated_at=at,
+            call_placed=False,
+            revocation={
+                "event": "phone_consent_revoked",
+                "revoked_at": at,
+                "reason": clean_reason or None,
+                "call_placed": False,
+            },
+            note="동의를 철회했어요. 이 동의로는 전화 업무를 진행하지 않아요 (실제 발신 기능 없음)",
+        )
+        store.put_doc(PHONE_CONSENT_DOC, consent_id, doc)
+    return {**doc, "idempotent": False}
+
+
 def verify_audit_chain(store) -> dict[str, Any]:
     rows = [dict(b) for _i, _v, b in store.list_docs(PHONE_CONSENT_DOC)]
     rows.sort(key=lambda r: int(r.get("seq") or 0))
@@ -197,7 +238,15 @@ def verify_audit_chain(store) -> dict[str, Any]:
             ok = False
             break
         prev = str(audit["hash"])
-    return {"count": len(rows), "valid": ok, "head_hash": prev, "items": rows}
+    revoked = sum(1 for row in rows if row.get("revoked_at"))
+    return {
+        "count": len(rows),
+        "active_count": len(rows) - revoked,
+        "revoked_count": revoked,
+        "valid": ok,
+        "head_hash": prev,
+        "items": rows,
+    }
 
 
 __all__ = [
@@ -211,5 +260,6 @@ __all__ = [
     "get_phone_consent",
     "list_delegated_tasks",
     "record_phone_consent",
+    "revoke_phone_consent",
     "verify_audit_chain",
 ]

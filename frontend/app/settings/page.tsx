@@ -138,6 +138,7 @@ export default function Settings() {
 
     <section aria-labelledby="g-priv"><h2 className="grp" id="g-priv">개인정보</h2>
       <RowLink href="/memory" title="기억하는 것" sub="내가 확인한 기억만 판단에 써요" />
+      <RowLink href="/settings/phone-consents" title="전화 업무 동의" sub="전화 업무 동의·요약 기록과 철회 · 실제 발신 없음" />
       <RowLink href="/privacy" title="개인정보처리방침" sub="어떤 정보를 어떻게 다루고 지우는지" />
       <RowLink href="/terms" title="서비스 이용약관" sub="서비스 범위와 하지 않는 일" />
     </section>

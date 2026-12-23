@@ -4,7 +4,8 @@
 - Postgres: ``BillingRegistry(pool)`` → ``billing_store`` 테이블에 영속
 
 컬렉션: ``payment`` · ``subscription`` · ``idem`` (결제 시도 멱등키) ·
-``refund_idem`` (환불 멱등키) · ``webhook`` (PG Webhook 이벤트 멱등 기록).
+``refund_idem`` (환불 멱등키) · ``webhook`` (PG Webhook 이벤트 멱등 기록) ·
+``settlement_batch`` · ``reconciliation_run`` (B16 정산 대사 — 운영자 CSV 배치·대조 결과).
 소유자 확인은 ``service.py``에서 한다.
 """
 
@@ -18,7 +19,15 @@ from typing import Any
 
 from psycopg.types.json import Jsonb
 
-COLLECTIONS = ("payment", "subscription", "idem", "refund_idem", "webhook")
+COLLECTIONS = (
+    "payment",
+    "subscription",
+    "idem",
+    "refund_idem",
+    "webhook",
+    "settlement_batch",
+    "reconciliation_run",
+)
 
 BILLING_SCHEMA = """
 CREATE TABLE IF NOT EXISTS billing_store (
