@@ -287,7 +287,10 @@ def review(
                 "error": raw.get("error"),
                 "biz_reg_no": biz_no,
             }
-            if biz_status["ok"] and status_val != BizStatus.ACTIVE.value:
+            if biz_status["source"] == "fake" and status_val == BizStatus.UNREGISTERED.value:
+                biz_status["label"] = "확인하지 못했어요"
+                warnings.append("사업자 상태를 실제로 조회하지 못했어요 — 국세청에서 확인해 주세요")
+            elif biz_status["ok"] and status_val != BizStatus.ACTIVE.value:
                 if biz_status.get("source") == "fake":
                     label = f"연습용 조회 · {label}"
                 warnings.append(f"사업자 상태가 '{label}'예요 — 센터에 확인해 주세요")

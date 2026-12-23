@@ -8,10 +8,11 @@ import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
 import { V2Shell } from "@/components/v2";
 import { ErrorNotice, useMarketAction } from "@/components/market/market-parts";
-import { EMPTY_LISTING, listingInput, type ListingForm } from "@/lib/listing-form";
+import { EMPTY_LISTING, coarseSpot, listingInput, type ListingForm } from "@/lib/listing-form";
+import { geoErrorMessage } from "@/lib/market-geo";
 import { v2Api } from "@/lib/v2-api";
 
-type TextKey = Exclude<keyof ListingForm, "publish">;
+type TextKey = Exclude<keyof ListingForm, "publish" | "spot">;
 const today = () => new Date().toLocaleDateString("sv-SE", { timeZone: "Asia/Seoul" });
 
 export function ListingNewClient() {
@@ -20,6 +21,24 @@ export function ListingNewClient() {
   const [form, setForm] = useState<ListingForm>(EMPTY_LISTING);
   const [invalid, setInvalid] = useState("");
   const set = (key: TextKey, value: string) => setForm((cur) => ({ ...cur, [key]: value }));
+
+  const [spotNote, setSpotNote] = useState("");
+  const [locating, setLocating] = useState(false);
+
+  function addSpot() {
+    if (!navigator.geolocation) { setSpotNote("이 브라우저에서는 위치를 쓸 수 없어요. 위치 없이도 올릴 수 있어요."); return; }
+    setLocating(true);
+    setSpotNote("위치를 확인하고 있어요…");
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        setForm((cur) => ({ ...cur, spot: coarseSpot(pos.coords.latitude, pos.coords.longitude) }));
+        setSpotNote("대략 위치를 넣었어요. ‘내 위치로 찾기’에 이 매물이 나와요.");
+        setLocating(false);
+      },
+      (err) => { setSpotNote(geoErrorMessage(err.code, "위치 없이도 올릴 수 있어요.")); setLocating(false); },
+      { enableHighAccuracy: false, timeout: 10000, maximumAge: 60000 },
+    );
+  }
 
   function submit(e: FormEvent) {
     e.preventDefault();
@@ -72,6 +91,18 @@ export function ListingNewClient() {
         <div className="v2-grid2">
           {input("business", "시설 이름 (선택)", { placeholder: "예: ○○필라테스" })}
           {input("branch", "지점 (선택)")}
+        </div>
+        <div className="v2-field" role="group" aria-labelledby="new-spot-label">
+          <span className="v2-label" id="new-spot-label">시설 위치 (선택)</span>
+          <div className="v2-row">
+            {form.spot ? (
+              <button type="button" className="v2-btn v2-btn--outline v2-btn--sm" disabled={busy} onClick={() => { setForm((cur) => ({ ...cur, spot: null })); setSpotNote("위치를 뺐어요."); }}>위치 빼기</button>
+            ) : (
+              <button type="button" className="v2-btn v2-btn--outline v2-btn--sm" disabled={busy || locating} onClick={addSpot}>지금 시설에 있어요</button>
+            )}
+          </div>
+          <p className="v2-help">시설에 있을 때만 눌러 주세요. 집에서 누르면 집 근처가 공개돼요. 약 1km 단위의 대략 위치만 저장하고 매물에 함께 보여요.</p>
+          {spotNote && <p className="v2-help" role="status">{spotNote}</p>}
         </div>
         <div className="v2-grid2">
           {input("remaining", "남은 횟수 (선택)", { number: true })}

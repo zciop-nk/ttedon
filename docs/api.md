@@ -677,3 +677,9 @@ rules_researcher · request_writer)를 실행한다 (`app/graph/notice_graph.py`
 - **내 위치 반경 검색(F06-03)**: `POST /api/market/listings`에 선택 `lat`·`lng`를 더한다(둘 다 필요, 소수 둘째 자리 ≈1km 격자로 반올림 저장, 응답 `approx_lat`·`approx_lng`·`location_precision:"approx_0.01deg"`). `GET /api/market/listings?lat=&lng=&radius_km=`(기본 5km, 0~50km)는 하버사인 거리로 가까운 순 정렬하고 `distance_km`(소수 첫째 자리)를 붙인다. 위치가 없는 매물은 반경 검색에서 빠진다. `location_filtered`·`location`·`location_note` 응답. 화면 `/market`에 "내 위치로 찾기"·반경 선택(1/3/5/10km).
 - **매칭 정확도 기록(F06-04)**: 성립한 매칭 쌍을 `market_match_log`(`listing_id|wanted_id` 결정형 키)에 1건으로 기록한다(점수·내역·시각·결과만). `POST /api/market/matches/feedback` `{listing_id, wanted_id, outcome: interested|not_interested|deal_agreed}` — 내가 당사자이고 양쪽 동의가 살아 있는 매칭만(아니면 404 `match_not_found`, 동의가 닫혔으면 409 `match_not_consented`). 양쪽 합의가 확정(`approve`)되면 `negotiation_agreed`로 `deal_agreed`가 자동 기록된다. `GET /api/market/matches/accuracy`는 개인 식별자 없이 `total_matches`·`decided`·`unrated`·`outcomes`·`positive_rate`·`deal_rate`·평균 점수·`sample_sufficient`(응답 5건 미만이면 비율 `null`)를 돌려준다. 매물·희망 삭제 시 그 매칭 기록도 지운다.
 - **점검 공유 링크 즉시 파기(S-16 잔여)**: `POST /api/check/{id}/share`가 만든 점검 공유 링크(`/api/r/{token}`)는 계정 삭제·세션 삭제·게스트 로그아웃·게스트 세션 만료·비회원 점검 TTL 만료 때 즉시 삭제된다(응답 캐시도 무효화). 게스트로 만든 링크는 로그인하면 그 계정으로 옮겨진다. 계정 삭제 응답에 `check_shares.links_deleted`가 붙는다. 비회원 링크의 `expires_at`은 점검이 정리되는 시각(임시 보관 종료 + 1시간)이고 `ttl_days`는 0이다. 점검을 계정에 저장(`claim`)하면 만든 날부터 30일로 늘어난다.
+
+## 점검·장터 보완 (2026-12-23, `fix/review-findings-2`)
+
+- `POST /api/check/{check_id}/listing` `{vendor?, amount?, remaining?}`: 매물에서 빠진 칸을 **같은 점검**에 채운다. 응답은 점검 조회와 같다. 점검 번호·결제·공유 링크와 먼저 채운 칸은 그대로다. 금액을 읽지 못하면 `listing.override_errors.amount`. 소유자가 아니면 404, 보관이 끝났으면 410.
+- `GET /api/market/listings` 반경 검색 응답에 `without_location_count`(위치가 없어 빠진 매물 수)를 더한다. 반경 검색이 아니면 `null`.
+- 사업자 상태가 연습용 명부(`source: "fake"`)에서 나왔으면 문구에 국세청 결과라고 적지 않는다. 명부에 없는 번호의 `label`은 "확인하지 못했어요"다. `status`·판정 값은 그대로다.

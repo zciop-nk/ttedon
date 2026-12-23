@@ -98,7 +98,15 @@ def pass_business_status(pass_id: str, request: Request, store: Store, as_of: da
     verdict = judge_status(lookup, None, day)
     status_val = lookup.status.value if lookup.status is not None else None
     label = STATUS_LABEL.get(status_val or "", "확인하지 못했어요")
-    if not lookup.ok:
+    if lookup.source == "fake":  # 실제 조회가 아니므로 국세청 이름으로 말하지 않는다
+        if not lookup.ok or status_val == "unregistered":
+            label = "확인하지 못했어요"
+            message = "아직 실제 조회를 하지 못했어요. 영업 여부는 국세청에서 확인해 주세요."
+        else:
+            message = (
+                f"연습용 명부에는 '{label}'으로 나와요. 실제 영업 여부는 국세청에서 확인해 주세요."
+            )
+    elif not lookup.ok:
         message = "국세청 조회가 안 돼요. 잠시 뒤 다시 볼게요."
     elif lookup.status is not None and lookup.status.value == "active":
         message = "국세청 기준으로 정상 영업 중이에요. 실제 운영은 센터에 다시 확인해 주세요."

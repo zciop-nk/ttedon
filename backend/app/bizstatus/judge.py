@@ -31,14 +31,22 @@ def judge_status(lookup: StatusLookup, notice_end_on: date | None, as_of: date) 
         return StatusVerdict(
             decision=Decision.HOLD,
             reason=ReasonCode.EXECUTION_FAILED,
-            message="국세청 조회가 안 돼요. 잠시 뒤 다시 볼게요.",
+            message=(
+                "사업자 상태를 조회하지 못했어요. 잠시 뒤 다시 볼게요."
+                if lookup.source == "fake"
+                else "국세청 조회가 안 돼요. 잠시 뒤 다시 볼게요."
+            ),
         )
     s = lookup.status
     if s is BizStatus.UNREGISTERED:
         return StatusVerdict(
             decision=Decision.HOLD,
             reason=ReasonCode.IMPACT_UNKNOWN,
-            message="국세청에 없는 번호예요. 번호를 다시 볼까요?",
+            message=(
+                "사업자 상태를 아직 실제로 조회하지 못했어요. 국세청에서 확인해 주세요."
+                if lookup.source == "fake"
+                else "국세청에 없는 번호예요. 번호를 다시 볼까요?"
+            ),
         )
 
     if notice_end_on is None:  # 공지 없이 조회만 한 경우

@@ -804,13 +804,15 @@ async def bizstatus(st: State, config: RunnableConfig) -> State:
     checklist = {
         ReasonCode.STATUS_CONFLICT: [
             "센터에 실제 운영 상태를 확인해 주세요",
-            "국세청 사업자 상태 조회 결과와 공지가 달라요. 공지 원문(캡처)을 남겨 두세요",
+            "사업자 상태 조회 결과와 공지가 달라요. 공지 원문(캡처)을 남겨 두세요",
         ],
         ReasonCode.EXECUTION_FAILED: [
             "사업자 상태를 조회하지 못했어요. 잠시 뒤 다시 시도하거나 센터에 확인해 주세요"
         ],
         ReasonCode.IMPACT_UNKNOWN: [
-            "국세청에 등록되지 않은 번호예요. 사업자번호를 다시 확인해 주세요",
+            "사업자 상태를 확인하지 못했어요. 국세청에서 확인해 주세요"
+            if lookup.source == "fake"
+            else "국세청에 등록되지 않은 번호예요. 사업자번호를 다시 확인해 주세요",
             "센터에 실제 운영 상태를 확인해 주세요",
         ],
     }.get(reason, [])

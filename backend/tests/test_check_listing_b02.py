@@ -226,3 +226,66 @@ def test_analyze_contract_listing_defaults_without_any_listing_signal():
     assert listing["missing"] == ["vendor", "amount", "remaining"]
     assert len(listing["asks"]) == 3
     assert listing["link_detected"] is False
+
+
+@pytest.mark.parametrize(
+    ("text", "amount", "fee"),
+    [
+        ("필라테스 30회권 양도합니다. 양도가 45만원, 양도비 5만원 별도", 450_000, 50_000),
+        ("양도비: 30,000원 (구매자 부담)\n가격: 150,000원", 150_000, 30_000),
+        ("가격 50만원 (양도비 5만원 포함)", 500_000, 50_000),
+        ("50만원에 양도합니다 양도비 5만원 판매자 부담", 500_000, 50_000),
+        ("45만원 양도비 5만원", 450_000, 50_000),
+        ("양도비 없음, 판매가 30만원", 300_000, None),
+        ("양도비 무료! 25만원에 넘겨요", 250_000, None),
+        ("정가 120만원 → 양도가 60만원", 600_000, None),
+        ("120만원에 결제했고 60만원에 양도해요. 양도비 3만원은 구매자 부담", 600_000, 30_000),
+        ("총 금액 120만원 / 양도 금액 60만원", 600_000, None),
+        ("회당 3만원, 총 45만원", 450_000, None),
+        ("보증금 5만원, 양도가 20만원", 200_000, None),
+        ("30만원 → 25만원 가격 내렸어요", 250_000, None),
+        ("가격\n45만5천원", 455_000, None),
+        ("가격 1백20만원", 1_200_000, None),
+        ("가격: 45만 5,000원", 455_000, None),
+        ("가격 1,200,000", 1_200_000, None),
+        # 정할 수 없으면 고르지 않고 묻는다
+        ("가격 50~60만원", None, None),
+        ("정가 120만원", None, None),
+        ("60만원 80만원", None, None),
+    ],
+)
+def test_price_and_fee_are_read_from_their_own_words(text, amount, fee):
+    out = build_listing(text)
+    assert (out["amount"], out["transfer_fee"]) == (amount, fee)
+    assert ("amount" in out["missing"]) is (amount is None)
+
+
+def test_parse_amount_text_mixed_units_and_ranges():
+    assert parse_amount_text("45만5천원") == 455_000
+    assert parse_amount_text("5천원") == 5_000
+    assert parse_amount_text("50~60만원") is None
+
+
+def test_filling_missing_fields_keeps_same_check_and_earlier_answers():
+    c = _guest()
+    body = _analyze(c, LISTING_NO_VENDOR_AMOUNT)
+    url = f"/api/check/{body['check_id']}/listing"
+    first = c.post(url, json={"vendor": "민지 필라테스"})
+    assert first.status_code == 200, first.text
+    assert first.json()["check_id"] == body["check_id"]
+    assert first.json()["listing"]["missing"] == ["amount"]
+
+    bad = c.post(url, json={"amount": "모르겠어요"}).json()["listing"]
+    assert bad["missing"] == ["amount"] and "amount" in bad["override_errors"]
+
+    done = c.post(url, json={"amount": "15만원"}).json()
+    assert done["listing"]["missing"] == [] and done["listing"]["amount"] == 150_000
+    assert done["listing"]["vendor"] == "민지 필라테스"
+    assert done["items"] == body["items"] and done["summary"] == body["summary"]
+    assert c.get(f"/api/check/{body['check_id']}").json()["listing"] == done["listing"]
+
+    # 적은 칸의 연락처는 가린다
+    assert "010-1234-5678" not in c.post(url, json={"vendor": "홍길동 010-1234-5678"}).text
+
+    # 남의 점검에는 채울 수 없다
+    assert _guest().post(url, json={"amount": "1만원"}).status_code == 404
