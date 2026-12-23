@@ -498,6 +498,7 @@ def _alert_view(row: dict[str, Any]) -> dict[str, Any]:
         "last_observed_price": row.get("last_observed_price"),
         "triggered_at": row.get("triggered_at"),
         "triggered_price": row.get("triggered_price"),
+        "sample_count": row.get("sample_count"),
         "notification_id": row.get("notification_id"),
     }
 
