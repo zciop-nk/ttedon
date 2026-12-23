@@ -52,7 +52,11 @@ def share_env(request):
         "event_log_registry": EventLogRegistry(pool),
         "oauth_provider": StubOAuthProvider(),
     }
-    values["sessions"].on_guest_expired = lambda ids: shares.delete_owned(session_ids=ids)
+    events = values["event_log_registry"]
+    events.clear()
+    values["sessions"].on_guest_expired = expired_hooks(
+        lambda ids: shares.delete_owned(session_ids=ids), events.delete_scopes
+    )
     old = {key: getattr(app.state, key, None) for key in values}
     for key, value in values.items():
         setattr(app.state, key, value)
@@ -62,6 +66,7 @@ def share_env(request):
         for key, value in old.items():
             setattr(app.state, key, value)
         shares.clear()
+        events.clear()
 
 
 def _guest() -> TestClient:
@@ -117,12 +122,25 @@ def _reply(token: str, tag: str):
     )
 
 
+def _event_dump() -> str:
+    """이벤트 로그에 남은 모든 값 (세션 번호·스트림·링크 주소·잔액)."""
+    log = app.state.event_log_registry
+    if log.pool is None:
+        return repr((log._last, log._events, log._idem))
+    with log.pool.connection() as conn:
+        rows = conn.execute("SELECT * FROM sse_events").fetchall()
+        return repr((rows, conn.execute("SELECT * FROM sse_streams").fetchall()))
+
+
 def _assert_gone(reg: LoanShareRegistry, token: str, tag: str, *leaks: str) -> None:
     for res in (_view(token), _reply(token, tag)):  # 같은 key 재전송으로도 내용이 나오지 않는다
         assert res.status_code == 404, res.text
     stored = json.dumps(reg.list_all(), ensure_ascii=False)
     for leaked in (token, f"{tag}별칭", f"{tag} 답장", *leaks):
         assert leaked not in stored, f"공유 링크 저장소에 {leaked!r}가 남았다"
+    events = _event_dump()
+    for leaked in (token, *leaks):
+        assert leaked not in events, f"이벤트 로그에 {leaked!r}가 남았다"
 
 
 @pytest.mark.parametrize("how", ["logout", "delete_session"])
@@ -136,6 +154,7 @@ def test_guest_ending_session_closes_own_links_only(share_env, how):
     )
     assert _reply(token, "내것").status_code == 200
     before = share_env.get(other_token)
+    assert token in _event_dump() and other_token in _event_dump()
 
     if how == "logout":
         assert guest.post("/api/auth/logout").status_code == 200
@@ -145,6 +164,7 @@ def test_guest_ending_session_closes_own_links_only(share_env, how):
     _assert_gone(share_env, token, "내것", sid)
     _assert_gone(share_env, open_token, "내것", sid)
     assert share_env.get(other_token) == before
+    assert other_token in _event_dump()
     assert _view(other_token).status_code == 200
 
 
@@ -237,6 +257,7 @@ def test_guest_links_follow_login_to_existing_account(share_env):
     before = share_env.get(other_token)
 
     _login(guest, "share-merge")  # 게스트 세션이 기존 계정 세션으로 합쳐진다
+    assert guest_sid not in _event_dump()
     assert _view(token).status_code == 200
     assert _reply(token, "로그인전").status_code == 200
     links = guest.get("/api/share/loan/links").json()["items"]
@@ -272,6 +293,41 @@ def test_update_does_not_bring_back_deleted_link(share_env):
     assert not worker.is_alive()
     assert share_env.get("t-race") is None
     assert share_env.update("t-race", lambda cur: cur) is None
+
+
+def test_reply_during_deletion_leaves_no_event(share_env, monkeypatch):
+    """상대가 답하는 사이 소유자가 지우면, 지운 뒤에 적힌 이벤트도 남지 않는다."""
+    guest = _guest()
+    sid, token = _sid(guest), _link(guest, "겹침별칭")
+    log = app.state.event_log_registry
+    append = log.append_event
+
+    def delete_then_append(**kw):
+        monkeypatch.setattr(log, "append_event", append)
+        assert guest.delete("/api/session").status_code == 204
+        return append(**kw)
+
+    monkeypatch.setattr(log, "append_event", delete_then_append)
+    assert _reply(token, "겹침").status_code == 404
+    assert token not in _event_dump() and sid not in _event_dump()
+
+
+def test_orphan_cleanup_removes_only_events_of_deleted_sessions(share_env):
+    if share_env.pool is None:
+        pytest.skip("메모리 저장소는 재시작하면 비어 있다")
+    gone, alive = _guest(), _guest()
+    gone_token, alive_token = _link(gone, "예전별칭"), _link(alive, "지금별칭")
+    app.state.sessions.drop(gone.cookies.get(COOKIE))  # 이벤트를 지우지 않던 예전 삭제
+    assert gone_token in _event_dump()
+    assert app.state.event_log_registry.delete_orphans() == 1
+    assert gone_token not in _event_dump() and alive_token in _event_dump()
+
+
+def test_app_wires_guest_expiry_to_event_log():
+    log = app.state.event_log_registry
+    log.append_event(scope_id="s-wired", stream_id="loan:x", event_type="share.loan.created")
+    app.state.sessions.on_guest_expired(["s-wired"])
+    assert log.list_events("s-wired", "loan:x") == []
 
 
 def test_app_wires_guest_expiry_to_share_registry():

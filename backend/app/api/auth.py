@@ -37,7 +37,14 @@ from app.market.registry import identities_of, purge_identities
 from app.session import COOKIE
 from app.support import service as support_service
 
-from .deps import Store, ingest_registry, market_registry, share_registry, support_registry
+from .deps import (
+    Store,
+    event_log_registry,
+    ingest_registry,
+    market_registry,
+    share_registry,
+    support_registry,
+)
 
 log = logging.getLogger(__name__)
 router = APIRouter(prefix="/api", tags=["auth"])
@@ -245,6 +252,12 @@ def _callback(request: Request, provider, name: str):
             )
         except Exception:
             log.exception("게스트 자동 수집 기록을 계정으로 옮기지 못했습니다")
+        try:
+            # 기존 계정에 합쳐지면 게스트 세션은 사라진다. 그 번호로 쌓인 이벤트는 아무도 못 읽는다
+            if reg.session_id_for_cookie(session_id) != guest_sid:
+                event_log_registry(request).delete_scopes([guest_sid])
+        except Exception:
+            log.exception("게스트 진행 이벤트를 지우지 못했습니다")
 
     s = get_settings()
     target = s.auth_success_redirect or f"{_base_url(request)}/api/me"
@@ -273,6 +286,8 @@ def logout(request: Request):
             check_service.purge_owned_shares(_check_registry(request), session_ids=[sid])
             # 자동 수집 토큰·이벤트·타임라인도 게스트 세션과 함께 버린다
             ingest_service.purge_owner(ingest_registry(request), session_ids=[sid])
+            # 차용 진행·공유 이벤트(링크 주소·잔액)도 지운다
+            event_log_registry(request).delete_scopes([sid])
         sessions.logout(sid)
     response = JSONResponse({"logged_out": True})
     _clear_cookie(response, COOKIE)
@@ -350,6 +365,7 @@ def delete_account(request: Request):
     - 장터(market_store)의 내 매물·희망·메시지는 지우고, 상대방의 거래 기록에서는 식별자를 뺀다
     - 문의·신고(support_store)는 접수 번호·분류·처리 상태·시각만 남기고 식별자와 내용을 지운다
     - 차용 공유 링크(loan_share_links)는 상대 별칭·답과 함께 지워 더 열리지 않는다
+    - 차용 진행·공유 이벤트 로그(sse_events)도 지운다. 링크 주소와 잔액이 들어 있다
     - 자동 수집(ingest)의 수신 토큰·이벤트·사람별 타임라인도 즉시 파기한다
     - 점검 공유 링크(check_registry의 share)도 즉시 지워 더 열리지 않는다 (S-16)
     - 음성 등록(F11-05) 문서는 세션 저장소와 함께 지워지고, 지운 개수를 응답에 남긴다
@@ -394,6 +410,8 @@ def delete_account(request: Request):
     ingest_purged = ingest_service.purge_owner(
         ingest_registry(request), user_ids=[result["user_id"]], session_ids=[data_sid]
     )
+    # 차용 진행·공유 이벤트(링크 주소·잔액)도 지운다
+    event_log_registry(request).delete_scopes([data_sid])
     from app.check import service as check_service
 
     check_shares = check_service.purge_owned_shares(

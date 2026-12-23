@@ -344,7 +344,7 @@ export default function PrivacyPage() {
               <li>
                 <strong>계정을 삭제하거나 세션을 지우면 바로 지워지는 것</strong>: 본인 세션 데이터, 계정
                 레코드(<code>users</code>·<code>oauth_accounts</code>), 로그인 토큰, 차용 확인 공유 링크와 점검
-                공유 링크(<code>/api/r/토큰</code>). 공유 링크는 삭제 즉시 404가 됩니다. 게스트 세션이 만료될 때도
+                공유 링크(<code>/api/r/토큰</code>), 차용 진행 기록(링크 주소·잔액). 공유 링크는 삭제 즉시 404가 됩니다. 게스트 세션이 만료될 때도
                 같은 공유 링크 정리를 하고, 비회원 점검의 임시 보관이 끝날 때도 그 점검의 공유 링크를 함께 지웁니다.
               </li>
               <li>

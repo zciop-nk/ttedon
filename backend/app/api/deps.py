@@ -3,6 +3,7 @@ from typing import Annotated
 from fastapi import Depends, HTTPException, Request
 
 from app.approval.store import InMemoryStore
+from app.events.event_log import EventLogRegistry
 from app.ingest.store import IngestRegistry
 from app.market.registry import MarketRegistry, MarketStore
 from app.session import COOKIE
@@ -47,6 +48,15 @@ def share_registry(request: Request) -> LoanShareRegistry:
     if reg is None:
         pool = getattr(request.app.state.sessions, "pool", None)
         reg = request.app.state.share_registry = LoanShareRegistry(pool)
+    return reg
+
+
+def event_log_registry(request: Request) -> EventLogRegistry:
+    """차용 진행·공유 이벤트 로그. 없으면 세션과 같은 pool로 만든다."""
+    reg = getattr(request.app.state, "event_log_registry", None)
+    if reg is None:
+        pool = getattr(request.app.state.sessions, "pool", None)
+        reg = request.app.state.event_log_registry = EventLogRegistry(pool)
     return reg
 
 
