@@ -161,6 +161,10 @@ _LOAN_PAST = (
 )
 _LOAN_FUTURE = ("갚을", "갚겠", "갚아", "돌려줄", "상환할", "기한")
 _LOAN_REQUEST = ("빌려", "빌릴", "빌려달")
+# 부탁하는 말만 본다. "빌려줘서 고마워", "빌려준 돈"은 이미 빌린 돈 이야기다
+_LOAN_ASK = re.compile(
+    r"빌려\s*(?:줘(?!서)|줄\s*(?:수|래)|달(?!라[던는고])|주(?:라|면|세|시|실))|빌릴\s*수"
+)
 _PAYMENT_WORDS = ("승인", "결제", "일시불", "할부", "청구", "정기결제", "카드")
 _VENDORS = (
     "헬스장",
@@ -206,11 +210,13 @@ def classify(text: str, base: date) -> Classification:
     if any(w in t for w in _LOAN_PAST) or ("보냈" in t and amount is not None):
         return Classification(LOAN, INTENT_LOAN_REPAYMENT, "loan_repayment", amount=amount)
     due = parse_due_date(t, base)
-    if due is not None and any(w in t for w in _LOAN_FUTURE):
+    # "50만원만 빌려줘, 10일에 갚을게"는 날짜가 있어도 새로 빌려 달라는 부탁이다
+    asking = bool(_LOAN_ASK.search(t))
+    if due is not None and not asking and any(w in t for w in _LOAN_FUTURE):
         return Classification(
             LOAN, INTENT_LOAN_DUE_UPDATE, "loan_due_update", amount=amount, due_on=due
         )
-    if any(w in t for w in _LOAN_REQUEST):
+    if asking or any(w in t for w in _LOAN_REQUEST):
         return Classification(LOAN, INTENT_LOAN_REQUEST, "loan_request", amount=amount, due_on=due)
     if amount is not None and (any(w in t for w in _PAYMENT_WORDS) or "이용권" in t):
         return Classification(

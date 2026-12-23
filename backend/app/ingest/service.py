@@ -5,6 +5,7 @@
 - 계정·세션·토큰이 지워지면 그 소유자의 토큰·이벤트·타임라인·중복표를 바로 파기한다.
 - 같은 external_id(또는 같은 내용)가 다시 오면 새로 쌓지 않고 기존 결과를 돌려준다.
 - 원문 텍스트는 저장하지 않는다. 마스킹한 근거 한 줄만 남긴다.
+- 보낸 사람 자리의 전화번호·이메일은 가린다. 돈과 상관없는 알림은 보낸 사람도 남기지 않는다.
 - 타임라인 업데이트는 자동, 답장·송금 같은 외부 동작은 하지 않는다(초안/승인 대기만).
 """
 
@@ -13,13 +14,14 @@ from __future__ import annotations
 import hashlib
 import secrets
 from datetime import UTC, datetime, timedelta
+from functools import wraps
 from typing import Any
 
 from app.approval.store import KST, new_id
 
 from . import timeline as timeline_mod
 from .classify import GENERAL_IGNORE, classify
-from .masking import EVIDENCE_MAX, clean_sender_name, mask_text, person_key
+from .masking import EVIDENCE_MAX, clean_sender_name, display_sender, mask_text, person_key
 from .store import COLLECTIONS, IngestRegistry
 
 DEFAULT_DAILY_LIMIT = 100
@@ -30,7 +32,9 @@ TOKEN_PREFIX = "tdi_"
 
 AUTO_EXECUTED = False
 NOTE = "기록과 타임라인 업데이트만 했어요. 답장·송금은 사용자가 승인하기 전에는 실행하지 않아요."
-IGNORED_NOTE = "돈과 상관없는 내용이라 기록하지 않았어요. 원문도 저장하지 않아요."
+IGNORED_NOTE = "돈과 상관없는 알림이에요. 보낸 사람과 내용은 저장하지 않고 받은 시각만 남겨요."
+# 메시지 번호도 시각도 없이 온 같은 내용은 이 시간 안이면 다시 보낸 것으로 본다
+RESEND_WINDOW = timedelta(minutes=10)
 
 
 class IngestError(Exception):
@@ -40,6 +44,17 @@ class IngestError(Exception):
         self.code = code
         self.detail = detail
         self.extra = extra
+
+
+def _locked(fn):
+    """읽고-고치고-쓰는 동안 다른 수신·폐기·파기가 끼어들지 못하게 한다."""
+
+    @wraps(fn)
+    def run(registry: IngestRegistry, *args: Any, **kwargs: Any):
+        with registry.lock:
+            return fn(registry, *args, **kwargs)
+
+    return run
 
 
 def _now() -> datetime:
@@ -159,6 +174,7 @@ def list_tokens(
     return rows
 
 
+@_locked
 def revoke_token(
     registry: IngestRegistry,
     *,
@@ -181,17 +197,21 @@ def revoke_token(
     raise IngestError(404, "token_not_found", "그 수신 토큰을 찾을 수 없어요")
 
 
-def authenticate(registry: IngestRegistry, raw_token: str | None) -> tuple[str, dict[str, Any]]:
-    """Bearer 토큰 → (해시 키, 토큰 레코드). 없거나 폐기됐으면 IngestError."""
-    if not raw_token or not raw_token.strip():
-        raise IngestError(401, "missing_ingest_token", "수신 토큰이 필요해요")
-    key = hash_token(raw_token.strip())
+def _live_token(registry: IngestRegistry, key: str) -> dict[str, Any]:
     rec = registry.get("token", key)
     if rec is None:
         raise IngestError(401, "invalid_ingest_token", "수신 토큰이 올바르지 않아요")
     if rec.get("revoked_at"):
         raise IngestError(401, "token_revoked", "폐기한 수신 토큰이에요")
-    return key, rec
+    return rec
+
+
+def authenticate(registry: IngestRegistry, raw_token: str | None) -> tuple[str, dict[str, Any]]:
+    """Bearer 토큰 → (해시 키, 토큰 레코드). 없거나 폐기됐으면 IngestError."""
+    if not raw_token or not raw_token.strip():
+        raise IngestError(401, "missing_ingest_token", "수신 토큰이 필요해요")
+    key = hash_token(raw_token.strip())
+    return key, _live_token(registry, key)
 
 
 def _retry_after_s(now: datetime) -> int:
@@ -208,14 +228,15 @@ def _dedupe_key(
     source: str,
     external_id: str | None,
     sender_name: str,
-    occurred: datetime,
+    occurred: datetime | None,
     raw_text: str,
 ) -> str:
     if external_id and external_id.strip():
         body = f"ext|{source}|{external_id.strip()}"
     else:
         digest = hashlib.sha256(raw_text.encode("utf-8")).hexdigest()
-        body = f"auto|{source}|{sender_name}|{occurred.astimezone(KST).isoformat()}|{digest}"
+        when = occurred.astimezone(KST).isoformat() if occurred else "unknown"
+        body = f"auto|{source}|{sender_name}|{when}|{digest}"
     return hashlib.sha256(f"{_owner_key(user_id, session_id)}|{body}".encode()).hexdigest()
 
 
@@ -238,6 +259,7 @@ def _public_event(event: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+@_locked
 def ingest_event(
     registry: IngestRegistry,
     *,
@@ -252,6 +274,8 @@ def ingest_event(
 ) -> tuple[int, dict[str, Any]]:
     """이벤트 하나를 받아 분류·마스킹·타임라인 반영 후 (HTTP 상태, 응답)을 돌려준다."""
     at = now or _now()
+    # 확인한 뒤 폐기되거나 지워졌을 수 있어 잠근 상태에서 다시 읽는다
+    token = _live_token(registry, token_key)
     owner_uid = token.get("owner_user_id")
     owner_sid = token["owner_session_id"]
     token_id = token["token_id"]
@@ -265,7 +289,7 @@ def ingest_event(
         source=source,
         external_id=external_id,
         sender_name=sender,
-        occurred=occurred,
+        occurred=occurred_at,
         raw_text=text,
     )
 
@@ -273,7 +297,10 @@ def ingest_event(
     hit = registry.get("dedupe", key)
     if hit is not None:
         existing = registry.get("event", hit.get("event_id", ""))
-        if existing is not None:
+        identified = bool(external_id and external_id.strip()) or occurred_at is not None
+        if existing is not None and (
+            identified or at - datetime.fromisoformat(existing["received_at"]) < RESEND_WINDOW
+        ):
             token["last_used_at"] = _iso(at)
             token["last_used_on"] = today
             token["last_source"] = source
@@ -285,7 +312,7 @@ def ingest_event(
                 "limit": token["daily_limit"],
             }
             return 200, result
-        registry.delete("dedupe", key)  # 이벤트가 없으면 중복표도 버린다
+        registry.delete("dedupe", key)  # 이벤트가 없거나 오래됐으면 새 이벤트로 받는다
 
     # 2) 토큰별 하루 한도
     used = _used_today(registry, token_id, today)
@@ -307,6 +334,8 @@ def ingest_event(
     timeline_id: str | None = None
     entry_id: str | None = None
     timeline_summary: dict[str, Any] | None = None
+    shown_sender = "" if cls.ignored else display_sender(sender)
+    shown_at = at if cls.ignored else occurred
 
     if not cls.ignored:
         pk = person_key(sender)
@@ -324,7 +353,7 @@ def ingest_event(
             event_id=event_id,
             category=cls.category,
             intent=cls.intent,
-            sender_name=sender,
+            sender_name=shown_sender,
             person_key=pk,
             amount=cls.amount,
             due_on=cls.due_on,
@@ -346,8 +375,8 @@ def ingest_event(
         "intent": cls.intent,
         "ignored": cls.ignored,
         "reason": cls.reason,
-        "sender_name": sender,
-        "occurred_at": _iso(occurred),
+        "sender_name": shown_sender,
+        "occurred_at": _iso(shown_at),
         "received_at": _iso(at),
         "extracted": {"amount": cls.amount, "due_on": cls.due_on, "vendor": cls.vendor},
         "masked_text": None if cls.ignored else evidence,
@@ -366,7 +395,7 @@ def ingest_event(
         "owner_session_id": owner_sid,
         "token_id": token_id,
         "source": source,
-        "sender_name": sender,
+        "sender_name": shown_sender,
         "category": cls.category,
         "intent": cls.intent,
         "ignored": cls.ignored,
@@ -420,6 +449,7 @@ def list_timelines(
 
 
 # --- 파기·승계 ---
+@_locked
 def purge_owner(
     registry: IngestRegistry,
     *,
@@ -435,6 +465,7 @@ def purge_owner(
     return counts
 
 
+@_locked
 def transfer_guest(
     registry: IngestRegistry, *, guest_session_id: str, user_id: str, session_id: str
 ) -> dict[str, int]:

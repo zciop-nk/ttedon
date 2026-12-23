@@ -122,6 +122,11 @@ def test_parse_due_date_relative_and_month_day():
         ("A필라테스 사정으로 12월 15일부로 운영을 종료합니다", REFUND_CLOSURE, "refund_closure"),
         ("KB국민카드 160,000원 환불 예정 안내", REFUND_CLOSURE, "refund_closure"),
         ("50만 원 빌려줄 수 있어?", LOAN, "loan_request"),
+        ("50만원만 빌려줘 다음 달 10일에 갚을게", LOAN, "loan_request"),
+        ("30만 원 빌려 주실 수 있어요? 25일까지 갚을게요", LOAN, "loan_request"),
+        ("빌려줘서 고마워 10일까지 갚을게", LOAN, "loan_due_update"),
+        ("빌려준 돈 15일까지 갚을게", LOAN, "loan_due_update"),
+        ("빌려달라던 50만 원 보냈어", LOAN, "loan_repayment"),
         ("다음 달 15일까지 갚을게", LOAN, "loan_due_update"),
         ("30만 원 보냈어", LOAN, "loan_repayment"),
         ("20만 원 입금했어", LOAN, "loan_repayment"),
@@ -479,3 +484,87 @@ def test_events_list_limit_validation(env):
     assert c.get("/api/ingest/events?limit=0").status_code == 422
     assert c.get("/api/ingest/events?limit=51").status_code == 422
     assert c.get("/api/ingest/events").json() == {"events": [], "count": 0}
+
+
+def test_loan_request_with_due_date_keeps_amount_and_date(env):
+    token = issue(guest())["token"]
+    loan = send(token, "50만원만 빌려줘 1월 10일에 갚을게").json()["timeline"]["loan"]
+    assert (loan["principal"], loan["balance"], loan["status"]) == (500_000, 500_000, "candidate")
+    assert loan["due_on"].endswith("-01-10")
+
+
+def test_sender_contact_is_hidden_but_people_stay_apart(env):
+    reg = env
+    c = guest()
+    token = issue(c)["token"]
+    ask = "50만 원 빌려줄 수 있어?"
+    send(token, ask, sender_name="010-0000-1234", external_id="p1")
+    send(token, "10만 원 보냈어", sender_name="+82 10 0000 1234", external_id="p2")
+    send(token, ask, sender_name="01011111234", external_id="p3")
+    send(token, ask, sender_name="fixture@example.com", external_id="p4")
+    rows = c.get("/api/ingest/timelines").json()["timelines"]
+    shown = sorted((t["sender_name"], t["loan"]["balance"]) for t in rows)
+    assert shown == [
+        ("***@example.com", 500_000),
+        ("번호 끝 1234", 400_000),
+        ("번호 끝 1234", 500_000),
+    ]
+    stored = json.dumps([reg.list(k) for k in ("event", "timeline", "dedupe")], ensure_ascii=False)
+    for secret in ("0000-1234", "0000 1234", "00001234", "11111234", "fixture@"):
+        assert secret not in stored
+
+
+def test_ignored_event_keeps_no_sender(env):
+    reg = env
+    c = guest()
+    token = issue(c)["token"]
+    when = "2026-12-01T03:04:05+09:00"
+    body = send(token, "오늘 저녁 뭐 먹을까", sender_name="홍길동", occurred_at=when).json()
+    assert body["ignored"] is True and body["sender_name"] == ""
+    stored = json.dumps(reg.list("event"), ensure_ascii=False)
+    assert "홍길동" not in stored and "03:04:05" not in stored
+    assert c.get("/api/ingest/tokens").json()["tokens"][0]["used_today"] == 1
+
+
+def test_resend_without_id_or_time_counts_once(env):
+    from datetime import datetime, timedelta
+
+    from app.ingest import service
+
+    reg = env
+    c = guest()
+    token = issue(c)["token"]
+    send(token, "50만 원 빌려줄 수 있어?")
+    assert send(token, "20만 원 갚았어").status_code == 201
+    again = send(token, "20만 원 갚았어")
+    assert again.status_code == 200 and again.json()["duplicate"] is True
+    [row] = c.get("/api/ingest/timelines").json()["timelines"]
+    assert row["loan"]["balance"] == 300_000
+
+    # 시간이 지나 같은 말이 또 오면 새로 갚은 것으로 받는다
+    key, rec = service.authenticate(reg, token)
+    status, later = service.ingest_event(
+        reg,
+        token_key=key,
+        token=rec,
+        source="ios_sms",
+        sender_name="김민수",
+        text="20만 원 갚았어",
+        now=datetime.now().astimezone() + timedelta(minutes=11),
+    )
+    assert status == 201 and later["timeline"]["loan"]["balance"] == 100_000
+
+
+def test_event_does_not_revive_token_revoked_after_check(env):
+    from app.ingest import service
+
+    reg = env
+    c = guest()
+    made = issue(c)
+    key, rec = service.authenticate(reg, made["token"])
+    assert c.delete(f"/api/ingest/tokens/{made['token_id']}").status_code == 200
+    with pytest.raises(service.IngestError):
+        service.ingest_event(
+            reg, token_key=key, token=rec, source="ios_sms", sender_name="김민수", text="안녕"
+        )
+    assert reg.get("token", key)["revoked_at"]
