@@ -692,3 +692,31 @@ def test_bundle_zip_includes_intake_full_text():
     text = zf.read(ev_file).decode("utf-8")
     assert "영수증 원문 전체" in text and "2,400,000원" in text
     assert "휴회" not in text
+
+
+def test_bundle_and_search_hide_contact_details():
+    """직접 적은 증빙은 짧아도 가린다. 예전에 가리지 않고 저장한 기록도 내보낼 때 가린다."""
+    phone, account = "010-0000-1234", "110-000-456789"
+    store = InMemoryStore()
+    item = ev.register_evidence(
+        store,
+        filename=f"영수증_{phone}_01000001234.jpg",
+        text=f"환불 문의 {phone} 계좌 {account}",
+        kind="receipt",
+    )
+    old = ev.register_evidence(store, filename="예전 기록.jpg", text="예전 문의", kind="sms")
+    _v, row = store.get_doc(ev.EVIDENCE, old["evidence_id"])
+    row = {**row, "filename": f"{phone}_예전.jpg", "text_excerpt": f"예전 문의 {phone} {account}"}
+    store.put_doc(ev.EVIDENCE, old["evidence_id"], row)
+
+    ids = [item["evidence_id"], old["evidence_id"]]
+    made = bundle.create_bundle(store, evidence_ids=ids, title=f"문의 묶음 {phone}")
+    raw, _name = bundle.build_zip(store, made["bundle_id"])
+    with zipfile.ZipFile(io.BytesIO(raw)) as zf:
+        zipped = "\n".join(zf.namelist()) + "".join(zf.read(n).decode() for n in zf.namelist())
+    found = search.search_evidence(store, "문의")
+    assert len(found["items"]) == 2
+    for out in (str(item), str(made), zipped, str(found)):
+        assert "문의" in out
+        for secret in (phone, account, "01000001234"):
+            assert secret not in out

@@ -591,8 +591,10 @@ def test_vendor_master_filters_and_business_status(env):
     assert c.get("/api/market/vendors", params={"district": "강남구"}).json()["count"] == 0
 
 
-def test_affiliate_label_forced_hidden_excluded_and_price_sort(env):
+def test_affiliate_label_forced_hidden_excluded_and_price_sort(env, monkeypatch):
+    monkeypatch.setattr(get_settings(), "usage_admin_token", "test-admin-token")
     c = _guest()
+    c.headers["x-admin-token"] = "test-admin-token"
     c.post("/api/market/listings", json=_listing_payload(price=700_000))
 
     # 제휴 라벨 없는 링크 → 차단

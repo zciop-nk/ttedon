@@ -110,7 +110,13 @@ def _has_search_text(store, evidence_id: str) -> bool:
 
 
 def _full_item_text(store, item: dict[str, Any]) -> tuple[str, str]:
-    """원문 텍스트와 출처. 업로드 원문 → 수동 증빙 전문 → 300자 요약 순으로 고른다."""
+    """원문 텍스트와 출처. 예전에 가리지 않고 저장한 기록도 있어 내보낼 때 다시 가린다."""
+    text, source = _stored_item_text(store, item)
+    return _masked(text), source
+
+
+def _stored_item_text(store, item: dict[str, Any]) -> tuple[str, str]:
+    """업로드 원문 → 수동 증빙 전문 → 300자 요약 순으로 고른다."""
     text, source = _item_text(store, item)
     if source == "full_text":
         return text, source
@@ -223,9 +229,10 @@ def _case_summary_text(store, case) -> str:
 
 def _manifest_item(store, item: dict[str, Any], index: int) -> tuple[dict[str, Any], str, str]:
     text, text_source = _full_item_text(store, item)
+    filename = ocr_guard.mask_filename(item.get("filename"))
     kind = str(item.get("kind") or "contract")
     fallback = f"{kind}_{item.get('evidence_id')}.txt"
-    base = _safe_name(item.get("filename"), fallback)
+    base = _safe_name(filename, fallback)
     base = re.sub(r"\.(pdf|jpe?g|png|webp|gif|heic|docx?|xlsx?|txt)$", "", base, flags=re.I)
     name = f"evidence/{index:02d}_{base}_{item.get('evidence_id')}.txt"
     entry = {
@@ -233,7 +240,7 @@ def _manifest_item(store, item: dict[str, Any], index: int) -> tuple[dict[str, A
         "evidence_id": item.get("evidence_id"),
         "kind": kind,
         "kind_label": KIND_LABEL.get(kind, kind),
-        "filename": item.get("filename"),
+        "filename": filename,
         "source": item.get("source"),
         "status": item.get("status"),
         "status_label": STATUS_LABEL.get(str(item.get("status")), str(item.get("status"))),
@@ -254,7 +261,9 @@ def _manifest_item(store, item: dict[str, Any], index: int) -> tuple[dict[str, A
 def _item_body(entry: dict[str, Any], item: dict[str, Any], text: str, text_source: str) -> str:
     ident = item.get("identifiers") or {}
     ident_lines = [
-        f"- {key}: {ident.get(key)}" for key in sorted(ident) if ident.get(key) is not None
+        f"- {key}: {_masked(str(ident.get(key)))}"
+        for key in sorted(ident)
+        if ident.get(key) is not None
     ]
     lines = [
         "[증빙]",
@@ -276,7 +285,7 @@ def _item_body(entry: dict[str, Any], item: dict[str, Any], text: str, text_sour
     if conflicts:
         lines.append("")
         lines.append("[이용권과 다른 부분]")
-        lines.extend(f"- {c.get('message') or c.get('field')}" for c in conflicts)
+        lines.extend(f"- {_masked(c.get('message') or c.get('field'))}" for c in conflicts)
     lines.append("")
     lines.append("[원문 또는 저장된 요약]")
     lines.append(
@@ -341,7 +350,7 @@ def create_bundle(
             "scope_label": SCOPE_LABEL[scope],
             "pass_id": resolved_pass,
             "case_id": case_id,
-            "title": (title or "").strip()[:120] or default_title,
+            "title": _masked((title or "").strip()[:120] or default_title),
             "filename": f"ttedon-evidence-{bundle_id}.zip",
             "item_count": len(entries),
             "items": entries,

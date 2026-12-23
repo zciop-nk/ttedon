@@ -93,6 +93,19 @@ def mask_pii(text: str) -> tuple[str, list[dict[str, Any]]]:
     return out, masks
 
 
+_NAME_PHONE = re.compile(
+    rf"(?<!\d)01[016789](?:{_DASH}|[ ._])?\d{{3,4}}(?:{_DASH}|[ ._])?\d{{4}}(?!\d)"
+)
+
+
+def mask_filename(name: str | None) -> str | None:
+    """파일 이름의 개인정보를 가린다. 이름은 밑줄로 이어 붙이는 일이 많아 밑줄 단위로도 본다."""
+    if not name:
+        return name
+    out = _NAME_PHONE.sub("***-****-****", str(name))
+    return "_".join(mask_pii(part)[0] for part in out.split("_"))
+
+
 def scan_pii(text: str) -> list[str]:
     """아직 남아 있는 개인정보 패턴 종류. 마스킹 검증(fail-closed)에 쓴다."""
     if not text:

@@ -43,6 +43,7 @@ def _guest() -> TestClient:
 def _offer(c: TestClient, *, hidden: bool = False, title: str = "필라테스 20회 체험권"):
     r = c.post(
         "/api/market/partner-offers",
+        headers={"x-admin-token": "test-admin-token"},
         json={
             "vendor_name": "연남 필라테스",
             "title": title,
@@ -100,7 +101,7 @@ def test_partner_clicks_are_recorded_and_deduplicated_per_visitor_and_day(partne
     stats = viewer.get(f"/api/market/partner-offers/{offer['offer_id']}/stats").json()
     assert stats["clicks"] == 2 and stats["unique_click_visitors"] == 2
     assert stats["bookings"] == 0 and stats["conversion_rate"] == 0.0
-    assert stats["last_click_at"] and len(stats["events"]) == 2
+    assert stats["last_click_at"] and "events" not in stats
 
     # 없는 제휴 항목은 404, 알 수 없는 필드는 422
     missing = viewer.post("/api/market/partner-offers/pof-nope/clicks", json={})
@@ -136,3 +137,35 @@ def test_partner_bookings_count_conversion_and_respect_idempotency(partner_env):
     hidden = _offer(owner, hidden=True)
     blocked = viewer.post(f"/api/market/partner-offers/{hidden['offer_id']}/clicks", json={})
     assert blocked.status_code == 404
+
+
+def test_only_admin_can_register_partner_offer(partner_env, monkeypatch):
+    guest = _guest()
+    body = {"vendor_name": "가짜", "title": "t", "industry": "헬스", "region": "강남구", "price": 0}
+    url = "/api/market/partner-offers"
+    assert guest.post(url, json=body).status_code == 403
+    assert guest.post(url, json=body, headers={"x-admin-token": "wrong"}).status_code == 403
+    monkeypatch.setattr(get_settings(), "usage_admin_token", "")
+    assert guest.post(url, json=body, headers={"x-admin-token": ""}).status_code == 503
+    assert guest.get(url).json()["count"] == 0
+
+
+def test_booking_note_stays_private_and_is_erased_with_my_data(partner_env):
+    owner, booker, other = _guest(), _guest(), _guest()
+    oid = _offer(owner)["offer_id"]
+    book = f"/api/market/partner-offers/{oid}/bookings"
+    key = {"visitor_id": "v-1", "idempotency_key": "bk-1"}
+    mine = booker.post(book, json={**key, "note": "토요일 010-0000-0000"}).json()
+    assert mine["note"].startswith("토요일") and "0000" not in mine["note"]
+    assert "owner_id" not in mine
+
+    assert "토요일" not in other.get(f"/api/market/partner-offers/{oid}/stats").text
+    assert other.post(book, json=key).json()["note"] is None
+    assert booker.post(book, json=key).json()["note"] == mine["note"]
+
+    assert booker.delete("/api/session").status_code < 300
+    [(_key, row)] = partner_env.list("market_partner_event")
+    assert (row["note"], row["owner_id"], row["idempotency_key"]) == (None, None, None)
+    assert row["visitor_id"] != "v-1"
+    stats = other.get(f"/api/market/partner-offers/{oid}/stats").json()
+    assert stats["bookings"] == 1  # 건수는 남는다

@@ -59,6 +59,7 @@ from app.schemas.personal import (
     Tone,
 )
 
+INTEREST_TOTAL = "loan_interest_total"  # 둘이 정한 이자 총액 (공유 스키마 밖의 문서)
 OWNER = "me"  # 세션 하나 = 사용자 한 명. 요청 본문의 owner는 받지 않는다
 
 LOAN, PREF, CASE, STATE, SEEN, ART, OUTBOX = (
@@ -207,6 +208,63 @@ def _declined_cycle(store, loan: LoanAgreement) -> bool:
     return _cycle(loan) in _state(store, loan.loan_id)["declined"]
 
 
+def interest_total(store, loan: LoanAgreement) -> int | None:
+    """받기로 한 이자 총액. 무이자면 0. 둘이 적은 금액 → 분할 계획 합계 순. 없으면 None (추정 금지).
+
+    적은 금액은 그때의 원금·상환일·이자 조건에만 맞는다. 조건이 바뀌면 쓰지 않는다.
+    """
+    if loan.interest.kind is InterestKind.NONE_EXPLICIT:
+        return 0
+    if loan.interest.kind is not InterestKind.AGREED or None in (loan.principal, loan.due_on):
+        return None
+    hit = store.get_doc(INTEREST_TOTAL, loan.loan_id)
+    if hit and hit[1]["basis"] == _interest_basis(loan):
+        return hit[1]["amount"]
+    if loan.installment_count is None:
+        return None
+    return installment_plan_for(store, loan.loan_id, loan=loan)["total_interest"]
+
+
+def _interest_basis(loan: LoanAgreement) -> dict:
+    keep = {"principal", "due_on", "interest", "installment_count"}
+    return loan.model_dump(mode="json", include=keep)
+
+
+def _interest_paid(loan: LoanAgreement) -> int:
+    return sum(
+        r.interest_applied or 0 for r in loan.repayments if r.status is RepaymentStatus.CONFIRMED
+    )
+
+
+def interest_left(store, loan: LoanAgreement) -> int | None:
+    """아직 받지 않은 이자. 총액을 모르면 None."""
+    total = interest_total(store, loan)
+    return None if total is None else total - _interest_paid(loan)
+
+
+def set_interest_total(store, loan_id: str, amount: int, expected: int) -> dict:
+    """둘이 정한 이자 총액을 적는다. 받을 돈이 달라지면 조건 버전을 올려 옛 확인을 무효로 한다."""
+    with store.lock:
+        loan = get_loan(store, loan_id)
+        if expected != loan.terms_version:
+            raise LoanError(409, "stale", "약속 조건이 그새 바뀌었어요. 새로고침해 주세요")
+        if loan.status is LoanStatus.COMPLETED:
+            raise LoanError(409, "completed", "완료된 약속은 바꿀 수 없어요")
+        if loan.interest.kind is not InterestKind.AGREED or None in (loan.principal, loan.due_on):
+            raise LoanError(422, "invalid_terms", "금액·상환일·이자율을 먼저 정해 주세요")
+        if amount < _interest_paid(loan):
+            raise LoanError(422, "invalid_terms", "이미 기록한 이자보다 적게 정할 수 없어요")
+        if amount != interest_total(store, loan):
+            store.put_doc(
+                INTEREST_TOTAL, loan_id, {"basis": _interest_basis(loan), "amount": amount}
+            )
+            if loan.status is LoanStatus.ACTIVE:
+                _invalidate_open(store, loan_id)
+                loan = loan.model_copy(update={"terms_version": loan.terms_version + 1})
+                _save_loan(store, loan)
+        return view(store, loan)
+
+
 def view(store, loan: LoanAgreement) -> dict:
     pref = get_pref(store, loan.loan_id)
     return {
@@ -218,6 +276,9 @@ def view(store, loan: LoanAgreement) -> dict:
             "hash": snapshot_hash(loan),
         },
         "preference": _pref_view(pref),
+        # 이자 총액과 남은 이자 (F05-03). 정해지지 않았으면 None
+        "interest_total": interest_total(store, loan),
+        "interest_remaining": interest_left(store, loan),
         # 이번 기한 주기를 거절했으면 홈 활성 카드에서 빠진다 (기록·선호는 그대로)
         "deadline_declined": _declined_cycle(store, loan),
     }
@@ -401,6 +462,20 @@ def update_terms(store, loan_id: str, req: dict) -> dict:
         changed = any(getattr(loan, k) != v for k, v in upd.items())
         if not changed:
             raise LoanError(422, "no_change", "바뀐 조건이 없어요")
+        # 이미 확인한 상환과 어긋나는 조건으로는 바꾸지 않는다 (잔액이 0보다 작아지는 일 방지)
+        paid = loan.confirmed_principal_paid()
+        if "principal" in upd and upd["principal"] < paid:
+            raise LoanError(
+                422, "invalid_terms", f"이미 갚은 원금 {paid:,}원보다 적게 바꿀 수 없어요"
+            )
+        if (
+            "interest" in upd
+            and upd["interest"].kind is not InterestKind.AGREED
+            and _interest_paid(loan)
+        ):
+            raise LoanError(
+                422, "invalid_terms", "이자로 기록한 상환이 있어요. 그 기록을 먼저 취소해 주세요"
+            )
         was_active = loan.status is LoanStatus.ACTIVE
         if was_active:
             upd["terms_version"] = loan.terms_version + 1  # 알림·확인은 새 버전 기준으로 다시
@@ -513,7 +588,7 @@ def _build_installment_plan(
         "total_amount": (principal + total_interest) if interest_known else None,
         "paid_count": len(paid_rows),
         "paid_principal": sum(r["principal"] for r in paid_rows),
-        "remaining_principal": remaining,
+        "remaining_principal": principal - sum(r["principal"] for r in paid_rows),
         "basis": {
             "principal_split": "원금 ÷ 회차, 나머지는 앞 회차에 1원씩",
             "due_dates": "마지막 회차 = 상환일, 앞 회차는 한 달 간격",
@@ -552,9 +627,11 @@ def preview_installment_plan(req: dict) -> dict:
     )
 
 
-def installment_plan_for(store, loan_id: str, *, as_of: date | None = None) -> dict:
+def installment_plan_for(
+    store, loan_id: str, *, as_of: date | None = None, loan: LoanAgreement | None = None
+) -> dict:
     """저장한 약속의 분할 상환 계획 + 기록된 회차 (GET /api/loans/{id}/installment-plan)."""
-    loan = get_loan(store, loan_id)
+    loan = loan or get_loan(store, loan_id)  # 저장 전인 약속은 넘겨받은 값으로 계산한다
     if loan.installment_count is None:
         raise LoanError(422, "no_installment_plan", "분할 상환으로 정하지 않은 약속이에요")
     if loan.principal is None or loan.due_on is None:
@@ -1153,7 +1230,7 @@ def _repayment_plan(store, loan: LoanAgreement, previously_completed: bool) -> P
     confirmations = [
         LoanConfirmation.model_validate(c) for c in _state(store, loan.loan_id)["confirmations"]
     ]
-    interest = 0 if loan.interest.kind is InterestKind.NONE_EXPLICIT else None
+    interest = interest_left(store, loan)
     return evaluate_repayment_snapshot(
         loan,
         confirmations,
@@ -1170,7 +1247,10 @@ def _emit_balance_done(store, result: dict) -> None:
     if not case_id:
         return
     bal = result.get("balance")
-    detail = f"남은 금액 {bal:,}원" if isinstance(bal, int) else ""
+    # 이자가 있는 약속의 balance는 원금만이라 '남은 금액'이라고 하지 않는다
+    agreed = result["loan"]["interest"]["kind"] == InterestKind.AGREED
+    name = "남은 원금" if agreed else "남은 금액"
+    detail = f"{name} {bal:,}원" if isinstance(bal, int) else ""
     store.emit(case_id, ProgressStep.BALANCE_DONE, detail)
 
 
@@ -1196,6 +1276,14 @@ def add_repayment(store, loan_id: str, req: dict) -> dict:
             p, i = amount, 0  # 무이자 명시면 전액 원금
         if p is not None and i is not None and p + i != amount:
             return _amount_conflict(store, loan, req, p, i)
+        rest = interest_left(store, loan)
+        if i and rest is not None and i > rest:
+            raise LoanError(
+                422,
+                "interest_overpaid",
+                f"남은 이자 {max(rest, 0):,}원보다 많은 금액은 이자로 기록할 수 없어요. "
+                "이자 총액이 달라졌으면 먼저 고쳐 주세요",
+            )
         installment_no = req.get("installment_no")
         if installment_no is not None:
             in_range = loan.installment_count is not None and (

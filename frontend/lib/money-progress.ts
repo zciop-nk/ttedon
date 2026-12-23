@@ -44,10 +44,12 @@ export function loanProgress(v: LoanView): MoneyProgress {
   const rp = v.repayment_progress;
   const got = int(rp?.confirmed_principal_paid) ?? (total != null && remaining != null && remaining <= total ? total - remaining : null);
   const done = v.loan.status === "completed";
+  // 원금을 다 받아도 이자가 남았거나 얼마인지 모르면 아직 양쪽 확인 단계가 아니에요.
+  const raw = stateOf(total, got, done), owesInterest = v.loan.interest?.kind === "agreed" && v.interest_remaining !== 0;
   return { total, confirmed_received: got, remaining, amount_kind: "loan_principal", currency: "KRW",
     evidence_status: done ? "both_confirmed" : v.loan.repayments.some(active) ? "self_reported" : "none",
     next_check_at: done ? null : (rp?.next_check_on ?? v.loan.due_on), pct: int(rp?.progress_pct), version: v.repayment_snapshot?.version ?? null,
-    state: total != null && remaining != null && remaining > total ? "error" : stateOf(total, got, done) };
+    state: total != null && remaining != null && remaining > total ? "error" : raw === "checking" && owesInterest ? "partial" : raw };
 }
 
 export const PROGRESS_LABEL: Record<ProgressState, string> = {

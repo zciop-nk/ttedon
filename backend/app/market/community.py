@@ -27,6 +27,7 @@ from typing import Any
 from pydantic import AliasChoices, BaseModel, ConfigDict, Field
 
 from app.approval.store import new_id
+from app.p0b import ocr_guard
 from app.v15.common import as_date, now_kst
 
 from .registry import PARTNER_EVENT, PARTNER_OFFER
@@ -1009,7 +1010,7 @@ def record_partner_event(
         registry = store.registry
         existing = registry.get(PARTNER_EVENT, event_id)
         if existing is not None:
-            return {**existing, "created": False, "duplicate": True}
+            return {**_event_view(store, existing), "created": False, "duplicate": True}
         doc = {
             "event_id": event_id,
             "offer_id": offer_id,
@@ -1019,15 +1020,25 @@ def record_partner_event(
             "title": offer.get("title"),
             "is_affiliate": bool(offer.get("is_affiliate")),
             "affiliate_label": offer.get("affiliate_label"),
+            # 계정·내 데이터 삭제 때 이 사람의 기록을 찾아 지우려고 남긴다. 응답에는 넣지 않는다
+            "owner_id": getattr(store, "me", None),
             "visitor_id": visitor,
             "source": src,
             "idempotency_key": key,
-            "note": (note or "").strip()[:200] or None,
+            "note": ocr_guard.mask_pii((note or "").strip()[:200])[0] or None,
             "at": at,
             "day": day,
         }
         registry.put(PARTNER_EVENT, event_id, doc)
-    return {**doc, "created": True, "duplicate": False}
+    return {**_event_view(store, doc), "created": True, "duplicate": False}
+
+
+def _event_view(store, doc: dict[str, Any]) -> dict[str, Any]:
+    """기록한 사람에게 돌려주는 모양. 다른 사람이 같은 키로 불러도 메모는 보여 주지 않는다."""
+    out = {k: v for k, v in doc.items() if k != "owner_id"}
+    if doc.get("owner_id") is None or not store.is_mine(doc):
+        out["note"] = None
+    return out
 
 
 def _partner_events_for(registry, offer_id: str | None = None) -> list[dict[str, Any]]:
@@ -1054,7 +1065,7 @@ def _stats_view(rows: list[dict[str, Any]]) -> dict[str, Any]:
 
 
 def partner_offer_stats(store, offer_id: str) -> dict[str, Any]:
-    """제휴 항목 1건의 클릭·예약 수·전환율."""
+    """제휴 항목 1건의 클릭·예약 수·전환율. 누구나 보므로 합계만 주고 개별 기록은 넣지 않는다."""
     offer = _partner_offer(store, offer_id)
     rows = _partner_events_for(store.registry, offer_id)
     return {
@@ -1064,7 +1075,6 @@ def partner_offer_stats(store, offer_id: str) -> dict[str, Any]:
         "is_affiliate": bool(offer.get("is_affiliate")),
         "affiliate_label": offer.get("affiliate_label"),
         **_stats_view(rows),
-        "events": rows[-20:],
         "note": "클릭은 같은 방문자·출처·날(하루) 1건, 예약은 같은 방문자·멱등키 1건으로 합쳐요",
     }
 

@@ -462,17 +462,19 @@ function PricesView({ data }: { data: MarketPrices }) {
                     </tr>
                   </thead>
                   <tbody>
-                    <tr>
-                      <td className="v2-table__head">
-                        <span className="v2-cellmain">1회당 가격</span>
-                        <span className="v2-cellsub">표본 {g.price_per_session.sample_count}건</span>
-                      </td>
-                      <td className="v2-num" data-label="중앙값 (회당)">
-                        <span className="v2-num">{formatKrw(g.price_per_session.median)}</span>
-                        <span className="v2-cellsub">/회</span>
-                      </td>
-                      <td data-label="범위 (회당)">{rangeText(g.price_per_session.min, g.price_per_session.max)}</td>
-                    </tr>
+                    {([["1회당 가격", "회당", "/회", g.price_per_session], ["하루 가격", "하루", "/일", g.price_per_day]] as const).map(([label, unit, suffix, stats]) => stats && (
+                      <tr key={label}>
+                        <td className="v2-table__head">
+                          <span className="v2-cellmain">{label}</span>
+                          <span className="v2-cellsub">표본 {stats.sample_count}건</span>
+                        </td>
+                        <td className="v2-num" data-label={`중앙값 (${unit})`}>
+                          <span className="v2-num">{formatKrw(stats.median)}</span>
+                          <span className="v2-cellsub">{suffix}</span>
+                        </td>
+                        <td data-label={`범위 (${unit})`}>{rangeText(stats.min, stats.max)}</td>
+                      </tr>
+                    ))}
                     <tr>
                       <td className="v2-table__head">
                         <span className="v2-cellmain">희망가 총액</span>

@@ -67,7 +67,7 @@ def _role_label(loan: Any) -> str:
     return "빌려준 돈" if loan.role is LoanRole.LENDER else "빌린 돈"
 
 
-def _loan_face(loan: Any) -> dict[str, Any]:
+def _loan_face(store: Any, loan: Any) -> dict[str, Any]:
     return {
         "loan_id": loan.loan_id,
         "role": loan.role.value,
@@ -75,6 +75,10 @@ def _loan_face(loan: Any) -> dict[str, Any]:
         "counterparty_ref": _mask(loan.counterparty_ref),
         "principal": loan.principal,
         "balance": loan_service.balance(loan),
+        # 상대가 이자까지 보고 확인하게 한다. 총액을 정하지 않았으면 None
+        "interest_kind": loan.interest.kind.value,
+        "interest_total": loan_service.interest_total(store, loan),
+        "interest_remaining": loan_service.interest_left(store, loan),
         "due_on": loan.due_on.isoformat() if loan.due_on else None,
         "status": loan.status.value,
         "terms_version": loan.terms_version,
@@ -177,7 +181,7 @@ def create_share_link(
         "expires_in_hours": int(expires_in_hours),
         "views": 0,
         "message": {"title": title, "body": body},
-        "loan": _loan_face(loan),
+        "loan": _loan_face(store, loan),
         "snapshot": _snapshot(loan),
         "response": None,
         "responses": [],
@@ -339,7 +343,7 @@ def respond_share(
     if action == "request_change" and not (message or proposed):
         raise ShareError(422, "empty_request", "수정 요청 내용이나 제안 날짜를 적어 주세요")
 
-    before = _loan_face(loan)
+    before = _loan_face(store, loan)
     sync: dict[str, Any] = {
         "status": "recorded_only",
         "loan_id": loan.loan_id,
@@ -393,7 +397,7 @@ def respond_share(
         terms_version=updated_loan.terms_version,
         repayment_version=updated_loan.repayment_version,
         synced_at=moment.isoformat(),
-        after=_loan_face(updated_loan),
+        after=_loan_face(store, updated_loan),
     )
     response = {
         "response_id": new_id("shr"),

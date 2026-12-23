@@ -710,10 +710,11 @@ export type MarketPriceGroup = {
   region: string;
   industry: string;
   sample_count: number;
-  price_per_session: MarketStats;
+  /** 횟수가 적힌 매물이 하나도 없으면 null이에요. */
+  price_per_session: MarketStats | null;
+  /** 만료일이 적힌 매물이 하나도 없으면 null이에요. */
+  price_per_day: MarketStats | null;
   asking_price: MarketStats;
-  median_price_per_session: number;
-  range_price_per_session: { min: number; max: number };
   basis?: string | null;
 };
 
@@ -1052,7 +1053,6 @@ export type PartnerStats = {
   conversion_rate?: number | null;
   last_click_at?: string | null;
   last_booking_at?: string | null;
-  events?: { event_id?: string; event_type?: string; at?: string | null; note?: string | null }[];
 };
 
 /* ── B18·B09·B10 관리자 운영 분석 ── */
@@ -2023,18 +2023,15 @@ function parsePriceGroup(v: unknown): MarketPriceGroup {
   if (!isObj(v) || typeof v.region !== "string" || typeof v.industry !== "string" || typeof v.sample_count !== "number") {
     invalid("지역 시세");
   }
-  const per = parseStats(v.price_per_session);
   const total = parseStats(v.asking_price);
-  const range = isObj(v.range_price_per_session) ? v.range_price_per_session : null;
-  if (!per || !total || !range || typeof range.min !== "number" || typeof range.max !== "number") invalid("지역 시세");
+  if (!total) invalid("지역 시세");
   return {
     region: v.region,
     industry: v.industry,
     sample_count: v.sample_count,
-    price_per_session: per,
+    price_per_session: parseStats(v.price_per_session),
+    price_per_day: parseStats(v.price_per_day),
     asking_price: total,
-    median_price_per_session: typeof v.median_price_per_session === "number" ? v.median_price_per_session : per.median,
-    range_price_per_session: { min: range.min, max: range.max },
     basis: optStr(v.basis),
   };
 }
@@ -2411,14 +2408,6 @@ function parsePartnerStats(data: unknown): PartnerStats {
     conversion_rate: optNum(data.conversion_rate),
     last_click_at: optStr(data.last_click_at),
     last_booking_at: optStr(data.last_booking_at),
-    events: Array.isArray(data.events)
-      ? data.events.filter(isObj).map((e) => ({
-          event_id: optStr(e.event_id) ?? undefined,
-          event_type: optStr(e.event_type) ?? undefined,
-          at: optStr(e.at),
-          note: optStr(e.note),
-        }))
-      : [],
   };
 }
 

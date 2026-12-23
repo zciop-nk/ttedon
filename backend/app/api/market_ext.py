@@ -19,6 +19,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from app.market import community, deals
 from app.market.service import MarketError
 
+from .analytics import _guard as _admin_guard
 from .deps import Market
 
 router = APIRouter(prefix="/api", tags=["market-ext"])
@@ -541,7 +542,10 @@ def delete_market_price_alert(alert_id: str, store: Market):
 
 
 @router.post("/market/partner-offers", status_code=201)
-def create_market_partner_offer(body: dict[str, Any], store: Market):
+def create_market_partner_offer(request: Request, body: dict[str, Any], store: Market):
+    """제휴 항목 등록은 운영자만 한다. 모두에게 '제휴'로 보이는 외부 링크라 관리자 키가 필요하다."""
+    if (blocked := _admin_guard(request)) is not None:
+        return blocked
     try:
         return community.create_partner_offer(store, body)
     except MarketError as e:

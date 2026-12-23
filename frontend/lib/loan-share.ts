@@ -16,7 +16,7 @@ export type OwnerShare = {
 };
 export type PublicShare = {
   token: string; status: string; expires_at: string; already_responded: boolean;
-  loan: { role: "lender" | "borrower"; principal: number | null; balance: number | null; due_on: string | null; repayment_version: number };
+  loan: { role: "lender" | "borrower"; principal: number | null; balance: number | null; interest_kind?: string; interest_total?: number | null; interest_remaining?: number | null; due_on: string | null; repayment_version: number };
   message: { title?: string; body?: string }; response: ShareResponse | null; disclaimer: string;
 };
 export type RespondBody = { action: ShareAction; message?: string; proposed_due_on?: string; idempotency_key: string };
