@@ -161,6 +161,29 @@ def test_pii_pattern_counterexamples_and_fail_closed(monkeypatch):
     assert "900101-1234567" not in json.dumps(record, ensure_ascii=False)
 
 
+def test_pii_phone_mask_skips_hex_ids_and_keeps_real_phones():
+    # goal·case·draft ID(UUID hex) 안의 숫자열은 휴대전화가 아니다 — 가리지 않는다
+    for text in (
+        "goal-7c0196527955",
+        "lgoal-c01151258384",
+        "case-0196527955",
+        "draft-0101234567",
+    ):
+        masked, masks = ocr_guard.mask_pii(text)
+        assert masked == text and masks == []
+    # 실제 휴대전화는 하이픈 유무·앞뒤 문장부호와 무관하게 그대로 가린다
+    for text in (
+        "연락처 01012345678",
+        "010-1234-5678로 연락",
+        "(010-1234-5678)",
+        "연락처:010-1234-5678",
+    ):
+        masked, masks = ocr_guard.mask_pii(text)
+        assert "010" not in masked and "1234" not in masked and "5678" not in masked
+        assert masks == [{"kind": "phone"}]
+        assert ocr_guard.scan_pii(masked) == []
+
+
 def test_ocr_cost_limit_charges_only_paid_parser_and_rejects_over_limit(client):
     class PaidVision:
         name = "openai_vision"

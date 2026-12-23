@@ -5,6 +5,8 @@
 
 import io
 import re
+import types
+import uuid
 
 from pypdf import PdfReader
 
@@ -97,6 +99,24 @@ def test_pdf_amounts_and_dates_match_stored_records(client):
         assert f"{int(a['value']):,}원" in text
     for d in doc["dates"]:
         assert str(d["date"])[:10] in text
+
+
+def test_export_goal_id_that_looks_like_phone_is_not_masked(client, monkeypatch):
+    # UUID hex 12자리에 019-652-7955처럼 보이는 숫자열이 와도 goal_id는 개인정보가 아니다
+    case = _action_case(client)
+    fixed = uuid.UUID(hex="7c0196527955" + "0" * 20)
+    monkeypatch.setattr(lc, "uuid", types.SimpleNamespace(uuid4=lambda: fixed))
+    g = _goal(client, case["case_id"])
+    gid = g["goal_id"]
+    assert gid == "goal-7c0196527955"
+
+    doc = client.get(f"/api/goals/{gid}/export").json()["document"]
+    assert doc["goal_id"] == gid
+    assert doc["cases"] and doc["cases"][0]["case_id"] == case["case_id"]
+
+    pdf = client.get(f"/api/goals/{gid}/export?format=pdf").content
+    _, text = _pdf_text(pdf)
+    assert gid in text
 
 
 def test_pdf_contains_evidence_and_approval_history(client):
