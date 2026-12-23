@@ -221,15 +221,18 @@ def test_check_goal_draft_is_idempotent_and_shaped_for_goal_link():
 
 @pytest.fixture
 def mock_billing(monkeypatch):
-    """모의 결제(PAYMENT_TEST_MODE)와 빈 저장소. 실제 PG 호출은 없다."""
+    """모의 결제(PAYMENT_TEST_MODE)와 빈 저장소. 실제 PG 호출은 없다.
+
+    app.state는 setattr로 바꾸면 되돌릴 때 값이 지워져서 setitem을 쓴다.
+    """
     from app.billing.store import BillingRegistry
     from app.check.store import CheckRegistry
     from app.config import get_settings
 
     monkeypatch.setattr(get_settings(), "payment_test_mode", True)
-    monkeypatch.setattr(app.state, "billing_registry", BillingRegistry(), raising=False)
+    monkeypatch.setitem(app.state._state, "billing_registry", BillingRegistry())
     registry = CheckRegistry()
-    monkeypatch.setattr(app.state, "check_registry", registry, raising=False)
+    monkeypatch.setitem(app.state._state, "check_registry", registry)
     return registry
 
 
@@ -393,8 +396,79 @@ def test_share_link_reopens_after_paying_again(mock_billing):
     pid, headlines = _pay_and_unlock(c, cid, "share-again-1")
     _refund(c, pid)
     token = c.post(f"/api/check/{cid}/share").json()["token"]  # 환불 상태에서 만든 링크
+    stored = mock_billing.get_share(token)
+    assert stored["report"]["paid"] is False and stored["grant"] is None
+    assert not [h for h in headlines[1:] if h in json.dumps(stored, ensure_ascii=False)]
     _assert_share(token, paid=False, headlines=headlines)
     _pay_and_unlock(c, cid, "share-again-2")
+    app.state.guest_check_cache.delete(cid)
+    _assert_share(token, paid=True, headlines=headlines)
+
+
+def test_share_link_of_account_check_locks_after_refund(mock_billing, monkeypatch):
+    """계정으로 옮긴 점검을 결제한 뒤 환불. 계정 저장본은 공유 조회가 직접 읽지 못한다."""
+    from app.auth.provider import StubOAuthProvider
+
+    provider = StubOAuthProvider(subject="share-acct", email="share-acct@example.local")
+    monkeypatch.setitem(app.state._state, "oauth_provider", provider)
+    c = _guest()
+    cid = _analyze(c)["check_id"]
+    assert c.get("/api/auth/google/login", follow_redirects=True).status_code == 200
+    claimed = c.post(f"/api/check/{cid}/claim")
+    assert claimed.status_code == 200, claimed.text
+    assert app.state.guest_check_cache.peek(cid) is None
+    pid, headlines = _pay_and_unlock(c, cid, "share-account")
+    token = c.post(f"/api/check/{cid}/share").json()["token"]
+    _assert_share(token, paid=True, headlines=headlines)
+    _refund(c, pid)
+    _assert_share(token, paid=False, headlines=headlines)
+
+
+def test_share_link_of_expired_guest_check_locks_even_with_cached_report(mock_billing):
+    """보관 시간이 지나고 렌더 캐시에 전체본이 남아 있어도 환불되면 잠긴다."""
+    from app.check import service as check_service
+
+    c = _guest()
+    cid = _analyze(c)["check_id"]
+    pid, headlines = _pay_and_unlock(c, cid, "share-expired")
+    token = c.post(f"/api/check/{cid}/share").json()["token"]
+    _assert_share(token, paid=True, headlines=headlines)
+    assert check_service._SHARE_REPORT_CACHE[token]["paid"] is True
+    cache = app.state.guest_check_cache
+    cache._data[cid]["expires_at"] = cache.clock() - 1
+    assert cache.peek(cid) is None
+    _assert_share(token, paid=True, headlines=headlines)  # 결제가 유효하면 계속 열림
+    _refund(c, pid)
+    _assert_share(token, paid=False, headlines=headlines)
+
+
+@pytest.mark.parametrize("broken", ["cancelled", "missing", "no_registry"])
+def test_share_link_locks_when_payment_cancelled_or_unverifiable(mock_billing, monkeypatch, broken):
+    from app.billing.store import BillingRegistry
+
+    c = _guest()
+    cid = _analyze(c)["check_id"]
+    pid, headlines = _pay_and_unlock(c, cid, f"share-{broken}")
+    token = c.post(f"/api/check/{cid}/share").json()["token"]
+    _assert_share(token, paid=True, headlines=headlines)
+    if broken == "cancelled":
+        reg = app.state.billing_registry
+        reg.put("payment", pid, {**reg.get("payment", pid), "status": "cancelled"})
+    elif broken == "missing":
+        monkeypatch.setitem(app.state._state, "billing_registry", BillingRegistry())
+    else:
+        monkeypatch.setitem(app.state._state, "billing_registry", None)
+    _assert_share(token, paid=False, headlines=headlines)
+
+
+def test_share_link_of_test_mode_unlock_without_payment_stays_open(mock_billing):
+    c = _guest()
+    cid = _analyze(c)["check_id"]
+    unlocked = c.post(f"/api/check/{cid}/unlock")
+    assert unlocked.status_code == 200, unlocked.text
+    headlines = [it["headline"] for it in unlocked.json()["items"]]
+    token = c.post(f"/api/check/{cid}/share").json()["token"]
+    _assert_share(token, paid=True, headlines=headlines)
     app.state.guest_check_cache.delete(cid)
     _assert_share(token, paid=True, headlines=headlines)
 

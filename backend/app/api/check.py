@@ -614,6 +614,10 @@ def share_check(check_id: str, request: Request):
     record, error = _resolve_record(request, check_id)
     if error is not None:
         return error
+    paid_active, _access = _paid_access(request, record)
+    if not paid_active:
+        # 환불된 점검은 잠긴 리포트로 저장한다. 다시 결제하면 _refresh_shares가 연다
+        record = {**record, "paid": False}
     try:
         return check_service.create_share(record, _registry(request), now=now())
     except check_service.CheckError as e:
