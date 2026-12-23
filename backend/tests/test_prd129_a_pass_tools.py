@@ -8,13 +8,13 @@ from __future__ import annotations
 
 import io
 import zipfile
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
 
-from app.approval.store import InMemoryStore
+from app.approval.store import KST, InMemoryStore
 from app.main import app
 from app.market.registry import MarketRegistry
 from app.passes import composite
@@ -26,7 +26,14 @@ from app.v15 import evidence_search as search
 from tests.test_flow import notice, user
 
 FIX = Path(__file__).parent / "fixtures"
-TODAY = date.today()
+TODAY = date(2026, 12, 23)  # 이용권 만료일(2026-12-31)보다 앞선 고정된 오늘
+
+
+@pytest.fixture(autouse=True)
+def _fixed_today(monkeypatch):
+    at = datetime(2026, 12, 23, 9, 0, tzinfo=KST)
+    monkeypatch.setattr("app.passes.pauses.now", lambda: at)
+    monkeypatch.setattr("app.passes.composite.now_kst", lambda: at)
 
 
 def _pass_body(pass_id: str, **over) -> dict:
@@ -229,6 +236,51 @@ def test_pause_validation_overlap_and_stale(client):
     )
 
 
+def _pauses(client, pass_id, **body):
+    return client.post(f"/api/passes/{pass_id}/pauses", json={"kind": "pause", **body})
+
+
+def test_canceling_scheduled_pause_returns_every_day(client):
+    _create_pass(client, "pass-sched")
+    start = (TODAY + timedelta(days=2)).isoformat()
+    made = _pauses(client, "pass-sched", starts_on=start, days=14).json()
+    assert made["pause"]["status"] == "scheduled"
+    url = f"/api/passes/pass-sched/pauses/{made['pause']['pause_id']}/end"
+    r = client.post(url, json={})
+    assert r.status_code == 200, r.text
+    out = r.json()
+    assert out["pass"]["contract"]["expires_on"] == "2026-12-31"
+    assert out["pause"]["returned_days"] == 14 and out["pause"]["ended_on"] is None
+    assert out["pause"]["status_label"] == "예정 취소됨"
+    assert out["state"]["pause_days_total"] == 0
+    assert client.post(url, json={}).status_code == 409
+    # 취소한 기간은 다시 쓸 수 있다
+    assert _pauses(client, "pass-sched", starts_on=start, days=14).status_code == 201
+
+
+def test_days_already_paused_cannot_be_credited_twice(client):
+    _create_pass(client, "pass-twice")
+    start = (TODAY - timedelta(days=6)).isoformat()
+    made = _pauses(client, "pass-twice", starts_on=start, days=14).json()
+    ended = client.post(
+        f"/api/passes/pass-twice/pauses/{made['pause']['pause_id']}/end", json={}
+    ).json()
+    assert ended["pass"]["contract"]["expires_on"] == "2027-01-07"  # 실제로 쉰 7일만
+    assert ended["state"]["pause_days_total"] == 7
+
+    again = _pauses(client, "pass-twice", starts_on=start, days=7)
+    assert again.status_code == 409 and again.json()["error"] == "pause_overlap"
+    tomorrow = (TODAY + timedelta(days=1)).isoformat()
+    assert _pauses(client, "pass-twice", starts_on=tomorrow, days=3).status_code == 201
+
+
+def test_pause_after_expiry_cannot_revive_pass(client):
+    _create_pass(client, "pass-dead", contract__expires_on="2026-12-13")
+    r = _pauses(client, "pass-dead", starts_on=TODAY.isoformat(), days=28)
+    assert r.status_code == 422 and r.json()["error"] == "pause_after_expiry"
+    assert client.get("/api/passes/pass-dead/pauses").json()["expires_on"] == "2026-12-13"
+
+
 def test_extension_applies_and_early_pause_end_returns_unused_days(client):
     _create_pass(client, "pass-pause3")
     start = (TODAY - timedelta(days=1)).isoformat()
@@ -261,12 +313,17 @@ def test_extension_applies_and_early_pause_end_returns_unused_days(client):
     assert out["state"]["count"] == 2
     again = client.post(f"/api/passes/pass-pause3/pauses/{pid}/end", json={})
     assert again.status_code == 409 and again.json()["error"] == "pause_not_active"
-    # 끝난 휴회와 겹치는 날짜라도 새 휴회는 기록할 수 있다
-    fresh = client.post(
-        "/api/passes/pass-pause3/pauses",
-        json={"kind": "pause", "starts_on": TODAY.isoformat(), "days": 3},
-    )
-    assert fresh.status_code == 201
+    # 이미 쉰 날과 겹치면 두 번 더해지므로 거절하고, 끝낸 다음 날부터는 기록할 수 있다
+    for offset, expected_status in ((0, 409), (4, 201)):
+        fresh = client.post(
+            "/api/passes/pass-pause3/pauses",
+            json={
+                "kind": "pause",
+                "starts_on": (TODAY + timedelta(days=offset)).isoformat(),
+                "days": 3,
+            },
+        )
+        assert fresh.status_code == expected_status
 
 
 # ================================================================ F03-07 업체 비교

@@ -6,7 +6,7 @@
   모든 판단에는 근거 조항(확인)과 조항 미발견(추정)을 구분해 남긴다.
 - 무료 미리보기: 요약·주의 건수와 항목 1건만 공개, 나머지는 locked/blurred로 가린다.
 - 유료 해제: 실제 PG 미연결. PAYMENT_TEST_MODE=true일 때만 모의 해제한다.
-- 공유: 실명·연락처·결제번호를 자동 마스킹한 공개 리포트 토큰(30일·조회수).
+- 공유: 실명·연락처·결제번호를 자동 마스킹한 공개 리포트 토큰(계정 30일, 비회원은 임시 보관까지).
 """
 
 from __future__ import annotations
@@ -21,6 +21,7 @@ from datetime import date, datetime, timedelta
 from typing import Any
 
 from app.approval.store import new_id
+from app.check.store import GuestCheckCache
 from app.p0b import ocr_guard
 from app.passes import ocr
 from app.v15 import contract_ops as cops
@@ -1101,6 +1102,36 @@ def share_grant(record: dict[str, Any]) -> dict[str, Any] | None:
     }
 
 
+def _share_expiry(record: dict[str, Any], moment: datetime) -> tuple[datetime, int]:
+    """(링크가 닫히는 시각, 일 단위 기한). 비회원 링크는 점검이 지워질 때 함께 사라진다."""
+    if record.get("storage") == "ephemeral_guest_ttl" and record.get("expires_at"):
+        kept_until = datetime.fromisoformat(str(record["expires_at"]))
+        return kept_until + timedelta(seconds=GuestCheckCache.GRACE_S), 0
+    return moment + timedelta(days=SHARE_TTL_DAYS), SHARE_TTL_DAYS
+
+
+def keep_claimed_shares(
+    registry, check_id: str, *, now: datetime | None = None, owner: dict[str, Any] | None = None
+) -> int:
+    """점검을 계정에 저장하면 그 점검의 공유 링크도 만든 날부터 30일로 늘린다."""
+    moment = now or now_kst()
+    kept = 0
+    for share in registry.list_shares():
+        if str(share.get("check_id") or "") != check_id or share.get("revoked_at"):
+            continue
+        if moment >= datetime.fromisoformat(share["expires_at"]):
+            continue
+        created = datetime.fromisoformat(share["created_at"])
+        share["expires_at"] = (created + timedelta(days=SHARE_TTL_DAYS)).isoformat()
+        share["ttl_days"] = SHARE_TTL_DAYS
+        for key in ("user_id", "session_id"):
+            if (owner or {}).get(key):
+                share[f"owner_{key}"] = str(owner[key])
+        registry.save_share(share)
+        kept += 1
+    return kept
+
+
 def create_share(
     record: dict[str, Any],
     registry,
@@ -1111,13 +1142,13 @@ def create_share(
     """공유 리포트를 만든다. `owner`(user_id·session_id)는 삭제 때 링크를 찾는 표시로만 쓴다."""
     moment = now or now_kst()
     token = secrets.token_urlsafe(18)
-    expires = moment + timedelta(days=SHARE_TTL_DAYS)
+    expires, ttl_days = _share_expiry(record, moment)
     share = {
         "token": token,
         "check_id": record["check_id"],
         "created_at": moment.isoformat(),
         "expires_at": expires.isoformat(),
-        "ttl_days": SHARE_TTL_DAYS,
+        "ttl_days": ttl_days,
         "views": 0,
         "revoked_at": None,
         "report": build_share_report(record),
@@ -1135,7 +1166,7 @@ def create_share(
         "url": f"/r/{token}",
         "created_at": share["created_at"],
         "expires_at": share["expires_at"],
-        "ttl_days": SHARE_TTL_DAYS,
+        "ttl_days": ttl_days,
         "views": 0,
     }
 

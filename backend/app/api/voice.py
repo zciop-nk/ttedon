@@ -121,7 +121,7 @@ def get_voice_capabilities(request: Request):
 
 
 @router.post("/voice/transcribe", response_model=VoiceTranscription)
-async def transcribe(request: Request, store: Store, file: Annotated[UploadFile, File()]):
+def transcribe(request: Request, store: Store, file: Annotated[UploadFile, File()]):
     """multipart 오디오 1개 (wav·mp3·m4a·webm·ogg). 크기·확장자·매직 바이트를 검증한다.
 
     stt 호출 앞에 서버 VAD 게이트(``VOICE_VAD_GATE``)를 둔다. 무음으로 확인되면 stt를 부르지 않고
@@ -132,7 +132,7 @@ async def transcribe(request: Request, store: Store, file: Annotated[UploadFile,
     max_bytes = int(
         getattr(request.app.state, "voice_max_upload_bytes", settings.voice_max_upload_bytes)
     )
-    data = await file.read(max_bytes + 1)
+    data = file.file.read(max_bytes + 1)
     try:
         filename, content_type, family = audio.validate_upload(
             file.filename, file.content_type, data, max_bytes
@@ -495,7 +495,7 @@ def _partial_budget(store, settings: Any, moment: datetime) -> JSONResponse | No
 
 
 @router.post("/voice/transcribe/partial")
-async def transcribe_partial(request: Request, store: Store, file: Annotated[UploadFile, File()]):
+def transcribe_partial(request: Request, store: Store, file: Annotated[UploadFile, File()]):
     """발화 중 짧은 wav(최근 몇 초)를 받아 부분 전사 텍스트를 돌려준다.
 
     유료 OpenAI 호출을 늘리지 않기 위해 **로컬 provider(faster-whisper)** 일 때만 동작한다.
@@ -514,7 +514,7 @@ async def transcribe_partial(request: Request, store: Store, file: Annotated[Upl
     max_bytes = min(
         int(getattr(settings, "voice_max_upload_bytes", 10 * 1024 * 1024)), 2 * 1024 * 1024
     )
-    data = await file.read(max_bytes + 1)
+    data = file.file.read(max_bytes + 1)
     try:
         filename, content_type, family = audio.validate_upload(
             file.filename, file.content_type, data, max_bytes
@@ -676,7 +676,7 @@ def list_voice_registrations(store: Store):
 
 
 @router.post("/voice/registrations", status_code=201)
-async def create_voice_registration(
+def create_voice_registration(
     request: Request,
     store: Store,
     file: Annotated[UploadFile, File()],
@@ -690,7 +690,7 @@ async def create_voice_registration(
     max_bytes = int(
         getattr(request.app.state, "voice_max_upload_bytes", settings.voice_max_upload_bytes)
     )
-    data = await file.read(max_bytes + 1)
+    data = file.file.read(max_bytes + 1)
     try:
         doc = voice_reg.create_registration(
             store,

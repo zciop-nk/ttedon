@@ -204,7 +204,7 @@ export function errorMessage(error: unknown): string {
     empty_evidence: "증빙 내용을 한 가지 이상 적어 주세요.",
     pass_not_found: "이용권을 찾지 못했어요.", evidence_not_found: "증빙을 찾지 못했어요.", reply_not_found: "답변 기록을 찾지 못했어요.",
     // PRD 129 Track A (복합 이용권 · 휴회·연장 · 업체 비교 · 증빙 검색·묶음)
-    pause_overlap: "이미 기록한 휴회 기간과 겹쳐요. 날짜를 바꿔 주세요.", pause_not_active: "이미 끝난 휴회예요.",
+    pause_overlap: "이미 기록한 휴회 기간과 겹쳐요. 날짜를 바꿔 주세요.", pause_not_active: "이미 끝난 휴회예요.", pause_after_expiry: "이용권이 끝난 뒤에 시작하는 휴회는 기록할 수 없어요. 시작일을 확인해 주세요.",
     expires_on_required: "만료일이 적혀 있어야 휴회·연장을 기록할 수 있어요.", period_required: "휴회 기간을 골라 주세요.",
     period_mismatch: "적어 주신 기간과 날짜가 달라요.",
     // invalid_period는 휴회·연장(passes/pauses.py)과 중복 구매 만료일(passes/duplicate.py)이 함께 쓰는 코드라 두 경우를 모두 안내해요.

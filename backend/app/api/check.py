@@ -9,7 +9,8 @@
                                    (real_payment=true · 금액 일치 · 환불 없음) payment_id를
                                    주면 해제한다. 미승인·금액 불일치·모의 결제·환불 결제는 402 차단
 - POST /api/check/{check_id}/share  마스킹된 공개 점검서 토큰 /r/{token} (잔여 PII면 fail-closed)
-- GET  /api/r/{token}              공개 점검서 조회(만료 30일·조회수 증가)
+- GET  /api/r/{token}              공개 점검서 조회(계정 점검 30일, 비회원은 임시 보관이
+                                   정리될 때까지·조회수 증가)
 - POST /api/check/{check_id}/claim 로그인 후 본인 계정으로 이관(게스트 임시 레코드 실제 삭제)
 - GET  /api/check/{check_id}/report.pdf 잠금해제 리포트 PDF(monthly_pdf 도우미 재사용)
 
@@ -25,13 +26,16 @@ P0 저장 정책
 
 from __future__ import annotations
 
+import json
 import secrets
 from datetime import date
 from typing import Any
 
 from fastapi import APIRouter, Request
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.approval.store import now
 from app.billing import refund_rules
@@ -322,14 +326,13 @@ def _account_view(request: Request, record: dict[str, Any], **kw: Any) -> dict[s
     )
 
 
-async def _analyze_upload(request: Request) -> dict[str, Any] | JSONResponse:
+def _analyze_upload(request: Request, form: Any) -> dict[str, Any] | JSONResponse:
     settings = get_settings()
-    form = await request.form()
     upload = form.get("file")
     if upload is None or not hasattr(upload, "read"):
         return _err(422, "missing_file", "점검할 계약서 파일을 올려 주세요")
     max_bytes = int(getattr(request.app.state, "max_upload_bytes", settings.max_upload_bytes))
-    data = await upload.read(max_bytes + 1)
+    data = upload.file.read(max_bytes + 1)
     try:
         filename, content_type = ocr.validate_upload(
             getattr(upload, "filename", None),
@@ -438,6 +441,18 @@ def _finalize_new_check(request: Request, record: dict[str, Any]) -> JSONRespons
 
 @router.post("/check/analyze", status_code=201)
 async def analyze_check(request: Request):
+    """본문만 여기서 읽고, 오래 걸리는 처리(이미지 보정·OCR·점검)는 작업 스레드에서 한다."""
+    content_type = (request.headers.get("content-type") or "").lower()
+    if not content_type.startswith("multipart/form-data"):
+        return await run_in_threadpool(_analyze, request, None, await request.body())
+    try:
+        async with request.form() as form:
+            return await run_in_threadpool(_analyze, request, form, b"")
+    except StarletteHTTPException:  # 깨진 multipart
+        return _err(422, "analyze_failed", "올린 파일을 읽지 못했어요. 다시 올려 주세요")
+
+
+def _analyze(request: Request, form: Any, raw: bytes):
     settings = get_settings()
     decision = _analyze_limiter(request).allow(
         _analyze_rate_keys(request),
@@ -446,10 +461,9 @@ async def analyze_check(request: Request):
     )
     if not decision.allowed:
         return _rate_limited_response(decision, settings)
-    content_type = (request.headers.get("content-type") or "").lower()
-    if content_type.startswith("multipart/form-data"):
+    if form is not None:
         try:
-            result = await _analyze_upload(request)
+            result = _analyze_upload(request, form)
         except ServiceBudgetExceeded:
             raise  # 서비스 전체 비용 한도는 main 핸들러가 429로 답한다
         except check_service.CheckError as e:
@@ -461,8 +475,7 @@ async def analyze_check(request: Request):
         record = result
     else:
         try:
-            payload = await request.json()
-            body = CheckAnalyzeIn.model_validate(payload)
+            body = CheckAnalyzeIn.model_validate(json.loads(raw))
         except (ValidationError, ValueError) as e:
             return _err(422, "invalid_request", f"요청 형식이 올바르지 않아요: {e}")
         try:
@@ -930,6 +943,12 @@ def claim_check(check_id: str, request: Request):
             store.put_doc(CHECK_REPORT_KIND, check_id, updated, expected_version=0)
         else:  # 동시 승계: 이미 들어간 것을 정본으로 한다
             updated = dict(cur[1])
+    try:  # 비회원 때 만든 공유 링크도 계정 점검과 같은 기한으로 이어 준다
+        check_service.keep_claimed_shares(
+            _registry(request), check_id, now=now(), owner=_share_owner(request)
+        )
+    except Exception:  # noqa: BLE001 — 링크 기한 연장 실패가 승계를 막지 않는다
+        pass
     return {
         "check_id": check_id,
         "claimed": True,

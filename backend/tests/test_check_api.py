@@ -168,10 +168,11 @@ def test_share_masks_identity_contact_payment_and_counts_views_and_expiry(check_
     share = c.post(f"/api/check/{cid}/share")
     assert share.status_code == 200, share.text
     s = share.json()
-    assert s["ttl_days"] == 30 and s["path"] == f"/r/{s['token']}"
-    created = datetime.fromisoformat(s["created_at"])
-    expires = datetime.fromisoformat(s["expires_at"])
-    assert expires - created == timedelta(days=30)
+    assert s["path"] == f"/r/{s['token']}"
+    # 비회원 링크는 점검의 임시 보관이 정리될 때 함께 닫힌다. 30일이라고 말하지 않는다
+    assert s["ttl_days"] == 0
+    kept = datetime.fromisoformat(body["expires_at"])
+    assert datetime.fromisoformat(s["expires_at"]) == kept + timedelta(hours=1)
 
     pub1 = c.get(f"/api/r/{s['token']}")
     assert pub1.status_code == 200, pub1.text

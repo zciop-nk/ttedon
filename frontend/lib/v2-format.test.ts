@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { dDayLabel, formatCount, formatDateKo, formatDateShort, formatKrw, formatWeeklyUses } from "./v2-format.ts";
+import { dDayLabel, formatCount, formatDateKo, formatDateShort, formatKrw, formatUntilKo, formatWeeklyUses } from "./v2-format.ts";
 
 test("금액은 천 단위 콤마와 원 단위로, 음수 부호는 앞에", () => {
   assert.equal(formatKrw(0), "0원");
@@ -21,6 +21,14 @@ test("날짜는 KST 날짜 부분을 그대로 쓰고, UTC(Z)만 서울 시간�
   assert.equal(formatDateShort("2026-12-22T09:00:00+09:00"), "2026.12.22");
   assert.equal(formatDateShort("2026-01-05"), "2026.01.05");
   assert.equal(formatDateShort(null), "");
+});
+
+test("하루 안에 닫히는 링크는 시각까지, 그보다 길면 날짜만 적는다", () => {
+  const now = Date.parse("2026-12-23T13:50:00+09:00");
+  assert.equal(formatUntilKo("2026-12-23T15:20:00+09:00", now), "12월 23일 오후 3:20");
+  assert.equal(formatUntilKo("2027-01-22T13:50:00+09:00", now), "2027년 1월 22일");
+  assert.equal(formatUntilKo(null, now), "");
+  assert.equal(formatUntilKo("not-a-date", now), "");
 });
 
 test("횟수·D-day 표기: 모르는 값은 지어내지 않고 '모름'/미확인", () => {

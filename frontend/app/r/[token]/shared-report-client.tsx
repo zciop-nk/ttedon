@@ -10,7 +10,7 @@ import { CheckItemBlock, DisclaimerLine, LedgerCard, SignalBadge, V2Shell } from
 import { SHARE_CTA_EXPERIMENT, shareCtaCopy, variantFromAssignment, type ExperimentVariant } from "@/lib/experiments";
 import { recordSharedView } from "@/lib/share-funnel";
 import { describeV2Error, v2Api, type SharedReport, type V2ErrorInfo } from "@/lib/v2-api";
-import { formatDateKo, formatDateShort } from "@/lib/v2-format";
+import { formatDateKo, formatDateShort, formatUntilKo } from "@/lib/v2-format";
 import { browserVisitorId } from "@/lib/visitor";
 
 type LoadState =
@@ -177,7 +177,7 @@ function ReportView({ report, variant }: { report: SharedReport; variant: Experi
 
       <p className="v2-cap v2-mt12">
         {formatDateKo(report.created_at) || "발급일 미확인"} 발급
-        {report.expires_at ? ` · ${formatDateKo(report.expires_at)}까지 열려요` : ""}
+        {report.expires_at ? ` · ${formatUntilKo(report.expires_at)}까지 열려요` : ""}
         {report.privacy?.masked ? " · 이름·연락처·계좌·결제번호를 가린 공개본이에요" : ""}
       </p>
 

@@ -292,3 +292,25 @@ def test_public_view_copy_keeps_hold_fields_for_locked_items(env):
     copied = copy.deepcopy(body)
     copied["items"][0]["status"] = "ok"
     assert body["items"][0]["status"] == "hold"
+
+
+def test_guest_share_becomes_30_days_when_saved_to_account(env):
+    from datetime import datetime, timedelta
+
+    c = TestClient(app)
+    cid = c.post("/api/check/analyze", json={"text": PII_CONTRACT}).json()["check_id"]
+    share = c.post(f"/api/check/{cid}/share").json()
+    created = datetime.fromisoformat(share["created_at"])
+    assert datetime.fromisoformat(share["expires_at"]) - created < timedelta(hours=2)
+
+    uid = _login(c, "sharer")
+    assert c.post(f"/api/check/{cid}/claim").status_code == 200
+    kept = app.state.check_registry.get_share(share["token"])
+    assert datetime.fromisoformat(kept["expires_at"]) == created + timedelta(days=30)
+    assert kept["owner_user_id"] == uid
+    assert TestClient(app).get(f"/api/r/{share['token']}").status_code == 200
+    # 계정에 저장된 점검에서 새로 만든 링크도 30일
+    assert c.post(f"/api/check/{cid}/share").json()["ttl_days"] == 30
+
+    assert c.delete("/api/account").status_code == 200
+    assert TestClient(app).get(f"/api/r/{share['token']}").status_code == 404

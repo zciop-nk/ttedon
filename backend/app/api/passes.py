@@ -124,7 +124,7 @@ def duplicate_purchase_check(body: duplicate.DuplicateCheckIn, store: Store):
 
 
 @router.post("/passes/intake/uploads", status_code=201)
-async def upload_intake(
+def upload_intake(
     request: Request,
     store: Store,
     file: Annotated[UploadFile, File()],
@@ -135,12 +135,13 @@ async def upload_intake(
     - 이미지(JPG/PNG/WEBP)는 EXIF 회전 보정·리사이즈·흐림/잘림 점사를 먼저 한다.
     - 외부 Vision으로 원본을 보내는 파서는 `consent_external=true` 동의가 없으면 호출하지
       않는다(428, 비용 차감·네트워크 호출 0). 로컬 규칙·PaddleOCR은 동의가 필요 없다.
+    - 이미지 보정·OCR은 오래 걸려 동기 함수로 둔다(작업 스레드에서 돌아 다른 요청을 막지 않는다).
     - 실제 OCR이 실행되지 않으면 `ocr_status`(ocr_pending 등)와 `ocr_measured=false`로 정직하게
       표시한다.
     """
     settings = get_settings()
     max_bytes = int(getattr(request.app.state, "max_upload_bytes", settings.max_upload_bytes))
-    data = await file.read(max_bytes + 1)
+    data = file.file.read(max_bytes + 1)
     try:
         filename, content_type = ocr.validate_upload(
             file.filename, file.content_type, data, max_bytes

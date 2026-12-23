@@ -3432,7 +3432,7 @@ export const v2Api = createV2Api();
 
 const CODE_TITLE: Record<string, { title: string; detail?: string }> = {
   share_not_found: { title: "공유 점검서를 찾을 수 없어요", detail: "링크가 만료됐거나 철회된 확인서일 수 있어요." },
-  share_expired: { title: "공유 링크가 만료됐어요", detail: "공유 링크는 만든 날부터 30일 동안만 열려요." },
+  share_expired: { title: "공유 링크가 만료됐어요", detail: "링크를 보낸 분에게 새 링크를 부탁해 주세요." },
   check_not_found: { title: "점검 기록을 찾을 수 없어요", detail: "주소가 바뀌었거나 만료된 점검이에요." },
   check_expired: { title: "점검 보관 시간이 지났어요", detail: "로그인하지 않은 점검은 잠시만 보관해요. 다시 점검해 주세요." },
   no_text: { title: "이 파일은 점검하지 못했어요" },
