@@ -13,11 +13,17 @@
 - 저장소: ``DATABASE_URL``이 있으면 앱 시작 시 ``PgBudgetStore``를 붙여 여러 워커·재시작
   뒤에도 카운터가 이어진다. 없으면 프로세스 메모리(``MemoryBudgetStore``)로 폴백한다.
 - 사용자별 LLM 한도는 계정 ID(없으면 게스트 세션 해시)를 subject로 같은 저장소에 남긴다.
+  요청 중에는 ``UserBudgetScopeMiddleware``가 세션 쿠키에서 구한 subject(``user:{id}`` 또는
+  ``guest-{hash12}``)를 contextvar에 넣어 두고, 콜백이 모델 호출 시점에 그것을 읽는다.
+  그래서 앱 시작 때 한 번 만든 모델도 요청마다 그 사용자의 한도로 차감·차단된다.
 """
 
 from __future__ import annotations
 
+import contextvars
 import threading
+from collections.abc import Iterator
+from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
@@ -329,16 +335,58 @@ class ServiceBudget:
 
 SERVICE_BUDGET = ServiceBudget()
 
+# 지금 처리 중인 요청의 사용자 LLM 한도 subject. 요청 미들웨어가 채우고 콜백이 읽는다.
+_REQUEST_SUBJECT: contextvars.ContextVar[str | None] = contextvars.ContextVar(
+    "ttedon_request_budget_subject", default=None
+)
+
+
+def current_budget_subject() -> str | None:
+    """지금 처리 중인 요청의 사용자 한도 subject. 요청 밖(백그라운드 작업 등)이면 None."""
+    return _REQUEST_SUBJECT.get()
+
+
+@contextmanager
+def budget_subject_scope(subject: str | None) -> Iterator[str | None]:
+    """이 블록 안에서 만든·부른 모델 콜백이 사용자 한도에 쓸 subject를 정한다.
+
+    요청 미들웨어가 요청 하나를 감쌀 때 쓰고, HTTP 밖(테스트·배치)에서 같은 배선을 쓸 때도 쓴다.
+    """
+    token = _REQUEST_SUBJECT.set(subject)
+    try:
+        yield subject
+    finally:
+        _REQUEST_SUBJECT.reset(token)
+
 
 def budget_subject(*, user_id: str | None = None, session_id: str | None = None) -> str:
-    """사용자 한도 subject. 로그인 계정은 user_id, 게스트는 세션 해시 앞 12자."""
+    """사용자 한도 subject. 로그인 계정은 ``user:{user_id}``, 게스트는 세션 해시 앞 12자."""
     if user_id:
-        return str(user_id)
+        return f"user:{user_id}"
     if not session_id:
         return "anonymous"
     from app.session import token_hash
 
     return f"guest-{token_hash(session_id)[:12]}"
+
+
+def subject_for_request(registry: Any = None, cookie: str | None = None) -> str | None:
+    """요청의 세션 쿠키 → 사용자 LLM 한도 subject (``user:{id}`` 또는 ``guest-{hash12}``).
+
+    - 쿠키가 없으면 None: 사용자 한도 없이 서비스 전체 한도만 적용한다
+    - 로그인 세션이면 계정 ID, 아니면 게스트 세션 해시 앞 12자
+    - 세션 조회가 실패하면 잘못된 계정·버킷에 세지 않도록 None
+    """
+    if not cookie:
+        return None
+    user_id: str | None = None
+    if registry is not None:
+        try:
+            user = registry.user_for_session(cookie)
+        except Exception:  # noqa: BLE001 — 세션 조회 장애로 잘못된 주체에 과금하지 않는다
+            return None
+        user_id = getattr(user, "user_id", None) if user is not None else None
+    return budget_subject(user_id=user_id, session_id=cookie)
 
 
 def record_user_usage(
@@ -446,7 +494,10 @@ def _callback_base():
 class _ServiceBudgetCallback(_callback_base()):  # type: ignore[misc]
     """모델 호출 직전 호출 수·토큰·추정 비용 한도를 확인하고, 끝나면 실제 사용량을 더한다.
 
-    ``subject``를 주면 같은 호출을 사용자별 LLM 하루·월간 한도에도 반영한다.
+    사용자 subject는 ① 생성할 때 넘긴 명시값, ② 없으면 지금 요청의 contextvar
+    (``UserBudgetScopeMiddleware``가 세션 쿠키로 채운다) 순으로 고른다. 콜백 하나를 앱 시작 때
+    만들어 여러 요청이 함께 써도 호출마다 그 요청의 사용자 한도로 확인·차감된다.
+    호출(run_id)마다 시작 때 고른 subject를 기억해 끝날 때 같은 사용자에게 토큰·비용을 더한다.
     """
 
     raise_error = True  # 콜백 예외를 삼키지 않게 → 호출 자체가 일어나지 않는다
@@ -455,6 +506,9 @@ class _ServiceBudgetCallback(_callback_base()):  # type: ignore[misc]
         super().__init__()
         self.subject = subject
         self._settings = settings
+        self._runs: dict[Any, str | None] = {}
+        self._last_subject: tuple[bool, str | None] = (False, None)
+        self._lock = threading.Lock()
 
     def _settings_obj(self) -> Any:
         if self._settings is not None:
@@ -463,24 +517,46 @@ class _ServiceBudgetCallback(_callback_base()):  # type: ignore[misc]
 
         return get_settings()
 
-    def _before(self) -> None:
+    def _resolve_subject(self) -> str | None:
+        """명시 subject가 우선, 없으면 지금 요청의 contextvar 값."""
+        return self.subject or current_budget_subject()
+
+    def _before(self, run_id: Any = None) -> None:
         settings = self._settings_obj()
+        subject = self._resolve_subject()
         SERVICE_BUDGET.check(COST_KIND, settings=settings)
         SERVICE_BUDGET.check("llm_tokens", settings=settings)
-        if self.subject:
-            SERVICE_BUDGET.user_check(self.subject, COST_KIND, settings=settings)
-            SERVICE_BUDGET.user_check(self.subject, "llm_tokens", settings=settings)
+        if subject:
+            SERVICE_BUDGET.user_check(subject, COST_KIND, settings=settings)
+            SERVICE_BUDGET.user_check(subject, "llm_tokens", settings=settings)
             # 호출 수는 charge가 used+1 > limit을 막으므로 미리 used >= limit를 확인한다
-            SERVICE_BUDGET.user_check(self.subject, "llm_calls", settings=settings)
+            SERVICE_BUDGET.user_check(subject, "llm_calls", settings=settings)
         SERVICE_BUDGET.charge("llm_calls", settings=settings)
-        if self.subject:
-            SERVICE_BUDGET.user_charge(self.subject, "llm_calls", settings=settings)
+        if subject:
+            SERVICE_BUDGET.user_charge(subject, "llm_calls", settings=settings)
+        with self._lock:
+            if run_id is not None:
+                self._runs[run_id] = subject
+            else:
+                self._last_subject = (True, subject)
+
+    def _end_subject(self, run_id: Any = None) -> str | None:
+        """호출 시작 때 기억한 subject. 그런 기록이 없으면 지금 contextvar로 대신한다."""
+        with self._lock:
+            if run_id is not None:
+                if run_id in self._runs:
+                    return self._runs.pop(run_id)
+            else:
+                seen, last = self._last_subject
+                if seen:
+                    return last
+        return self._resolve_subject()
 
     def on_chat_model_start(self, serialized, messages, **kwargs):
-        self._before()
+        self._before(kwargs.get("run_id"))
 
     def on_llm_start(self, serialized, prompts, **kwargs):
-        self._before()
+        self._before(kwargs.get("run_id"))
 
     def on_llm_end(self, response, **kwargs):
         usage = (getattr(response, "llm_output", None) or {}).get("token_usage") or {}
@@ -492,20 +568,24 @@ class _ServiceBudgetCallback(_callback_base()):  # type: ignore[misc]
                     meta = getattr(getattr(g, "message", None), "usage_metadata", None) or {}
                     total += int(meta.get("total_tokens", 0) or 0)
         total = max(0, int(total or 0))
+        subject = self._end_subject(kwargs.get("run_id"))
         if total:
             SERVICE_BUDGET.add("llm_tokens", total)
             cost = estimate_llm_cost_micros(total, settings=self._settings_obj())
             if cost:
                 SERVICE_BUDGET.add(COST_KIND, cost)
-            if self.subject:
-                SERVICE_BUDGET.user_add(self.subject, "llm_tokens", total)
+            if subject:
+                SERVICE_BUDGET.user_add(subject, "llm_tokens", total)
                 if cost:
-                    SERVICE_BUDGET.user_add(self.subject, COST_KIND, cost)
+                    SERVICE_BUDGET.user_add(subject, COST_KIND, cost)
 
 
 def service_callbacks(subject: str | None = None, *, settings: Any = None) -> list:
     """실제 모델(ChatOpenAI·init_chat_model)에 붙이는 콜백 목록.
 
-    ``subject``를 주면 서비스 전체 한도와 함께 사용자별 LLM 한도도 확인·기록한다.
+    ``subject``를 주면 서비스 전체 한도와 함께 그 사용자의 LLM 한도를 확인·기록한다.
+    subject를 비워 두면 호출 시점에 요청 contextvar(``UserBudgetScopeMiddleware``가 세션
+    쿠키로 정한 ``user:{id}`` / ``guest-{hash12}``)를 읽으므로, 앱 시작 때 만든 공용 모델도
+    요청마다 해당 사용자 한도로 차감·차단된다.
     """
     return [_ServiceBudgetCallback(subject=subject, settings=settings)]

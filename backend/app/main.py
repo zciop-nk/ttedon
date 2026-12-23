@@ -62,6 +62,7 @@ from app.passes.ocr import make_parser
 from app.scheduler.runner import install as install_scheduler
 from app.session import SessionCreateLimiter, make_registry
 from app.share.store import LoanShareRegistry
+from app.usage.request_scope import UserBudgetScopeMiddleware
 from app.voice.provider import make_voice_provider
 
 settings = get_settings()
@@ -111,6 +112,10 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+# 요청 세션 쿠키 → 사용자 LLM 한도 subject(contextvar). 앱 시작 때 만든 공용 모델도
+# 요청마다 그 사용자의 일·월 한도로 차감·차단되게 한다 (app/usage/request_scope.py)
+app.add_middleware(UserBudgetScopeMiddleware)
 
 # DATABASE_URL이 있으면 Postgres 세션·저장소(재시작해도 남음), 없으면 메모리 (app/session.py)
 app.state.sessions = make_registry(settings)
