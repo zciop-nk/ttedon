@@ -718,3 +718,202 @@ test("describeV2Error: 404(일반)·422·429·500을 화면 문구로 바꾼다"
   assert.equal(describeV2Error(new V2ApiError(500, "internal", "")).title, "잠시 문제가 생겼어요");
   assert.equal(describeV2Error(new Error("boom")).title, "잠시 문제가 생겼어요");
 });
+
+/* ───────────────────────── 결제(PG 체크아웃) API ───────────────────────── */
+
+const billingPayment = {
+  payment_id: "pay-abc123",
+  plan_id: "report_single",
+  amount_krw: 2900,
+  status: "pending",
+  test_mode: false,
+  real_payment: false,
+  pg_provider: "toss",
+  withdrawn_consent_at: "2026-12-23T12:00:00+09:00",
+  withdrawal_consent_version: "2026-12-23.v1",
+  idempotent_replay: false,
+};
+
+const checkoutReady = {
+  catalog_version: "2026-12-22.hypothesis",
+  payment_test_mode: false,
+  payment_gate: {
+    billing_provider: "toss",
+    provider_configured: true,
+    real_pg_connected: true,
+    missing_env: [],
+  },
+};
+
+test("getBillingCheckoutReady: /api/billing/plans의 실제 PG 준비 상태만 읽는다", async () => {
+  const { fetch, calls } = mockFetch(() => jsonResponse(checkoutReady));
+  const api = createV2Api({ baseUrl: "http://backend.test", fetch });
+  const ready = await api.getBillingCheckoutReady();
+  assert.equal(calls[0].url, "http://backend.test/api/billing/plans");
+  assert.deepEqual(ready, {
+    billing_provider: "toss",
+    provider_configured: true,
+    real_pg_connected: true,
+    payment_test_mode: false,
+    missing_env: [],
+  });
+
+  const notReady = mockFetch(() =>
+    jsonResponse({
+      payment_test_mode: false,
+      payment_gate: { billing_provider: "toss", provider_configured: false, missing_env: ["TOSS_PAYMENTS_CLIENT_KEY"] },
+    }),
+  );
+  const api2 = createV2Api({ baseUrl: "http://backend.test", fetch: notReady.fetch });
+  const ready2 = await api2.getBillingCheckoutReady();
+  assert.equal(ready2.provider_configured, false);
+  assert.deepEqual(ready2.missing_env, ["TOSS_PAYMENTS_CLIENT_KEY"]);
+});
+
+test("createBillingPayment: 세션을 연 뒤 청약철회 동의·멱등키를 그대로 보낸다", async () => {
+  const { fetch, calls } = mockFetch((url) => {
+    if (url.endsWith("/api/session")) return okSession();
+    if (url.endsWith("/api/billing/payments")) return jsonResponse(billingPayment, 201);
+    throw new Error(`unexpected ${url}`);
+  });
+  const api = createV2Api({ baseUrl: "http://backend.test", fetch });
+  const body = {
+    plan_id: "report_single",
+    idempotency_key: "checkout-report_single-1",
+    amount_krw: 2900,
+    withdrawal_consent: { agreed: true, wording_version: "2026-12-23.v1", agreed_at: "2026-12-23T03:00:00.000Z" },
+  };
+  const created = await api.createBillingPayment(body);
+  assert.equal(calls[0].url, "http://backend.test/api/session");
+  assert.equal(calls[1].url, "http://backend.test/api/billing/payments");
+  assert.equal(calls[1].init.method, "POST");
+  assert.equal(calls[1].init.credentials, "include");
+  assert.deepEqual(bodyOf(calls[1]), body);
+  assert.equal(created.payment_id, "pay-abc123");
+  assert.equal(created.status, "pending");
+  assert.equal(created.withdrawn_consent_at, "2026-12-23T12:00:00+09:00");
+  assert.equal(created.withdrawal_consent_version, "2026-12-23.v1");
+});
+
+test("createBillingPayment: 서버가 422 withdrawal_consent_required를 주면 코드·문구를 보존한다", async () => {
+  const { fetch } = mockFetch((url) =>
+    url.endsWith("/api/session")
+      ? okSession()
+      : jsonResponse({ error: "withdrawal_consent_required", detail: "디지털 콘텐츠 청약철회 제한 안내에 동의해야 결제를 진행할 수 있어요" }, 422),
+  );
+  const api = createV2Api({ baseUrl: "http://backend.test", fetch });
+  await assert.rejects(
+    () =>
+      api.createBillingPayment({
+        plan_id: "report_single",
+        idempotency_key: "k1",
+        withdrawal_consent: { agreed: false, wording_version: "2026-12-23.v1" },
+      }),
+    (err: unknown) => {
+      assert.ok(err instanceof V2ApiError);
+      assert.equal(err.status, 422);
+      assert.equal(err.code, "withdrawal_consent_required");
+      return true;
+    },
+  );
+});
+
+test("startBillingCheckout: 주문번호 주소로 결제창 파라미터를 받고 시크릿 키는 오지 않는다", async () => {
+  const session = {
+    payment_id: "pay-abc123",
+    payment_status: "pending",
+    amount_krw: 2900,
+    hypothesis: true,
+    provider: "toss",
+    order_id: "pay-abc123",
+    order_name: "단건 안심 리포트",
+    currency: "KRW",
+    client_fields: { clientKey: "test_ck_unit", orderId: "pay-abc123", amount: { currency: "KRW", value: 2900 } },
+    real_pg_connected: true,
+  };
+  const { fetch, calls } = mockFetch((url) => {
+    if (url.endsWith("/api/session")) return okSession();
+    if (url.endsWith("/api/billing/payments/pay-abc123/checkout")) return jsonResponse(session);
+    throw new Error(`unexpected ${url}`);
+  });
+  const api = createV2Api({ baseUrl: "http://backend.test", fetch });
+  const out = await api.startBillingCheckout("pay-abc123", {
+    success_url: "https://ttedon.example/check/payment/success/chk-1",
+    fail_url: "https://ttedon.example/check/payment/fail/chk-1",
+  });
+  const call = calls.find((c) => c.url.includes("/checkout"))!;
+  assert.equal(call.init.method, "POST");
+  assert.deepEqual(bodyOf(call), {
+    success_url: "https://ttedon.example/check/payment/success/chk-1",
+    fail_url: "https://ttedon.example/check/payment/fail/chk-1",
+  });
+  assert.equal(out.provider, "toss");
+  assert.equal(out.order_id, "pay-abc123");
+  assert.equal(out.client_fields.clientKey, "test_ck_unit");
+  assert.equal(out.real_pg_connected, true);
+});
+
+test("confirmBillingPayment: paymentKey·amount를 보내고 paid 여부를 돌려준다", async () => {
+  const { fetch, calls } = mockFetch((url) => {
+    if (url.endsWith("/api/session")) return okSession();
+    if (url.endsWith("/api/billing/payments/pay-abc123/confirm")) {
+      return jsonResponse({
+        payment_id: "pay-abc123",
+        status: "paid",
+        amount_krw: 2900,
+        real_payment: true,
+        idempotent_replay: false,
+        provider: "toss",
+      });
+    }
+    throw new Error(`unexpected ${url}`);
+  });
+  const api = createV2Api({ baseUrl: "http://backend.test", fetch });
+  const confirmed = await api.confirmBillingPayment("pay-abc123", { payment_key: "pk_live_1", amount_krw: 2900 });
+  const call = calls.find((c) => c.url.includes("/confirm"))!;
+  assert.equal(call.init.method, "POST");
+  assert.deepEqual(bodyOf(call), { payment_key: "pk_live_1", amount_krw: 2900 });
+  assert.equal(confirmed.status, "paid");
+  assert.equal(confirmed.real_payment, true);
+});
+
+test("unlockCheck: 결제 id를 /api/check/{id}/unlock에 보내고 잠금 해제 결과를 돌려준다", async () => {
+  const unlockedView = {
+    ...checkView,
+    paid: true,
+    preview: false,
+    locked_count: 0,
+    unlock: {
+      price_krw: 2900,
+      available: false,
+      endpoint: "/api/check/chk-abc123/unlock",
+      payment_connected: true,
+      billing_provider: "toss",
+      payment_test_mode: false,
+      note: "잠금 해제됨",
+    },
+  };
+  const { fetch, calls } = mockFetch((url) => {
+    if (url.endsWith("/api/session")) return okSession();
+    if (url.endsWith("/api/check/chk-abc123/unlock")) return jsonResponse(unlockedView);
+    throw new Error(`unexpected ${url}`);
+  });
+  const api = createV2Api({ baseUrl: "http://backend.test", fetch });
+  const view = await api.unlockCheck("chk-abc123", { payment_id: "pay-abc123" });
+  const call = calls.find((c) => c.url.includes("/unlock"))!;
+  assert.equal(call.init.method, "POST");
+  assert.deepEqual(bodyOf(call), { payment_id: "pay-abc123" });
+  assert.equal(view.paid, true);
+  assert.equal(view.unlock.payment_connected, true);
+  assert.equal(view.unlock.billing_provider, "toss");
+  assert.equal(view.unlock.payment_test_mode, false);
+});
+
+test("parseCheckView: 예전 응답(billing_provider·payment_test_mode 없음)도 미연결로 안전하게 읽는다", async () => {
+  const { fetch } = mockFetch(() => jsonResponse(checkView));
+  const api = createV2Api({ baseUrl: "http://backend.test", fetch });
+  const view = await api.getCheck("chk-abc123");
+  assert.equal(view.unlock.payment_connected, false);
+  assert.equal(view.unlock.billing_provider, "none");
+  assert.equal(view.unlock.payment_test_mode, false);
+});

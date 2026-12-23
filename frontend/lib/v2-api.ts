@@ -17,6 +17,8 @@
  * 3) 테스트(node --test)에서는 createV2Api({ baseUrl, fetch })로 가짜 fetch를 주입한다.
  */
 
+import type { BillingCheckoutSession, BillingPaymentCreated } from "./checkout-flow.ts";
+
 export type FetchLike = (input: string, init?: RequestInit) => Promise<Response>;
 
 export type V2ErrorInfo = {
@@ -115,6 +117,8 @@ export type CheckUnlock = {
   available: boolean;
   endpoint: string;
   payment_connected: boolean;
+  billing_provider: string;
+  payment_test_mode: boolean;
   note: string;
 };
 
@@ -172,6 +176,45 @@ export type ClaimResult = {
   user_id: string;
   saved_to_account: boolean;
   check: CheckView;
+};
+
+/* ────────────────────────────── 결제(PG 체크아웃) 타입 ────────────────────────────── */
+
+export type BillingCheckoutReady = {
+  billing_provider: string;
+  provider_configured: boolean;
+  real_pg_connected: boolean;
+  payment_test_mode: boolean;
+  missing_env: string[];
+};
+
+export type BillingConfirmResult = {
+  payment_id: string;
+  status: string;
+  amount_krw: number;
+  real_payment: boolean;
+  idempotent_replay: boolean;
+  provider: string;
+};
+
+export type BillingPaymentInput = {
+  plan_id: string;
+  idempotency_key: string;
+  amount_krw?: number;
+  withdrawal_consent?: { agreed: boolean; wording_version: string; agreed_at?: string };
+};
+
+export type BillingCheckoutInput = {
+  success_url: string;
+  fail_url: string;
+  customer_key?: string;
+  customer_email?: string;
+};
+
+export type BillingConfirmInput = {
+  payment_key?: string;
+  amount_krw?: number;
+  idempotency_key?: string;
 };
 
 /* ────────────────────────────── 트윈 타입 ────────────────────────────── */
@@ -530,8 +573,77 @@ function parseCheckView(data: unknown): CheckView {
       available: unlock.available === true,
       endpoint: typeof unlock.endpoint === "string" ? unlock.endpoint : "",
       payment_connected: unlock.payment_connected === true,
+      billing_provider: typeof unlock.billing_provider === "string" ? unlock.billing_provider : "none",
+      payment_test_mode: unlock.payment_test_mode === true,
       note: typeof unlock.note === "string" ? unlock.note : "",
     },
+  };
+}
+
+function parseBillingPayment(data: unknown): BillingPaymentCreated {
+  if (!isObj(data) || typeof data.payment_id !== "string" || typeof data.status !== "string") {
+    invalid("결제 기록");
+  }
+  return {
+    payment_id: data.payment_id,
+    plan_id: typeof data.plan_id === "string" ? data.plan_id : "",
+    amount_krw: typeof data.amount_krw === "number" ? data.amount_krw : 0,
+    status: data.status,
+    test_mode: data.test_mode === true,
+    real_payment: data.real_payment === true,
+    pg_provider: typeof data.pg_provider === "string" ? data.pg_provider : null,
+    withdrawn_consent_at: typeof data.withdrawn_consent_at === "string" ? data.withdrawn_consent_at : null,
+    withdrawal_consent_version:
+      typeof data.withdrawal_consent_version === "string" ? data.withdrawal_consent_version : null,
+    idempotent_replay: data.idempotent_replay === true,
+  };
+}
+
+function parseBillingCheckoutSession(data: unknown): BillingCheckoutSession {
+  if (
+    !isObj(data) ||
+    typeof data.payment_id !== "string" ||
+    typeof data.provider !== "string" ||
+    !isObj(data.client_fields) ||
+    typeof data.amount_krw !== "number"
+  ) {
+    invalid("결제창");
+  }
+  return {
+    payment_id: data.payment_id,
+    provider: data.provider,
+    order_id: typeof data.order_id === "string" ? data.order_id : data.payment_id,
+    order_name: typeof data.order_name === "string" ? data.order_name : "",
+    amount_krw: data.amount_krw,
+    currency: typeof data.currency === "string" ? data.currency : "KRW",
+    client_fields: data.client_fields as Record<string, unknown>,
+    real_pg_connected: data.real_pg_connected === true,
+  };
+}
+
+function parseBillingConfirmResult(data: unknown): BillingConfirmResult {
+  if (!isObj(data) || typeof data.status !== "string") invalid("결제 승인");
+  return {
+    payment_id: typeof data.payment_id === "string" ? data.payment_id : "",
+    status: data.status,
+    amount_krw: typeof data.amount_krw === "number" ? data.amount_krw : 0,
+    real_payment: data.real_payment === true,
+    idempotent_replay: data.idempotent_replay === true,
+    provider: typeof data.provider === "string" ? data.provider : "",
+  };
+}
+
+function parseBillingCheckoutReady(data: unknown): BillingCheckoutReady {
+  if (!isObj(data) || !isObj(data.payment_gate)) invalid("결제 설정");
+  const gate = data.payment_gate;
+  return {
+    billing_provider: typeof gate.billing_provider === "string" ? gate.billing_provider : "none",
+    provider_configured: gate.provider_configured === true,
+    real_pg_connected: gate.real_pg_connected === true,
+    payment_test_mode: data.payment_test_mode === true,
+    missing_env: Array.isArray(gate.missing_env)
+      ? gate.missing_env.filter((v): v is string => typeof v === "string")
+      : [],
   };
 }
 
@@ -917,6 +1029,34 @@ export function createV2Api(options: V2ClientOptions = {}) {
       request<SharedReport>(`/api/r/${encodeURIComponent(token)}`, { signal: opts.signal }, parseSharedReport),
     claimCheck: (checkId: string, opts: { signal?: AbortSignal } = {}) =>
       request<ClaimResult>(`/api/check/${encodeURIComponent(checkId)}/claim`, { method: "POST", signal: opts.signal }, parseClaimResult),
+    unlockCheck: (checkId: string, input: { payment_id: string }, opts: { signal?: AbortSignal } = {}) =>
+      request<CheckView>(
+        `/api/check/${encodeURIComponent(checkId)}/unlock`,
+        { method: "POST", session: true, body: { payment_id: input.payment_id }, signal: opts.signal },
+        parseCheckView,
+      ),
+
+    /* 결제(PG 체크아웃): 결제 시도 → 결제창 → 승인 확인 */
+    getBillingCheckoutReady: (opts: { signal?: AbortSignal } = {}) =>
+      request<BillingCheckoutReady>("/api/billing/plans", { signal: opts.signal }, parseBillingCheckoutReady),
+    createBillingPayment: (input: BillingPaymentInput, opts: { signal?: AbortSignal } = {}) =>
+      request<BillingPaymentCreated>(
+        "/api/billing/payments",
+        { method: "POST", session: true, body: input, signal: opts.signal },
+        parseBillingPayment,
+      ),
+    startBillingCheckout: (paymentId: string, input: BillingCheckoutInput, opts: { signal?: AbortSignal } = {}) =>
+      request<BillingCheckoutSession>(
+        `/api/billing/payments/${encodeURIComponent(paymentId)}/checkout`,
+        { method: "POST", session: true, body: input, signal: opts.signal },
+        parseBillingCheckoutSession,
+      ),
+    confirmBillingPayment: (paymentId: string, input: BillingConfirmInput, opts: { signal?: AbortSignal } = {}) =>
+      request<BillingConfirmResult>(
+        `/api/billing/payments/${encodeURIComponent(paymentId)}/confirm`,
+        { method: "POST", session: true, body: input, signal: opts.signal },
+        parseBillingConfirmResult,
+      ),
 
     /* 돈의 디지털 트윈 (세션 필요) */
     getTwinSummary: (opts: { asOf?: string; signal?: AbortSignal } = {}) =>
@@ -1026,6 +1166,13 @@ const CODE_TITLE: Record<string, { title: string; detail?: string }> = {
   check_not_found: { title: "점검 기록을 찾을 수 없어요", detail: "주소가 바뀌었거나 만료된 점검이에요." },
   pass_not_found: { title: "이용권을 찾을 수 없어요", detail: "이용권을 등록한 뒤 다시 시도해 주세요." },
   payment_not_configured: { title: "결제가 아직 연결되지 않았어요", detail: "지금은 잠금 해제를 처리하지 않아요. 돈이 빠지지 않았어요." },
+  payment_provider_not_configured: { title: "결제가 아직 연결되지 않았어요", detail: "결제사 키가 설정되지 않아 결제를 진행하지 않았어요. 돈이 빠지지 않았어요." },
+  withdrawal_consent_required: { title: "청약철회 안내에 동의해 주세요", detail: "동의 체크 없이는 결제를 진행할 수 없어요." },
+  payment_required: { title: "결제 확인이 필요해요", detail: "결제 승인이 확인된 뒤에 잠금이 열려요." },
+  amount_mismatch: { title: "결제 금액이 주문과 달라요", detail: "결제를 진행하지 않았어요. 화면을 새로고침한 뒤 다시 시도해 주세요." },
+  order_mismatch: { title: "주문번호가 결제 내역과 달라요", detail: "결제를 확정하지 않았어요. 고객센터에 문의해 주세요." },
+  payment_not_approved: { title: "결제가 아직 승인되지 않았어요", detail: "결제사 승인을 확인한 뒤 다시 시도해 주세요." },
+  payment_provider_conflict: { title: "결제 요청이 겹쳤어요", detail: "잠시 뒤 결제 상태를 다시 확인해 주세요." },
   login_required: { title: "로그인이 필요해요", detail: "이 기능은 로그인한 계정에서만 쓸 수 있어요." },
   already_claimed: { title: "이미 다른 계정에 연결된 점검이에요" },
   invalid_response: { title: "결과를 확인하지 못했어요", detail: "결과를 지어내지 않고 멈췄어요. 잠시 후 다시 시도해 주세요." },
