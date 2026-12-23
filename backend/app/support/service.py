@@ -341,7 +341,7 @@ def create_report(
         code=REPORT_RECEIVED_CODE,
         title="신고가 접수됐어요",
         body=(
-            f"접수 번호 {rid}. {'거래 분쟁' if is_dispute else '신고'}으로 접수했고 "
+            f"접수 번호 {rid}. {'거래 분쟁' if is_dispute else '신고'}로 접수했고 "
             f"{sla_hours}시간 안에 처리 상태를 알려드려요."
         ),
         target={"type": "support_report", "report_id": rid},
