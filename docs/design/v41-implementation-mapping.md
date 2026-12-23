@@ -1,18 +1,26 @@
-# 떼돈 v4.1 Next.js 구현 매핑 — 104행 정직 대조 (브랜치 `feat/v41-brand-system-nextjs`)
+# 떼돈 v4.1 Next.js 구현 매핑 — 104행 정직 대조 (브랜치 `feat/v41-remaining-19-screens`)
 
-> 기준: `zciop-nk/ttedon` `main` `73abe10` · v4.1 확정안 `HYBRID SIGNATURE × CHARACTER STUDIO` (2026-12-23)
+> 기준: `zciop-nk/ttedon` `main` `32539fc` (PR #8 `04d1030` 병합 후) · v4.1 확정안 `HYBRID SIGNATURE × CHARACTER STUDIO` (2026-12-23)
 > 원본: `downloads/design-v41-brand/SCREEN_104_MAPPING_V41.csv` (104행, 무수정). 이 문서는 그 104행이 이 브랜치의 실제 Next.js 코드에서 **어디에 구현됐고 무엇이 아직 대기인지** 1:1로 적은 대조표다.
 
 ## 상태 기준
 
 | 상태 | 뜻 | 행 수 |
 |---|---|---:|
-| 적용 | v4.1 토큰·서체(SUIT Variable)·5탭 셸과 화면별 v4.1 장치(히어로·스티커·번호 목록·seg4·Paper·Seal·탭바 가운데 캐릭터 원 등)를 실제 화면 코드에 넣음. 핵심 화면은 Playwright 390·1440 캡처로 확인 | 34 |
+| 적용 | v4.1 토큰·서체(SUIT Variable)·5탭 셸과 화면별 v4.1 장치(히어로·스티커·번호 목록·seg4·Paper·Seal·탭바 가운데 캐릭터 원 등)를 실제 화면 코드에 넣음. 핵심 화면은 Playwright 390·1440 캡처로 확인 | 53 |
 | 토큰 | 라우트는 실제로 있고 v4.1 토큰·서체·셸(워드마크·5탭)을 상속하지만, 화면 전용 v4.1 레이아웃·장치를 따로 손보지는 않음 | 44 |
-| 대기 | 이 저장소에 해당 Next.js 라우트·백엔드 API 또는 화면이 없음 — 모의 데이터로 채우지 않았음 | 19 |
+| 대기 | 이 저장소에 해당 Next.js 라우트·백엔드 API 또는 화면이 없음 — 모의 데이터로 채우지 않았음 | 0 |
 | 범위밖 | 운영·검수(관리자·실험실·디자인 확인용) — 소비자 브랜드 장치 미적용 | 7 |
 
-## 이번 브랜치에서 실제로 바꾼 것 (근거 파일)
+## 이번 브랜치(`feat/v41-remaining-19-screens`)에서 실제로 바꾼 것
+
+- PR #8 대조표에서 **대기 19행**이던 화면을 실제 Next.js 라우트로 모두 만들었다. v4.1 토큰·`SUIT Variable`·`v41.css` 장치를 상속하고, 새 화면 전용 층은 `frontend/styles/v41-screens.css`(스텝퍼·문서 행·고르기 행·세로 주 행동 버튼·요금제 카드), 문서 부품은 `frontend/components/td/v41-doc.tsx`에 두었다.
+- **실제 백엔드 API 연결**: 점검(`POST /api/check/analyze`·`GET /api/check/{id}`), 휴회·연장(`PATCH /api/passes/{id}`의 `contract.expires_on` + `GET /api/award/passes/{id}/deadline-impact` 미리보기), 가족 별칭·그룹·초대·공유(`/api/family/*`), 맡긴 일 성과 영수증(`GET /api/goals/{id}`), 장터 판매글·매물 상세(`GET /api/market/listings`), 구독·결제 내역·요금제(`GET /api/billing/plans`·`/payments`·`/subscriptions`).
+- **아직 API가 없는 기능은 지어내지 않았다**: 장터 신청 접수·거래 채팅·합의·인계 저장·허위 매물 신고 접수·고객 문의 접수는 화면 안에서 "아직 연결되지 않았어요"를 밝히고 전송/저장 버튼을 잠갔다(접수 번호·합의 금액을 만들지 않음). 찜은 서버 API가 없어 `localStorage`에만 저장하고 "이 기기에만 저장돼요"를 화면에 표시한다. 성과 영수증은 금액을 합산하지 않고 기록만 적는다.
+- 화면 입구도 연결했다: 홈 대화 추천 줄의 첨부 칩 → `/agent/attach`, 이용권 상세 → 휴회·연장, 맡긴 일 상세 → 성과 영수증, 설정 → 구독·결제 내역·고객 문의, 내 돈 → 가족 공유·별칭, 장터 → 판매글·상세·찜·양도 이야기·양도받기 전 점검, 체크 → 매물 점검·손실 예측.
+- Playwright 검수(390px 19화면 + 1440px 대표 5화면, 총 24회 캡처): 가로 넘침 0 · 44px 미만 터치 0 · 12px 미만 글자 0 · 칩 두 줄 꺾임/잘림 0 · 깨진 이미지 0 · 콘솔/페이지 오류 0 · 소비자 화면 개발 용어 0. 캡처는 `/workspace/downloads/v41-19-screens/`.
+
+## 이전 브랜치(PR #8)에서 실제로 바꾼 것 (근거 파일)
 
 - `frontend/app/fonts/SUIT-Variable.woff2` + `SUIT-OFL.txt`, `frontend/app/layout.tsx` — Pretendard 정적 4종 → **SUIT Variable(100~900)** 1종. Pretendard 파일은 롤백용으로 보관만 하고 불러오지 않음. Playwright에서 `document.fonts` 로드 확인: `suit 100 900`.
 - `frontend/styles/tokens.v41.css` (확정 토큰 그대로) + `frontend/styles/v41.css` (v4.1 적용 층) — 기존 `.td`·`.v2`·`.sj` 클래스 위에 활자(본문 16/600, 제목 26/850, 히어로 32/850), 1.5px 먹 테두리, 하드 섀도, 56px 주 버튼, 종이(#FCFBF6) 면, 4px 간격을 덧씌움. `app/globals.css`에서 모든 기존 스타일 뒤에 import해 `rc5.css`의 색 덮어쓰기를 v4.1 토큰으로 되돌림.
@@ -24,19 +32,20 @@
 
 ## 아직 대기인 것 (모의 데이터로 채우지 않음)
 
-- **장터 거래 흐름**: 매물 상세·신청·채팅·합의·인계·신고·찜 — 해당 라우트와 API(`/api/market/listings/{id}` 상세·신청 등)가 이 저장소에 없음.
-- **가족 기능**: 별칭·공유 문서 — 백엔드 가족 API는 있으나 Next.js 화면 없음.
-- **유료 구독·결제 내역·고객 문의**: 화면 없음. `/check` 유료 결제는 초안만 있고 `payment_connected=false`면 버튼 비활성(실제 결제 요청·유료 호출 0회).
-- **OCR 원문 좌표**: 현재 응답은 `field_evidence.matched_text`(찾은 글자)까지만 제공 — 정규화 bbox·confidence가 없어 원문 위치 강조는 글자 하이라이트만 함.
-- **운영·검수 7행**(`/admin/*`, `/lab`, `/design`): 소비자 브랜드 장치 미적용(범위밖).
+- **대기 0행** — 104행 중 대기 행은 없다. 다만 아래 기능은 백엔드 API·외부 의존이 없어 화면이 정직한 잠금/빈 상태로만 있다.
+  - 장터 **신청 접수·거래 채팅·합의·인계 저장·허위 매물 신고 접수** API 없음 → 버튼을 잠그고 전송되지 않는다고 안내(접수 번호·합의 내용 지어내지 않음).
+  - 장터 **찜** API 없음 → 이 기기(`localStorage`)에만 저장.
+  - **고객 문의 접수** API 없음 → FAQ와 작성 칸만 있고 전송·저장하지 않음.
+  - **구독 결제 시작**은 결제(PG) 연결 전이라 버튼 잠금. 결제 내역은 서버 기록이 0건이면 빈 상태.
+  - OCR 원문 좌표(bbox): 기존과 같이 `field_evidence.matched_text` 하이라이트까지만.
 
 ## 104행 전체 대조표
 
 | # | 화면ID | 영역 | 화면명 | v4.1 라우트(원본) | Next.js 라우트 | 상태 | 근거·비고 |
 |---:|---|---|---|---|---|---|---|
 | 1 | UI01-01 | 비회원 /check | 계약 점검 | `/check` | /check | 적용 | 텍스트 입력→분석→무료 결과·공유. 사진→확인 흐름은 /register/upload |
-| 2 | UI01-02 | 비회원 /check | 매물 점검 | `/check/listing` | — | 대기 | /check/listing 전용 라우트·매물 점검 API 없음 |
-| 3 | UI01-03 | 비회원 /check | 손실 예측 | `/check/risk` | — | 대기 | 손실 예측 전용 화면·API 없음(결과에 주의 건수만 표시) |
+| 2 | UI01-02 | 비회원 /check | 매물 점검 | `/check/listing` | /check/listing | 적용 | 양도 매물 점검 — 매물 유형·판매글 입력 → 기존 POST /api/check/analyze 무료 결과(1건 공개·잠김 N건) |
+| 3 | UI01-03 | 비회원 /check | 손실 예측 | `/check/risk` | /check/risk | 적용 | 손실 예측 — check_id의 주의 건수·꼭 확인할 조건(열린 항목만) + 잠긴 상세 1줄. 예상 손실 금액은 결제액·횟수 확인 전 계산 안 함 |
 | 4 | UI01-04 | 비회원 /check | 입력 | `/check/input` | /check (입력 폼) | 적용 | 계약서·판매글 문장 입력·가리기 체크 |
 | 5 | UI01-05 | 비회원 /check | OCR 확인 | `/check/verify` | /register/upload (읽은 내용 확인) | 적용 | 원문↔추출 항목 대조·수정. 실제 OCR bbox 좌표는 API 응답에 없어 위치 강조 없음 |
 | 6 | UI01-06 | 비회원 /check | 무료 결과 | `/check/result` | /check (무료 결과) | 적용 | 주의 건수 + 1건 공개 + 나머지 잠김 |
@@ -47,7 +56,7 @@
 | 11 | UI02-01 | 대화 /chat | 오늘의 한 가지 | `/chat` | / (홈 히어로) | 적용 | 오늘의 한 가지 + 스티커 "오늘은 이것만" + 승인 전 안내 |
 | 12 | UI02-02 | 대화 /chat | 텍스트 대화 | `/chat` | /agent | 적용 | 말풍선 16/600·아바타 38·확인 카드·결과 카드·스트림/음성 유지 |
 | 13 | UI02-03 | 대화 /chat | 음성 대화 | `/chat?voice=1` | /agent (말로 대화하기) | 토큰 | VoiceConversation 5단계 유지, v4.1 토큰 상속 |
-| 14 | UI02-04 | 대화 /chat | 첨부 | `/chat/attach` | — | 대기 | 대화 중 파일 첨부 버튼 없음 — 사진·문서 첨부는 /register/upload |
+| 14 | UI02-04 | 대화 /chat | 첨부 | `/chat/attach` | /agent/attach | 적용 | 대화 첨부 시트 — 사진 등록·계약서/공지 올리기·말로 말하기·대화로 등록. 대화 중 파일 첨부 API 없음 정직 안내, 대화 추천 줄에 첨부 칩 연결 |
 | 15 | UI02-05 | 대화 /chat | 확인 질문 | `/chat/confirm` | /agent (pending_confirmation 카드) | 적용 | 승인 없이는 아무것도 보내지 않음 유지 |
 | 16 | UI02-06 | 대화 /chat | 결과 카드 | `/chat/result/[id]` | /agent (ChatCards 결과 카드) | 적용 | 결과 카드 12r·하드 섀도 |
 | 17 | UI03-01 | 내 돈 /money | 가치 지도 | `/money` | /twin | 적용 | 내 돈 — 요약 3열·범례·분야 칩·번호 목록·시뮬레이션 |
@@ -55,7 +64,7 @@
 | 19 | UI03-03 | 내 돈 /money | 이용권 상세 | `/money/passes/[id]` | /passes/[id] | 적용 | 이용권 상세 |
 | 20 | UI03-04 | 내 돈 /money | 등록 | `/money/new` | /register | 적용 | 약속 등록 입구 |
 | 21 | UI03-05 | 내 돈 /money | 이용 기록 | `/money/passes/[id]/usage` | /passes/[id] (이용 기록) | 토큰 | 이용 기록 추가·사용 빈도(usage-pace) |
-| 22 | UI03-06 | 내 돈 /money | 휴회·연장 | `/money/passes/[id]/pause` | — | 대기 | /money/passes/[id]/pause 화면·API 없음 |
+| 22 | UI03-06 | 내 돈 /money | 휴회·연장 | `/money/passes/[id]/pause` | /passes/[id]/pause | 적용 | 휴회·연장 — 만료일+2/4/8주 미리보기 → PATCH /api/passes/{id} contract.expires_on 저장. 만료일 미기재 시 빈 상태 |
 | 23 | UI03-07 | 내 돈 /money | 미래 시뮬레이션 | `/money/simulate` | /twin (시뮬레이션) | 적용 | 30일·90일 손실·본전 주당 횟수 — 서버 /api/twin/simulate |
 | 24 | UI03-08 | 내 돈 /money | 대안 비교 | `/money/alternatives` | /twin (대안 비교 표) | 적용 | 계속·휴회·양도·환불 비교(예상) |
 | 25 | UI03-09 | 내 돈 /money | 차용 목록 | `/money/loans` | /loans | 토큰 | 차용 목록 |
@@ -66,8 +75,8 @@
 | 30 | UI03-14 | 내 돈 /money | 환불 달력 | `/money/refund-calendar` | /refunds | 적용 | 환불 달력 — v4.1 토큰·색 재연결 |
 | 31 | UI03-15 | 내 돈 /money | 계약 금고 | `/money/vault` | /passes/[id] (조항·원문) | 토큰 | 계약 금고 전용 화면 없음 — 이용권 상세의 조항/원문으로 대신함 |
 | 32 | UI03-16 | 내 돈 /money | 원문 비교 | `/money/vault/compare` | /passes/[id] (원문 대조) | 토큰 | 조항·원문 비교 구성요소 유지 |
-| 33 | UI03-17 | 내 돈 /money | 가족 별칭 | `/money/family/alias` | — | 대기 | 가족 별칭 화면·구조 없음 |
-| 34 | UI03-18 | 내 돈 /money | 가족 공유 | `/money/family/share` | — | 대기 | 가족 공유 문서 화면·구조 없음 |
+| 33 | UI03-17 | 내 돈 /money | 가족 별칭 | `/money/family/alias` | /family/alias | 적용 | 가족 별칭 — GET /api/family/overview · PUT …/alias · POST /api/family/groups · POST …/invites(1회용 초대 링크). 초대 수락 /family/invite/[token] |
+| 34 | UI03-18 | 내 돈 /money | 가족 공유 | `/money/family/share` | /family/share | 적용 | 가족 공유 문서 — 화이트리스트 6항목 토글(POST/PATCH/DELETE /api/family/…/shares). 결제·카드·계좌·증빙·차용은 켤 수 없음 |
 | 35 | UI04-01 | 맡긴 일 /jobs | 업무 목록 | `/jobs` | /goals | 적용 | 맡긴 일 — 상태 범례 5종·상태별 묶음·내 확인 필요 CTA 56px |
 | 36 | UI04-02 | 맡긴 일 /jobs | 목표 설정 | `/jobs/new` | /goals/[id] (맡기기·목표) | 토큰 | goal-entry·goal-screen 유지 |
 | 37 | UI04-03 | 맡긴 일 /jobs | 계획 | `/jobs/[id]/plan` | /goals/[id] (계획) | 토큰 |  |
@@ -77,30 +86,30 @@
 | 41 | UI04-07 | 맡긴 일 /jobs | 대기 | `/jobs/[id]/waiting` | /goals/[id] (대기) | 토큰 |  |
 | 42 | UI04-08 | 맡긴 일 /jobs | 복구 | `/jobs/[id]/recover` | /goals/[id] (복구) | 토큰 |  |
 | 43 | UI04-09 | 맡긴 일 /jobs | 결과물 | `/jobs/[id]/outputs` | /results | 토큰 | 결과·요청서 모아 보기 |
-| 44 | UI04-10 | 맡긴 일 /jobs | 성과 영수증 | `/jobs/[id]/receipt` | — | 대기 | 성과 영수증 전용 Paper·Seal 화면 없음 |
+| 44 | UI04-10 | 맡긴 일 /jobs | 성과 영수증 | `/jobs/[id]/receipt` | /goals/[id]/receipt | 적용 | 성과 영수증 — GET /api/goals/{id}의 단계·도구·요청서·기록만 Paper·Seal로. 금액 합산 안 함, 인쇄·PDF는 브라우저 인쇄 |
 | 45 | UI05-01 | 장터 /market | 지역 탐색 | `/market` | /market (넘겨요) | 적용 | 장터 — seg4 4탭·스티커·리스트·빈 상태 정직 표기 |
-| 46 | UI05-02 | 장터 /market | 판매글 | `/market/listings/[id]` | — | 대기 | 판매글 작성·상세 화면 없음(매물 목록 카드만) |
+| 46 | UI05-02 | 장터 /market | 판매글 | `/market/listings/[id]` | /market/listings/[id] | 적용 | 판매글 — 활성 매물 목록에서 listing_id 조회, 희망가·최근 거래가·원래 결제가 3층 + 남은 기간·횟수·회당/월당·센터 조건 요약 |
 | 47 | UI05-03 | 장터 /market | 구매 희망 | `/market/wanted` | /market (구해요) | 적용 | 구매 희망 등록·목록 |
-| 48 | UI05-04 | 장터 /market | 매물 상세 | `/market/listings/[id]/detail` | — | 대기 | 매물 상세·신청 화면·API 없음 |
+| 48 | UI05-04 | 장터 /market | 매물 상세 | `/market/listings/[id]/detail` | /market/listings/[id]/detail | 적용 | 매물 상세 — 센터 양도 조건 아코디언·판매자 한마디·신청/찜/신고/양도 전 점검. 찜은 localStorage(기기 저장 명시) |
 | 49 | UI05-05 | 장터 /market | 등록 | `/market/new` | /market (구해요 등록) | 토큰 | 매물 등록 폼은 없고 구매 희망 등록만 있음 |
-| 50 | UI05-06 | 장터 /market | 찜 | `/market/saved` | — | 대기 | 찜 화면·API 없음 |
-| 51 | UI05-07 | 장터 /market | 신청 | `/market/listings/[id]/apply` | — | 대기 | 신청 화면·API 없음 |
-| 52 | UI05-08 | 장터 /market | 채팅 | `/market/chats/[id]` | — | 대기 | 장터 채팅 화면·API 없음 |
-| 53 | UI05-09 | 장터 /market | 합의 | `/market/deals/[id]` | — | 대기 | 합의 화면·API 없음 |
-| 54 | UI05-10 | 장터 /market | 인계 | `/market/deals/[id]/handover` | — | 대기 | 인계 화면·API 없음 |
-| 55 | UI05-11 | 장터 /market | 신고 | `/market/report` | — | 대기 | 신고 화면·API 없음 |
+| 50 | UI05-06 | 장터 /market | 찜 | `/market/saved` | /market/saved | 적용 | 찜한 매물 — 이 기기 localStorage 목록을 활성 매물과 대조. 서버 찜 API 없음(기기 저장 명시) |
+| 51 | UI05-07 | 장터 /market | 신청 | `/market/listings/[id]/apply` | /market/listings/[id]/apply | 적용 | 신청 — 3단계 스텝퍼·매물 요약. 신청 접수 API 없어 버튼 잠금 + 전송되지 않음 정직 안내 |
+| 52 | UI05-08 | 장터 /market | 채팅 | `/market/chats/[id]` | /market/chats/[id] | 적용 | 거래 대화 — 채팅 API 없음. 지어내지 않고 합의·인계 안내로 이동 |
+| 53 | UI05-09 | 장터 /market | 합의 | `/market/deals/[id]` | /market/deals/[id] | 적용 | 합의 — 합의 API 없음. 3단계 스텝퍼와 합의에서 정하는 항목 안내만 |
+| 54 | UI05-10 | 장터 /market | 인계 | `/market/deals/[id]/handover` | /market/deals/[id]/handover | 적용 | 인계 — 입금·명의 변경·양도비 체크리스트(화면에서만, 저장 안 됨) + 인계 확인 버튼 잠금·정직 안내 |
+| 55 | UI05-11 | 장터 /market | 신고 | `/market/report` | /market/report | 적용 | 허위 매물 신고 — 신고 접수 API 없음. 전송 시도 시 접수 안내만, 접수 번호 생성 안 함 |
 | 56 | UI05-12 | 장터 /market | 가격 비교 | `/market/prices` | /market (시세) | 적용 | 지역 시세·표본 부족 시 단정 금지 유지 |
 | 57 | UI05-13 | 장터 /market | 계약 정보 | `/market/contract-info` | /transfers · /guide | 토큰 | 계약 정보 전용 화면 없음 — 양도 검토·안내로 안내 |
-| 58 | UI05-14 | 장터 /market | 해결 사례 | `/market/cases` | — | 대기 | 장터 '이야기' 탭은 현재 맞춤 비교 목록만 표시 — 해결 사례 콘텐츠 미구현 |
+| 58 | UI05-14 | 장터 /market | 해결 사례 | `/market/cases` | /market/cases | 적용 | 양도 이야기 — 해결 사례 콘텐츠 없음. 지어낸 사례 없이 안내(/guide·/transfers·/check/listing)로 연결 |
 | 59 | UI06-01 | 나의 떼돈 /settings | 첫 만남 | `/welcome` | / (OnboardingChat) | 적용 | 첫 만남 대화 |
 | 60 | UI06-02 | 나의 떼돈 /settings | 프로필 | `/settings/profile` | /settings (내 정보·부를 이름) | 토큰 | 설정 한 화면 안 묶음 |
 | 61 | UI06-03 | 나의 떼돈 /settings | 알림 | `/settings/notifications` | /settings (챙기는 방식)·/notifications | 토큰 |  |
 | 62 | UI06-04 | 나의 떼돈 /settings | 기억 | `/settings/memory` | /memory | 토큰 | 기억하는 것 |
 | 63 | UI06-05 | 나의 떼돈 /settings | 목소리 | `/settings/voice` | /settings (목소리) | 토큰 |  |
 | 64 | UI06-06 | 나의 떼돈 /settings | 연결 | `/settings/connections` | /settings (연결) | 토큰 |  |
-| 65 | UI06-07 | 나의 떼돈 /settings | 구독 | `/settings/subscription` | — | 대기 | 구독 화면·요금제 API 없음 |
-| 66 | UI06-08 | 나의 떼돈 /settings | 결제 내역 | `/settings/payments` | — | 대기 | 결제 내역 화면 없음 |
-| 67 | UI06-09 | 나의 떼돈 /settings | 고객 문의 | `/settings/support` | — | 대기 | 고객 문의 화면 없음 |
+| 65 | UI06-07 | 나의 떼돈 /settings | 구독 | `/settings/subscription` | /settings/subscription | 적용 | 구독 — GET /api/billing/plans·subscriptions 읽기 전용. 지금은 무료/이용 중 구독 표시, 결제 연결 전 버튼 잠금 |
+| 66 | UI06-08 | 나의 떼돈 /settings | 결제 내역 | `/settings/payments` | /settings/payments | 적용 | 결제 내역 — GET /api/billing/payments 실제 기록·합계·테스트 결제 구분. 기록 0건 빈 상태 |
+| 67 | UI06-09 | 나의 떼돈 /settings | 고객 문의 | `/settings/support` | /settings/support | 적용 | 고객 문의 — FAQ·문의 남기기. 문의 접수 API 없어 전송되지 않음·저장 안 됨 정직 안내 |
 | 68 | UI06-10 | 나의 떼돈 /settings | 개인정보 | `/settings/privacy` | /privacy | 토큰 | 개인정보처리방침 |
 | 69 | UI06-11 | 나의 떼돈 /settings | 로그아웃 | `/settings/logout` | /settings (계정·로그아웃) | 토큰 | session-actions 유지 |
 | 70 | UI07-01 | 운영 /admin | 신고 처리 | `/admin/reports` | — | 범위밖 | 관리자 라우트 없음 — 소비자 브랜드 장치 미적용 |
@@ -146,4 +155,5 @@
 
 검수 결과(56회 캡처): 가로 넘침 0 · 44px 미만 터치 0 · 12px 미만 글자 0 · 깨진 이미지 0 · 콘솔/페이지 오류 0 · 소비자 화면 개발 용어 0 · `document.fonts` 로드 `suit 100 900`.
 
-> 검증: 원본 104행의 화면ID 집합과 이 표의 화면ID 집합이 같고, 빈칸 0. 상태 집계는 위 표의 행 수와 일치한다.
+> 검증: 원본 104행의 화면ID 집합과 이 표의 화면ID 집합이 같고, 빈칸 0. 상태 집계(적용 53 · 토큰 44 · 대기 0 · 범위밖 7 = 104)는 위 표의 행 수와 일치한다.
+> 이번 브랜치 Playwright 캡처: `v41-19-screens/`의 `v41_check-listing_390.png` · `v41_check-risk_390.png` · `v41_agent-attach_390.png` · `v41_pass-pause_390.png` · `v41_family-alias_390.png` · `v41_family-share_390.png` · `v41_goal-receipt_390.png` · `v41_market-listing_390.png` · `v41_market-listing-detail_390.png` · `v41_market-saved_390.png` · `v41_market-apply_390.png` · `v41_market-chat_390.png` · `v41_market-deal_390.png` · `v41_market-handover_390.png` · `v41_market-report_390.png` · `v41_market-cases_390.png` · `v41_settings-subscription_390.png` · `v41_settings-payments_390.png` · `v41_settings-support_390.png` (+ 대표 1440px 4장: family-share·market-listing-detail·goal-receipt·settings-subscription).

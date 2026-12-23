@@ -201,6 +201,10 @@ export function CheckClient() {
           계약서·양도 글의 문장을 붙여넣으면 위약금·양도 제한·자동갱신·휴회·만료 위험을 확인해요. 무료로는 주의 건수와 1건을
           먼저 보여 드려요.
         </p>
+        <div className="v2-row" style={{ marginTop: 12, flexWrap: "wrap" }}>
+          <Link className="v2-btn v2-btn--outline v2-btn--sm" href="/check/listing">양도 매물 점검</Link>
+          <Link className="v2-btn v2-btn--outline v2-btn--sm" href="/check/risk">손실 예측 보기</Link>
+        </div>
       </header>
 
       {restoring && !view && (

@@ -14,6 +14,7 @@
 /* v4.1 브랜드 시스템 — 기존 토큰·화면 규칙 뒤에 와서 토큰을 v4.1 값으로 다시 연결한다 */
 @import "../styles/tokens.v41.css";
 @import "../styles/v41.css";
+@import "../styles/v41-screens.css";
 
 /*
  * 떼돈 디자인 시스템 v1.5 · 소프트 포레스트 — Tailwind 연결

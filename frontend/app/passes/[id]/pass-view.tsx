@@ -92,6 +92,7 @@ export function PassDetail({ id }: { id: string }) {
       <RowLink href={`/notices/new?pass=${encodeURIComponent(p.pass_id)}`} title="받은 소식 전달하기" sub="가게가 보낸 문자나 공지를 이 이용권과 대조해요" />
       <RowLink href={`/agent?pass=${encodeURIComponent(p.pass_id)}`} title="떼돈에게 물어보기" sub="이 이용권 이야기를 바로 이어서 해요" />
       <RowLink href={`/passes/${encodeURIComponent(p.pass_id)}/edit`} title="이용권 정보 고치기" />
+      <RowLink href={`/passes/${encodeURIComponent(p.pass_id)}/pause`} title="휴회·연장 기록하기" sub="휴회한 기간만큼 만료일을 미뤄요" />
     </div>
     {adding && <UsageSheet p={p} today={data.today} onClose={() => setAdding(false)} onSaved={(np, n) => { setAdding(false); setData({ ...data, pass: np }); setMsg(`${n}회 이용을 기록했어요. 이제 ${(np.contract.total_sessions ?? 0) - (np.usage.used_sessions ?? 0)}회 남았어요.`); }} />}
   </>, <>{urgent && <Link className="btn pri" href={`/cases/${encodeURIComponent(last.case_id)}`}>{hold && !closure ? "필요한 자료 보기" : "내게 미치는 영향 보기"}</Link>}{add}</>);
