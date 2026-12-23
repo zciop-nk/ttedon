@@ -649,6 +649,7 @@ rules_researcher · request_writer)를 실행한다 (`app/graph/notice_graph.py`
 - **순서.** 신청 → 판매자 수락 → 대화·가격 협의(구매자가 시작) → 양쪽 승인 → 인계 → 양쪽 확인. 승인할 때 매물 상태·희망가·차단·다른 합의를 다시 확인한다.
 - **연락처.** 전화번호 등은 가리고, 안전하게 가릴 수 없으면 422 `masking_failed`로 저장하지 않는다.
 - **삭제.** 세션 삭제·비회원 로그아웃·계정 삭제 때 그 사람의 장터 자료를 함께 정리한다. 계정 삭제 응답에 `market` 요약이 붙는다.
+- **문의·신고 삭제.** 계정 삭제·세션 삭제·비회원 로그아웃·게스트 만료 때 그 사람이 낸 문의·신고는 접수 번호·분류·처리 상태·시각만 남고 식별자와 내용(신고 대상·답변·처리 결과 포함)은 지워진다. 계정 삭제 응답에 `support` 요약(`tickets_anonymized`·`reports_anonymized`)이 붙는다. 게스트로 낸 접수 건은 로그인하면 그 계정으로 옮겨진다.
 
 | 엔드포인트 | 바뀐 점 |
 |---|---|
@@ -659,4 +660,11 @@ rules_researcher · request_writer)를 실행한다 (`app/graph/notice_graph.py`
 
 - 알림 코드: `MARKET_APPLICATION`·`MARKET_MESSAGE`·`MARKET_NEGOTIATION`·`MARKET_HANDOVER`·`MARKET_MATCH` (앱 안 알림만, 외부 발송 없음).
 - 이전 자료: 예전 세션별 매물은 비공개 초안으로 옮긴다. 혼자 만든 신청·대화는 옮기지 않는다.
-- 한계: 시세 표본·신고·가격 알림은 아직 세션별이다. 만료된 비회원의 행은 숨겨지지만 자동으로 지워지지 않는다. 문의·신고 처리는 운영자 API(`x-admin-token`)만 있고 화면이 없다.
+- 한계: 시세 표본·신고·가격 알림은 아직 세션별이다. 만료된 비회원의 행은 숨겨지지만 자동으로 지워지지 않는다. 문의·신고 처리는 담당자 화면에서 한다(아래).
+
+## 문의·신고 담당자 화면 (2026-12-23, `feat/support-admin`)
+
+- `GET /api/admin/support` 신규. 헤더 `x-admin-token`이 서버의 `USAGE_ADMIN_TOKEN`과 같아야 한다. 키가 서버에 없으면 503 `admin_not_configured`, 틀리면 403 `admin_required`.
+- 응답은 `open`(답할 일, 기한이 급한 순)·`done`(끝난 일, 최근 50건)·`done_total`. 작성자의 계정·세션 번호는 싣지 않고 `owner_kind`(`user`·`guest`·`deleted`)만 준다.
+- `POST /api/support/tickets/{id}/status`·`/api/reports/{id}/status`: 작성자가 지운 접수 건은 409 `record_anonymized`. 답변을 저장하는 사이 삭제가 겹쳐도 지운 내용이 되살아나지 않게 읽기와 저장을 함께 잠근다. 이 잠금은 서버 프로세스 하나 안에서만 지켜진다.
+- 화면: `/admin/support`. 키는 화면 메모리에만 두고 저장하지 않는다.

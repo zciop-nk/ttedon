@@ -5,6 +5,8 @@ B09 퍼널 · B10 A/B · B11 기기 제한 · B12 목표 초안 · 유료 질문
 
 from __future__ import annotations
 
+import json
+
 import pytest
 from fastapi.testclient import TestClient
 
@@ -215,6 +217,274 @@ def test_check_goal_draft_is_idempotent_and_shaped_for_goal_link():
     r2 = c.post(f"/api/check/{cid}/goal-draft")
     assert r2.status_code == 200 and r2.json()["duplicate"] is True
     assert r2.json()["draft_id"] == d["draft_id"]
+
+
+@pytest.fixture
+def mock_billing(monkeypatch):
+    """모의 결제(PAYMENT_TEST_MODE)와 빈 저장소. 실제 PG 호출은 없다.
+
+    app.state는 setattr로 바꾸면 되돌릴 때 값이 지워져서 setitem을 쓴다.
+    """
+    from app.billing.store import BillingRegistry
+    from app.check.store import CheckRegistry
+    from app.config import get_settings
+
+    monkeypatch.setattr(get_settings(), "payment_test_mode", True)
+    monkeypatch.setitem(app.state._state, "billing_registry", BillingRegistry())
+    registry = CheckRegistry()
+    monkeypatch.setitem(app.state._state, "check_registry", registry)
+    return registry
+
+
+def _pay_and_unlock(c, cid, key):
+    created = c.post(
+        "/api/billing/payments", json={"plan_id": "report_single", "idempotency_key": key}
+    )
+    assert created.status_code == 201, created.text
+    pid = created.json()["payment_id"]
+    assert c.post(f"/api/billing/payments/{pid}/approve").status_code == 200
+    unlocked = c.post(f"/api/check/{cid}/unlock", json={"payment_id": pid})
+    assert unlocked.status_code == 200, unlocked.text
+    return pid, [it["headline"] for it in unlocked.json()["items"]]
+
+
+def _refund(c, pid):
+    r = c.post(f"/api/billing/payments/{pid}/refund", json={"reason": "회귀 테스트"})
+    assert r.status_code == 200, r.text
+
+
+def _assert_draft_locked(res, headlines):
+    steps = res.json()["goal"]["steps"]
+    assert len(steps) == len(headlines) > 1
+    assert steps[0]["detail"] == headlines[0] and steps[0]["locked"] is False
+    for step in steps[1:]:
+        assert step["title"]  # 라벨은 남는다
+        assert step["detail"] is None and step["locked"] is True
+    # 단계 설명이 아닌 다른 필드로도 잠긴 결론이 새지 않는다
+    assert not [h for h in headlines[1:] if h in res.text]
+
+
+def _assert_draft_open(res, headlines):
+    steps = res.json()["goal"]["steps"]
+    assert [s["detail"] for s in steps] == headlines
+    assert all(s["locked"] is False for s in steps)
+
+
+def test_goal_draft_follows_current_access_unpaid_paid_refunded(mock_billing):
+    """결제 전에 만든 초안: 미결제는 잠김 → 결제하면 열림 → 환불하면 다시 잠김."""
+    c = _guest()
+    cid = _analyze(c)["check_id"]
+    url = f"/api/check/{cid}/goal-draft"
+    first = c.post(url)
+    again = c.post(url)
+    pid, headlines = _pay_and_unlock(c, cid, "goal-draft-before")
+    paid = c.post(url)
+    _refund(c, pid)
+    assert c.get(f"/api/check/{cid}").json()["paid"] is False
+    refunded = c.post(url)
+
+    _assert_draft_locked(first, headlines)
+    _assert_draft_locked(again, headlines)
+    _assert_draft_open(paid, headlines)
+    _assert_draft_locked(refunded, headlines)
+    # 멱등: 권한이 바뀌어도 같은 초안 1개
+    assert first.status_code == 201 and first.json()["duplicate"] is False
+    for res in (again, paid, refunded):
+        assert res.status_code == 200 and res.json()["duplicate"] is True
+        assert res.json()["draft_id"] == first.json()["draft_id"]
+
+
+def test_goal_draft_first_created_after_payment_locks_on_refund(mock_billing):
+    c = _guest()
+    cid = _analyze(c)["check_id"]
+    url = f"/api/check/{cid}/goal-draft"
+    pid, headlines = _pay_and_unlock(c, cid, "goal-draft-after")
+    created = c.post(url)
+    assert created.status_code == 201
+    _assert_draft_open(created, headlines)
+    _refund(c, pid)
+    refunded = c.post(url)
+    assert refunded.status_code == 200
+    _assert_draft_locked(refunded, headlines)
+
+    # 환불된 상태에서 처음 만들어도 잠긴 채로 나온다
+    other = _analyze(c)["check_id"]
+    pid2, headlines2 = _pay_and_unlock(c, other, "goal-draft-refunded-first")
+    _refund(c, pid2)
+    fresh = c.post(f"/api/check/{other}/goal-draft")
+    assert fresh.status_code == 201
+    _assert_draft_locked(fresh, headlines2)
+
+
+def test_goal_draft_saved_before_fix_is_locked_on_read(mock_billing):
+    """수정 전 코드가 저장한 초안(전체 결론, locked 키 없음)도 응답에서 잠긴다."""
+    from app.check.extensions import build_goal_draft
+    from app.check.store import COLLECTION_GOAL_DRAFT
+
+    c = _guest()
+    cid = _analyze(c)["check_id"]
+    record = app.state.guest_check_cache.peek(cid)
+    old = build_goal_draft(record)
+    headlines = [it["headline"] for it in record["items"]]
+    assert [s["detail"] for s in old["goal"]["steps"]] == headlines
+    mock_billing.put_kv(COLLECTION_GOAL_DRAFT, cid, old)
+
+    res = c.post(f"/api/check/{cid}/goal-draft")
+    assert res.status_code == 200 and res.json()["draft_id"] == old["draft_id"]
+    _assert_draft_locked(res, headlines)
+    # 저장본은 그대로라 결제하면 열린다
+    assert mock_billing.get_kv(COLLECTION_GOAL_DRAFT, cid) == old
+    _pay_and_unlock(c, cid, "goal-draft-old")
+    _assert_draft_open(c.post(f"/api/check/{cid}/goal-draft"), headlines)
+
+
+def test_questions_hide_locked_summaries_until_paid_and_after_refund(mock_billing):
+    c = _guest()
+    analyzed = _analyze(c)
+    cid = analyzed["check_id"]
+    items = app.state.guest_check_cache.peek(cid)["items"]
+    summaries = [it["summary"] for it in items]
+    url = f"/api/check/{cid}"
+
+    def assert_locked(view):
+        assert len(view["questions"]) == 5
+        assert view["questions"][0]["why"] == summaries[0]
+        assert all(q["question"] and q["why"] for q in view["questions"])
+        text = json.dumps(view, ensure_ascii=False)
+        assert not [s for s in summaries[1:] if s in text]
+
+    assert_locked(analyzed)
+    assert_locked(c.get(url).json())
+    pid, _ = _pay_and_unlock(c, cid, "questions")
+    assert [q["why"] for q in c.get(url).json()["questions"]] == summaries
+    _refund(c, pid)
+    assert_locked(c.get(url).json())
+
+
+def _assert_share(token, *, paid, headlines):
+    """링크를 받은 다른 사람(세션 없음)이 보는 공유 리포트."""
+    res = TestClient(app).get(f"/api/r/{token}")
+    assert res.status_code == 200, res.text
+    body = res.json()
+    assert "grant" not in body and "payment_id" not in res.text
+    assert body["paid"] is paid
+    assert body["locked_count"] == (0 if paid else len(headlines) - 1)
+    leaked = [h for h in headlines[1:] if h in res.text]
+    assert leaked == (headlines[1:] if paid else [])
+
+
+@pytest.mark.parametrize("record_gone", [False, True])
+def test_share_link_locks_after_refund(mock_billing, record_gone):
+    """임시 점검 기록이 남아 있든 사라졌든(만료·계정 이관) 환불되면 공유도 잠긴다."""
+    c = _guest()
+    cid = _analyze(c)["check_id"]
+    early = c.post(f"/api/check/{cid}/share").json()["token"]  # 결제 전에 만든 링크
+    pid, headlines = _pay_and_unlock(c, cid, f"share-{record_gone}")
+    late = c.post(f"/api/check/{cid}/share").json()["token"]
+    if record_gone:
+        app.state.guest_check_cache.delete(cid)
+    for token in (early, late):
+        _assert_share(token, paid=True, headlines=headlines)
+    _refund(c, pid)
+    for token in (early, late):
+        _assert_share(token, paid=False, headlines=headlines)
+
+
+def test_share_link_reopens_after_paying_again(mock_billing):
+    c = _guest()
+    cid = _analyze(c)["check_id"]
+    pid, headlines = _pay_and_unlock(c, cid, "share-again-1")
+    _refund(c, pid)
+    token = c.post(f"/api/check/{cid}/share").json()["token"]  # 환불 상태에서 만든 링크
+    stored = mock_billing.get_share(token)
+    assert stored["report"]["paid"] is False and stored["grant"] is None
+    assert not [h for h in headlines[1:] if h in json.dumps(stored, ensure_ascii=False)]
+    _assert_share(token, paid=False, headlines=headlines)
+    _pay_and_unlock(c, cid, "share-again-2")
+    app.state.guest_check_cache.delete(cid)
+    _assert_share(token, paid=True, headlines=headlines)
+
+
+def test_share_link_of_account_check_locks_after_refund(mock_billing, monkeypatch):
+    """계정으로 옮긴 점검을 결제한 뒤 환불. 계정 저장본은 공유 조회가 직접 읽지 못한다."""
+    from app.auth.provider import StubOAuthProvider
+
+    provider = StubOAuthProvider(subject="share-acct", email="share-acct@example.local")
+    monkeypatch.setitem(app.state._state, "oauth_provider", provider)
+    c = _guest()
+    cid = _analyze(c)["check_id"]
+    assert c.get("/api/auth/google/login", follow_redirects=True).status_code == 200
+    claimed = c.post(f"/api/check/{cid}/claim")
+    assert claimed.status_code == 200, claimed.text
+    assert app.state.guest_check_cache.peek(cid) is None
+    pid, headlines = _pay_and_unlock(c, cid, "share-account")
+    token = c.post(f"/api/check/{cid}/share").json()["token"]
+    _assert_share(token, paid=True, headlines=headlines)
+    _refund(c, pid)
+    _assert_share(token, paid=False, headlines=headlines)
+
+
+def test_share_link_of_expired_guest_check_locks_even_with_cached_report(mock_billing):
+    """보관 시간이 지나고 렌더 캐시에 전체본이 남아 있어도 환불되면 잠긴다."""
+    from app.check import service as check_service
+
+    c = _guest()
+    cid = _analyze(c)["check_id"]
+    pid, headlines = _pay_and_unlock(c, cid, "share-expired")
+    token = c.post(f"/api/check/{cid}/share").json()["token"]
+    _assert_share(token, paid=True, headlines=headlines)
+    assert check_service._SHARE_REPORT_CACHE[token]["paid"] is True
+    cache = app.state.guest_check_cache
+    cache._data[cid]["expires_at"] = cache.clock() - 1
+    assert cache.peek(cid) is None
+    _assert_share(token, paid=True, headlines=headlines)  # 결제가 유효하면 계속 열림
+    _refund(c, pid)
+    _assert_share(token, paid=False, headlines=headlines)
+
+
+@pytest.mark.parametrize("broken", ["cancelled", "missing", "no_registry"])
+def test_share_link_locks_when_payment_cancelled_or_unverifiable(mock_billing, monkeypatch, broken):
+    from app.billing.store import BillingRegistry
+
+    c = _guest()
+    cid = _analyze(c)["check_id"]
+    pid, headlines = _pay_and_unlock(c, cid, f"share-{broken}")
+    token = c.post(f"/api/check/{cid}/share").json()["token"]
+    _assert_share(token, paid=True, headlines=headlines)
+    if broken == "cancelled":
+        reg = app.state.billing_registry
+        reg.put("payment", pid, {**reg.get("payment", pid), "status": "cancelled"})
+    elif broken == "missing":
+        monkeypatch.setitem(app.state._state, "billing_registry", BillingRegistry())
+    else:
+        monkeypatch.setitem(app.state._state, "billing_registry", None)
+    _assert_share(token, paid=False, headlines=headlines)
+
+
+def test_share_link_of_test_mode_unlock_without_payment_stays_open(mock_billing):
+    c = _guest()
+    cid = _analyze(c)["check_id"]
+    unlocked = c.post(f"/api/check/{cid}/unlock")
+    assert unlocked.status_code == 200, unlocked.text
+    headlines = [it["headline"] for it in unlocked.json()["items"]]
+    token = c.post(f"/api/check/{cid}/share").json()["token"]
+    _assert_share(token, paid=True, headlines=headlines)
+    app.state.guest_check_cache.delete(cid)
+    _assert_share(token, paid=True, headlines=headlines)
+
+
+def test_share_link_without_payment_basis_is_locked(mock_billing):
+    """수정 전 저장된 유료 링크는 결제를 확인할 근거가 없어, 기록이 사라지면 잠근다."""
+    c = _guest()
+    cid = _analyze(c)["check_id"]
+    _pid, headlines = _pay_and_unlock(c, cid, "share-old")
+    token = c.post(f"/api/check/{cid}/share").json()["token"]
+    share = mock_billing.get_share(token)
+    del share["grant"]
+    mock_billing.save_share(share)
+    _assert_share(token, paid=True, headlines=headlines)  # 점검 기록으로 결제를 확인
+    app.state.guest_check_cache.delete(cid)
+    _assert_share(token, paid=False, headlines=headlines)
 
 
 def test_new_share_routes_are_registered():

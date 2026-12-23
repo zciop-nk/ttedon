@@ -13,7 +13,7 @@ import { Button, Sheet } from "@/components/ui";
 import { GoogleLoginButton, KakaoLoginButton } from "@/components/td/social-login";
 import { Face, Guard, SCENE } from "@/components/td/ui";
 import { authProviders, kakaoLoginUrl, loginUrl, wave, type AuthProviders, type Me } from "@/lib/api";
-import { BrandSymbol, BrandWordmark } from "@/components/td/brand";
+import { BrandWordmark } from "@/components/td/brand";
 
 type Provider = "kakao" | "google";
 const NAME: Record<Provider, string> = { kakao: "카카오", google: "Google" };
@@ -41,7 +41,7 @@ export default function Login() {
     <div className="td-col">
       <main id="main-content" className="body login">
         <div className="lg-top">
-          <span className="wordmark lg-wm"><BrandSymbol size={30} /><BrandWordmark /></span>
+          <span className="wordmark lg-wm"><BrandWordmark /></span>
         </div>
 
         <div className="lg-hero">

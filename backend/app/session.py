@@ -58,6 +58,16 @@ class CapacityFull(Exception):
     """세션 자리가 없음 → 503. 기존 세션은 건드리지 않는다."""
 
 
+def _notify_expired(hook: Callable[[list[str]], None] | None, session_ids: list[str]) -> None:
+    """만료로 지운 게스트 세션을 세션 밖 저장소(문의·신고)에 알린다. 실패해도 요청은 계속한다."""
+    if hook is None or not session_ids:
+        return
+    try:
+        hook(session_ids)
+    except Exception:
+        log.exception("만료된 게스트 세션 %d개의 외부 기록 정리 실패", len(session_ids))
+
+
 def token_hash(token: str) -> str:
     """로그인 토큰은 해시로만 저장한다 (저장소가 새도 쿠키로 쓸 수 없게)."""
     return hashlib.sha256(token.encode("utf-8")).hexdigest()
@@ -94,6 +104,7 @@ class SessionRegistry:
         self.clock = clock
         self.seed_fixtures = bool(seed_fixtures)
         self.lock = threading.RLock()
+        self.on_guest_expired: Callable[[list[str]], None] | None = None
         self._sessions: dict[str, _Entry] = {}
         self._users: dict[str, User] = {}
         self._oauth: dict[tuple[str, str], str] = {}
@@ -224,6 +235,7 @@ class SessionRegistry:
         ]
         for h in stale:
             del self._logins[h]
+        _notify_expired(self.on_guest_expired, dead)
 
     # --- 계정 (OAuth 로그인) ---
     def user_for_session(self, session_id: str | None) -> User | None:
@@ -379,6 +391,7 @@ class PgSessionRegistry:
         self.clock = clock
         self.seed_fixtures = bool(seed_fixtures)
         self.lock = threading.RLock()
+        self.on_guest_expired: Callable[[list[str]], None] | None = None
         self._stores: dict[str, PgStore] = {}
 
     def __len__(self) -> int:
@@ -539,6 +552,7 @@ class PgSessionRegistry:
         for (sid,) in rows:
             if (store := self._stores.pop(sid, None)) is not None:
                 store.close()
+        _notify_expired(self.on_guest_expired, [r[0] for r in rows])
 
     def list_stores(self) -> list[tuple[str, "PgStore"]]:
         """스케줄러 tick용: Postgres에 남아 있는 세션의 (session_id, 저장소) 목록."""

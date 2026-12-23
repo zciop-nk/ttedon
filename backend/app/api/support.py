@@ -69,7 +69,25 @@ def _is_admin(request: Request) -> bool:
 
 
 def _forbidden() -> JSONResponse:
-    return _err(403, "admin_required", "관리자 처리 권한이 필요해요(x-admin-token)")
+    return _err(403, "admin_required", "관리자 키를 다시 확인해 주세요")
+
+
+# ---------------------------------------------------------------- 담당자 화면
+
+
+@router.get("/admin/support")
+def admin_support_inbox(request: Request):
+    """담당자용 문의·신고 전체 목록.
+
+    ``/support/tickets``는 키가 틀려도 내 문의를 돌려주므로, 여기서는 관리자 키가 없으면 막는다.
+    """
+    if not getattr(get_settings(), "usage_admin_token", ""):
+        return _err(503, "admin_not_configured", "서버에 관리자 키가 설정되지 않았어요")
+    if not _is_admin(request):
+        return _forbidden()
+    return JSONResponse(
+        support_service.admin_inbox(_registry(request)), headers={"Cache-Control": "no-store"}
+    )
 
 
 # ---------------------------------------------------------------- 문의 티켓

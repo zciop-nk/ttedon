@@ -6,7 +6,7 @@ import { useEffect, useRef, useState } from "react";
 import { LeaveSheet, type Leave } from "@/components/session-actions";
 import { TdIcon } from "@/components/td/icon";
 import { wave, v15, type Me } from "@/lib/api";
-import { BRAND } from "@/lib/brand";
+import { BrandWordmark } from "@/components/td/brand";
 
 export const MENU: { title: string; items: { href: string; icon: string; label: string }[] }[] = [
   { title: "", items: [
@@ -47,7 +47,7 @@ export function MenuSheet({ open, onClose, current }: { open: boolean; onClose: 
   return <>
     <dialog ref={box} className="td td-menu" aria-label="전체 메뉴" onClose={onClose} onClick={(e) => { if (e.target === box.current) onClose(); }}>
       <div className="in">
-        <div className="hd"><span className="wordmark">{BRAND}<i /></span>
+        <div className="hd"><span className="wordmark"><BrandWordmark /></span>
           <button type="button" className="ib" aria-label="메뉴 닫기" onClick={onClose}><TdIcon name="x" /></button></div>
         <p className="who">{name ? `${name}님` : "아직 이름을 몰라요"}<span>{me?.authenticated ? me.user?.email ?? "로그인했어요" : "로그인하지 않고 쓰는 중"}</span></p>
         <nav aria-label="전체 메뉴">{MENU.map((g) => <section key={g.items[0].href}>{g.title && <h2>{g.title}</h2>}

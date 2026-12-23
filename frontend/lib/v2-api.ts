@@ -2,7 +2,8 @@
  * 떼돈 2.0 프런트 API 클라이언트 (Track B).
  *
  * - 비회원 안심 점검: POST /api/check/analyze · GET /api/check/{id} · POST /api/check/{id}/share
- *                     GET /api/r/{token} · POST /api/check/{id}/claim
+ *                     GET /api/r/{token} · POST /api/check/{id}/claim · /goal-draft · /share/revoke
+ *                     GET /api/check/{id}/report.pdf (잠금 해제한 점검만)
  * - 돈의 디지털 트윈: GET /api/twin/summary · POST /api/twin/simulate · POST /api/twin/life-scenarios
  * - 장터:             GET/POST /api/market/listings · GET/POST /api/market/wanted
  *                     신청·대화·협의·인계·찜은 판매자와 구매자 두 사람만 보는 서버 기록이다
@@ -137,6 +138,10 @@ export type CheckView = {
   privacy: CheckPrivacy;
   ocr: Record<string, unknown>;
   disclaimer: string;
+  /** "account"면 내 계정에 저장된 점검, 아니면 비회원 임시 보관 */
+  storage: string | null;
+  /** 비회원 임시 보관이 끝나는 시각 */
+  expires_at: string | null;
   unlock: CheckUnlock;
 };
 
@@ -178,6 +183,25 @@ export type ClaimResult = {
   user_id: string;
   saved_to_account: boolean;
   check: CheckView;
+};
+
+export type ShareRevokeResult = {
+  check_id: string;
+  revoked_count: number;
+  already_revoked_count: number;
+};
+
+export type CheckGoalDraftStep = { step_id: string; title: string; detail: string };
+
+/** 점검 결과로 만든 초안. 맡긴 일이 시작됐거나 요청서를 보냈다는 뜻이 아니다. */
+export type CheckGoalDraft = {
+  draft_id: string;
+  check_id: string;
+  title: string;
+  summary: string;
+  steps: CheckGoalDraftStep[];
+  request_title: string;
+  request_body: string;
 };
 
 /* ────────────────────────────── 결제(PG 체크아웃) 타입 ────────────────────────────── */
@@ -572,6 +596,27 @@ export type ReportInput = {
 };
 export type AbuseReport = { report_id: string; target_id: string | null; reason: string; status: string; sla_due_at: string | null; created_at: string | null };
 
+/** 담당자 화면이 보는 문의·신고 한 건. 문의와 신고를 같은 모양으로 맞춘다. */
+export type AdminInboxItem = {
+  kind: "ticket" | "report";
+  id: string;
+  title: string;
+  body: string;
+  category: string;
+  status: string;
+  /** 아직 답할 일이면 true (서버가 나눈 목록 기준) */
+  open: boolean;
+  flow: string | null;
+  target_type: string | null;
+  target_id: string | null;
+  owner_kind: string;
+  anonymized: boolean;
+  sla_due_at: string | null;
+  created_at: string | null;
+  replies: { text: string; at: string | null }[];
+};
+export type AdminInbox = { open: AdminInboxItem[]; done: AdminInboxItem[]; done_total: number };
+
 export type MarketWanted = {
   wanted_id: string;
   kind?: string;
@@ -874,6 +919,8 @@ function parseCheckView(data: unknown): CheckView {
     privacy: isObj(data.privacy) ? (data.privacy as CheckPrivacy) : {},
     ocr: isObj(data.ocr) ? data.ocr : {},
     disclaimer: typeof data.disclaimer === "string" ? data.disclaimer : "",
+    storage: typeof data.storage === "string" ? data.storage : null,
+    expires_at: typeof data.expires_at === "string" ? data.expires_at : null,
     unlock: {
       price_krw: typeof unlock.price_krw === "number" ? unlock.price_krw : 0,
       available: unlock.available === true,
@@ -1002,6 +1049,47 @@ function parseClaimResult(data: unknown): ClaimResult {
     saved_to_account: data.saved_to_account === true,
     check: parseCheckView(data.check),
   };
+}
+
+function parseShareRevoke(data: unknown): ShareRevokeResult {
+  if (!isObj(data) || data.revoked !== true || typeof data.check_id !== "string" || typeof data.revoked_count !== "number") {
+    invalid("공유 철회");
+  }
+  return {
+    check_id: data.check_id,
+    revoked_count: data.revoked_count,
+    already_revoked_count: typeof data.already_revoked_count === "number" ? data.already_revoked_count : 0,
+  };
+}
+
+function parseCheckGoalDraft(data: unknown): CheckGoalDraft {
+  if (!isObj(data) || typeof data.draft_id !== "string" || !isObj(data.goal) || !isObj(data.request_draft)) {
+    invalid("맡길 일 초안");
+  }
+  const goal = data.goal;
+  const draft = data.request_draft;
+  if (typeof goal.title !== "string" || !Array.isArray(goal.steps) || typeof draft.body !== "string" || !draft.body) {
+    invalid("맡길 일 초안");
+  }
+  return {
+    draft_id: data.draft_id,
+    check_id: typeof data.check_id === "string" ? data.check_id : "",
+    title: goal.title,
+    summary: typeof goal.summary === "string" ? goal.summary : "",
+    steps: goal.steps.filter(isObj).map((s) => ({
+      step_id: typeof s.step_id === "string" ? s.step_id : "",
+      title: typeof s.title === "string" ? s.title : "",
+      detail: typeof s.detail === "string" ? s.detail : "",
+    })),
+    request_title: typeof draft.title === "string" ? draft.title : "",
+    request_body: draft.body,
+  };
+}
+
+/** 잠긴 항목의 설명은 초안에서도 보여 주지 않는다. 열린 항목으로 확인된 단계만 설명을 남긴다. */
+export function visibleDraftSteps(draft: CheckGoalDraft, items: CheckItem[]): CheckGoalDraftStep[] {
+  const open = new Set(items.filter((it) => !it.locked).map((it) => `step-${it.id}`));
+  return draft.steps.map((s) => (open.has(s.step_id) ? s : { ...s, detail: "" }));
 }
 
 function parseTwinSection<T>(v: unknown, what: string): TwinSection<T> {
@@ -1364,6 +1452,43 @@ function parseReport(v: unknown): AbuseReport {
   };
 }
 
+function parseAdminItem(v: unknown, open: boolean): AdminInboxItem {
+  if (!isObj(v) || typeof v.status !== "string") invalid("접수 건");
+  const isTicket = typeof v.ticket_id === "string";
+  const id = isTicket ? v.ticket_id : v.report_id;
+  if (typeof id !== "string") invalid("접수 건");
+  const events = Array.isArray(v.events) ? v.events.filter(isObj) : [];
+  return {
+    kind: isTicket ? "ticket" : "report",
+    id,
+    title: optStr(isTicket ? v.subject : v.reason) ?? "",
+    body: optStr(isTicket ? v.body : v.details) ?? "",
+    category: optStr(v.category) ?? "other",
+    status: v.status,
+    open,
+    flow: optStr(v.flow),
+    target_type: optStr(v.target_type),
+    target_id: optStr(v.target_id),
+    owner_kind: optStr(v.owner_kind) ?? "",
+    anonymized: v.anonymized === true,
+    sla_due_at: optStr(v.sla_due_at),
+    created_at: optStr(v.created_at),
+    replies: events.flatMap((e) => {
+      const text = optStr(isTicket ? e.reply : e.resolution);
+      return text ? [{ text, at: optStr(e.at) }] : [];
+    }),
+  };
+}
+
+function parseAdminInbox(data: unknown): AdminInbox {
+  if (!isObj(data) || !Array.isArray(data.open) || !Array.isArray(data.done)) invalid("접수 목록");
+  return {
+    open: data.open.map((v) => parseAdminItem(v, true)),
+    done: data.done.map((v) => parseAdminItem(v, false)),
+    done_total: typeof data.done_total === "number" ? data.done_total : data.done.length,
+  };
+}
+
 function parseWanted(v: unknown): MarketWanted {
   if (!isObj(v) || typeof v.wanted_id !== "string" || typeof v.industry !== "string" || typeof v.region !== "string") {
     invalid("양수 희망");
@@ -1648,6 +1773,8 @@ type RequestOptions = {
   signal?: AbortSignal;
   query?: Record<string, string | number | undefined | null>;
   session?: boolean;
+  /** 담당자 API 전용. 헤더로만 보내고 저장하지 않는다. */
+  adminToken?: string;
 };
 
 export function createV2Api(options: V2ClientOptions = {}) {
@@ -1690,6 +1817,13 @@ export function createV2Api(options: V2ClientOptions = {}) {
     }
     const url = `${baseUrl}${path}${buildQuery(opts.query)}`;
     const headers: Record<string, string> = { Accept: "application/json" };
+    if (opts.adminToken) {
+      // 헤더에는 ASCII만 실을 수 있다. 그대로 보내면 fetch가 던져 '연결 실패'로 잘못 보인다
+      if (!/^[\x21-\x7e]+$/.test(opts.adminToken)) {
+        throw new V2ApiError(403, "admin_required", "관리자 키는 영문·숫자·기호로만 되어 있어요. 한글 입력 상태인지 확인해 주세요.", {});
+      }
+      headers["X-Admin-Token"] = opts.adminToken;
+    }
     let body: string | undefined;
     if (opts.body !== undefined) {
       headers["Content-Type"] = "application/json";
@@ -1751,6 +1885,38 @@ export function createV2Api(options: V2ClientOptions = {}) {
       request<SharedReport>(`/api/r/${encodeURIComponent(token)}`, { signal: opts.signal }, parseSharedReport),
     claimCheck: (checkId: string, opts: { signal?: AbortSignal } = {}) =>
       request<ClaimResult>(`/api/check/${encodeURIComponent(checkId)}/claim`, { method: "POST", signal: opts.signal }, parseClaimResult),
+    revokeCheckShare: (checkId: string, opts: { signal?: AbortSignal } = {}) =>
+      request<ShareRevokeResult>(`/api/check/${encodeURIComponent(checkId)}/share/revoke`, { method: "POST", signal: opts.signal }, parseShareRevoke),
+    createCheckGoalDraft: (checkId: string, opts: { signal?: AbortSignal } = {}) =>
+      request<CheckGoalDraft>(`/api/check/${encodeURIComponent(checkId)}/goal-draft`, { method: "POST", signal: opts.signal }, parseCheckGoalDraft),
+    /** 잠금 해제한 점검의 PDF. 서버가 402를 주면 파일 대신 payment_required를 던진다. */
+    getCheckReportPdf: async (checkId: string, opts: { signal?: AbortSignal } = {}): Promise<Blob> => {
+      let response: Response;
+      let blob: Blob;
+      try {
+        response = await fetchImpl(`${baseUrl}/api/check/${encodeURIComponent(checkId)}/report.pdf`, {
+          method: "GET",
+          credentials: "include",
+          cache: "no-store",
+          headers: { Accept: "application/pdf, application/json" },
+          signal: opts.signal ?? AbortSignal.timeout(60000),
+        });
+        blob = await response.blob();
+      } catch (e) {
+        if (opts.signal?.aborted) throw e;
+        throw new V2ApiError(0, "network_error", "연결하지 못했어요", {});
+      }
+      if (!response.ok) {
+        const data: unknown = await blob.text().then(JSON.parse).catch(() => null);
+        const obj = isObj(data) ? data : {};
+        const code = typeof obj.error === "string" && obj.error ? obj.error : `http_${response.status}`;
+        throw new V2ApiError(response.status, code, readDetail(obj.detail), obj);
+      }
+      if (!blob.size || !(response.headers.get("Content-Type") ?? "").includes("application/pdf")) {
+        throw new V2ApiError(response.status, "invalid_response", "", {});
+      }
+      return blob;
+    },
     unlockCheck: (checkId: string, input: { payment_id: string }, opts: { signal?: AbortSignal } = {}) =>
       request<CheckView>(
         `/api/check/${encodeURIComponent(checkId)}/unlock`,
@@ -1918,6 +2084,21 @@ export function createV2Api(options: V2ClientOptions = {}) {
       request<AbuseReport>("/api/reports", { method: "POST", session: true, body: input }, parseReport),
     listReports: (opts: { signal?: AbortSignal } = {}) =>
       request<AbuseReport[]>("/api/reports", { session: true, signal: opts.signal }, (d) => parseItems(d, "신고", parseReport).items),
+
+    adminInbox: (adminToken: string) =>
+      request<AdminInbox>("/api/admin/support", { adminToken }, parseAdminInbox),
+    adminUpdate: (adminToken: string, item: Pick<AdminInboxItem, "kind" | "id">, input: { status: string; text: string }) => {
+      const isTicket = item.kind === "ticket";
+      return request<{ notified: boolean }>(
+        `/api/${isTicket ? "support/tickets" : "reports"}/${encodeURIComponent(item.id)}/status`,
+        {
+          method: "POST",
+          adminToken,
+          body: { status: input.status, ...(input.text ? { [isTicket ? "reply" : "resolution"]: input.text } : {}) },
+        },
+        (d) => ({ notified: isObj(d) && d.notification_created === true }),
+      );
+    },
     listMatches: (opts: { minScore?: number; signal?: AbortSignal } = {}) =>
       request<MarketList<MarketMatch>>(
         "/api/market/matches",
@@ -2062,6 +2243,8 @@ const CODE_TITLE: Record<string, { title: string; detail?: string }> = {
   share_not_found: { title: "공유 점검서를 찾을 수 없어요", detail: "링크가 만료됐거나 철회된 확인서일 수 있어요." },
   share_expired: { title: "공유 링크가 만료됐어요", detail: "공유 링크는 만든 날부터 30일 동안만 열려요." },
   check_not_found: { title: "점검 기록을 찾을 수 없어요", detail: "주소가 바뀌었거나 만료된 점검이에요." },
+  check_expired: { title: "점검 보관 시간이 지났어요", detail: "로그인하지 않은 점검은 잠시만 보관해요. 다시 점검해 주세요." },
+  pdf_generation_failed: { title: "PDF를 만들지 못했어요", detail: "잠시 뒤 다시 시도해 주세요." },
   pass_not_found: { title: "이용권을 찾을 수 없어요", detail: "이용권을 등록한 뒤 다시 시도해 주세요." },
   payment_not_configured: { title: "결제가 아직 연결되지 않았어요", detail: "지금은 잠금 해제를 처리하지 않아요. 돈이 빠지지 않았어요." },
   payment_provider_not_configured: { title: "결제가 아직 연결되지 않았어요", detail: "결제사 키가 설정되지 않아 결제를 진행하지 않았어요. 돈이 빠지지 않았어요." },
@@ -2071,6 +2254,9 @@ const CODE_TITLE: Record<string, { title: string; detail?: string }> = {
   order_mismatch: { title: "주문번호가 결제 내역과 달라요", detail: "결제를 확정하지 않았어요. 고객센터에 문의해 주세요." },
   payment_not_approved: { title: "결제가 아직 승인되지 않았어요", detail: "결제사 승인을 확인한 뒤 다시 시도해 주세요." },
   payment_provider_conflict: { title: "결제 요청이 겹쳤어요", detail: "잠시 뒤 결제 상태를 다시 확인해 주세요." },
+  admin_required: { title: "관리자 키가 맞지 않아요" },
+  admin_not_configured: { title: "관리자 키가 아직 없어요", detail: "서버에 관리자 키를 먼저 넣어 주세요." },
+  record_anonymized: { title: "내용이 삭제된 접수 건이에요" },
   masking_failed: { title: "연락처가 들어 있어 보내지 않았어요" },
   pii_not_allowed: { title: "연락처 같은 개인정보는 적을 수 없어요" },
   already_applied: { title: "이미 신청한 매물이에요", detail: "‘내 거래’에서 진행 상황을 볼 수 있어요." },

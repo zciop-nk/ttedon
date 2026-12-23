@@ -16,6 +16,7 @@ import hashlib
 import re
 import secrets
 import threading
+from collections.abc import Callable
 from datetime import date, datetime, timedelta
 from typing import Any
 
@@ -857,7 +858,7 @@ def _locked_copy(item: dict[str, Any]) -> dict[str, Any]:
         "status_transition": copy.deepcopy(item.get("status_transition")),
         "locked": True,
         "blurred": True,
-        "headline": "잠금 해제 후 확인할 수 있어요",
+        "headline": check_ext.LOCKED_NOTE,
         "summary": None,
         "evidence": [],
         "details": None,
@@ -943,7 +944,7 @@ def public_view(
                 )
             ),
         },
-        "questions": check_ext.report_questions(record),
+        "questions": check_ext.report_questions(record, paid=reveal),
     }
 
 
@@ -1071,6 +1072,20 @@ def build_share_report(record: dict[str, Any]) -> dict[str, Any]:
     return masked
 
 
+def share_grant(record: dict[str, Any]) -> dict[str, Any] | None:
+    """공유 링크가 유료 전체를 열 근거(서버 내부용, 응답에 싣지 않는다).
+
+    결제로 연 점검은 ``payment_id``를 남겨 읽을 때마다 환불 여부를 다시 확인한다.
+    ``payment_id``가 없으면 테스트 모드 모의 해제다. 미결제면 None.
+    """
+    if not record.get("paid"):
+        return None
+    return {
+        "payment_id": record.get("payment_id"),
+        "require_real": (record.get("payment") or {}).get("mode") == "real",
+    }
+
+
 def create_share(
     record: dict[str, Any], registry, *, now: datetime | None = None
 ) -> dict[str, Any]:
@@ -1086,6 +1101,7 @@ def create_share(
         "views": 0,
         "revoked_at": None,
         "report": build_share_report(record),
+        "grant": share_grant(record),
     }
     registry.save_share(share)
     return {
@@ -1105,7 +1121,13 @@ def get_share_view(
     *,
     now: datetime | None = None,
     guest_cache: Any = None,
+    payment_active: Callable[[dict[str, Any]], bool] | None = None,
 ) -> dict[str, Any]:
+    """공유 리포트를 읽는다. 유료 전체는 지금도 결제가 유효할 때만 연다.
+
+    ``payment_active(grant)``는 결제 1건의 현재 권한을 판정한다. 주지 않았거나 근거(grant)가
+    없는 예전 링크는 확인할 수 없으므로 무료 요약만 보여 준다(fail-closed).
+    """
     share = registry.get_share(token)
     if share is None or share.get("revoked_at"):
         # 철회된 링크는 존재 여부를 알리지 않고 404 — 캐시(views 응답)도 무효
@@ -1140,6 +1162,7 @@ def get_share_view(
         peek = getattr(guest_cache, "peek", None)
         if callable(peek):
             record = peek(check_id)
+    grant = share_grant(record) if record is not None else updated.get("grant")
     if record is not None:
         report = build_share_report(record)
         with _SHARE_CACHE_LOCK:
@@ -1149,7 +1172,9 @@ def get_share_view(
             cached = _SHARE_REPORT_CACHE.get(token)
         if cached is not None:
             report = cached
-    paid = bool(report.get("paid"))
+    paid = bool(report.get("paid")) and grant is not None
+    if paid and grant.get("payment_id"):
+        paid = payment_active is not None and payment_active(grant)
     out = copy.deepcopy(report)
     items = _apply_share_lock(out.get("items") or [], paid=paid)
     out.update(
@@ -1187,6 +1212,7 @@ __all__ = [
     "mask_public_payload",
     "mask_public_text",
     "public_view",
+    "share_grant",
     "transition_hold",
     "unlock_check",
 ]

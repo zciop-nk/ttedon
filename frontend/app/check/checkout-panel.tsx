@@ -264,7 +264,7 @@ export function CheckoutPanel({
       >
         {busy !== "idle"
           ? BUSY_LABEL[busy]
-          : `${view.buttonLabel} · ${formatKrw(plan.price_krw)}`}
+          : view.canSubmit ? `${view.buttonLabel} · ${formatKrw(plan.price_krw)}` : view.buttonLabel}
       </button>
       <p className="v2-micro v2-mt8" role="status" aria-live="polite">
         {view.helperText}

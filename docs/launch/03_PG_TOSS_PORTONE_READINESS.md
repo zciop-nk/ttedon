@@ -4,6 +4,8 @@
 - 작성: 2026-12-23 (KST). **가격·환불 조건은 코드에서도 전부 가설(`hypothesis: true`)이며, 이 문서의 문구는 법무·PG 심사 전 초안입니다.**
 - 공식 문서 확인일: 2026-12-23 (KST). 출처 링크는 `evidence/VERIFICATION_99a4d78.md` §4. PG 정책은 바뀔 수 있으므로 신청 직전에 공식 페이지를 다시 확인합니다.
 
+> **읽는 법 (2026-12-23 갱신):** 이 문서의 코드 상태 판정은 `99a4d78` 시점 기록입니다. 그 뒤 PR #4·#11·#12·#13으로 PG 어댑터·웹훅 어댑터·결제 화면·동의 기록이 들어왔습니다. 현재 판정은 [`01_LAUNCH_GO_NO_GO_CHECKLIST.md`](01_LAUNCH_GO_NO_GO_CHECKLIST.md) 4절을 봅니다. 화면 주소는 `https://ttedon-dun.vercel.app`입니다.
+
 ---
 
 ## 1. 현재 상태 요약 (99a4d78)
@@ -171,7 +173,7 @@ curl -sS -X POST "https://<백엔드 주소>/api/billing/webhook" \
 ### 5.3 연결 순서 (실행 시)
 
 1. **비밀값 준비**(서버에서만): `openssl rand -hex 32` → `/opt/ttedon/.env`에 `BILLING_WEBHOOK_SECRET=<값>` 추가 → `sudo ttedon up -d`로 백엔드 재시작. `doctor` 대신 `curl https://<백엔드>/health/ready`로 `ok` 확인.
-2. **PG 콘솔에 웹훅 URL 등록**(테스트 채널 먼저): `https://ttedon.vercel.app/api/billing/webhook`(Vercel rewrite → 백엔드) 또는 백엔드 직접 주소. 반드시 **https**.
+2. **PG 콘솔에 웹훅 URL 등록**(테스트 채널 먼저): 토스 `https://ttedon-dun.vercel.app/api/billing/webhook/toss`, 포트원 `https://ttedon-dun.vercel.app/api/billing/webhook/portone`(Vercel rewrite → 백엔드) 또는 백엔드 직접 주소. 비밀값은 각각 `TOSS_PAYMENTS_WEBHOOK_SECRET`·`PORTONE_WEBHOOK_SECRET`. 반드시 **https**.
 3. **어댑터 배포**(§6): PG 서명 검증 + 결제 조회 재확인. 어댑터 없이 PG 콘솔에 바로 등록하면 401/422가 쌓입니다.
 4. **테스트 결제→웹훅→권한 확인**:
    - `POST /api/billing/payments`(테스트 모드)로 pending 생성 → PG 테스트 결제창/승인 → `payment.approved` 웹훅 수신 → `GET /api/billing/payments/{id}`가 `paid`인지 → `GET /api/check/{check_id}`에서 `paid: true`(또는 entitlement `has_access`) 확인.

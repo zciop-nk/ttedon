@@ -24,7 +24,7 @@
 
 - `frontend/app/fonts/SUIT-Variable.woff2` + `SUIT-OFL.txt`, `frontend/app/layout.tsx` — Pretendard 정적 4종 → **SUIT Variable(100~900)** 1종. Pretendard 파일은 롤백용으로 보관만 하고 불러오지 않음. Playwright에서 `document.fonts` 로드 확인: `suit 100 900`.
 - `frontend/styles/tokens.v41.css` (확정 토큰 그대로) + `frontend/styles/v41.css` (v4.1 적용 층) — 기존 `.td`·`.v2`·`.sj` 클래스 위에 활자(본문 16/600, 제목 26/850, 히어로 32/850), 1.5px 먹 테두리, 하드 섀도, 56px 주 버튼, 종이(#FCFBF6) 면, 4px 간격을 덧씌움. `app/globals.css`에서 모든 기존 스타일 뒤에 import해 `rc5.css`의 색 덮어쓰기를 v4.1 토큰으로 되돌림.
-- `frontend/components/td/brand.tsx` — 도장체 **워드마크**(`BrandWordmark`, viewBox 132×48·stroke 6·라임 점)와 **떼콩 심볼**(`BrandSymbol`). 앱바·로그인·공유 점검서 앱바·`app/icon.svg`(파비콘)에 적용.
+- `frontend/components/td/brand.tsx` — 떼콩이 함께 있는 그림 **워드마크**(`BrandWordmark`, `public/brand/ttedon-wordmark.webp`). 앱바·로그인·공유 점검서 앱바에 적용. 파비콘은 `app/icon.png`·`favicon.ico`·`apple-icon.png`. 2026-12-23에 도장체 SVG와 `BrandSymbol`을 대신했다.
 - `frontend/components/td/v41.tsx` — `Sticker`(화면당 1개)·`NumBadge`(01~)·`Seal`·`Paper`·`SecHead` 프리미티브.
 - `frontend/components/product-shell.tsx` — 5탭 IA `홈 · 내 돈 · 떼돈(/agent, 가운데 떼콩 원 58px) · 장터 · 맡긴 일`, 앱바 워드마크·알림·아바타(→`/me`), 본문 최대 740px.
 - `frontend/components/v2/V2Shell.tsx` — `/twin`·`/market`·`/check`는 5탭 `ProductShell` 안으로 넣고, `/r/[token]`만 문서용 앱바(워드마크+화면 이름) 유지. "2.0" 배지 제거.
@@ -49,10 +49,10 @@
 | 4 | UI01-04 | 비회원 /check | 입력 | `/check/input` | /check (입력 폼) | 적용 | 계약서·판매글 문장 입력·가리기 체크 |
 | 5 | UI01-05 | 비회원 /check | OCR 확인 | `/check/verify` | /register/upload (읽은 내용 확인) | 적용 | 원문↔추출 항목 대조·수정. 실제 OCR bbox 좌표는 API 응답에 없어 위치 강조 없음 |
 | 6 | UI01-06 | 비회원 /check | 무료 결과 | `/check/result` | /check (무료 결과) | 적용 | 주의 건수 + 1건 공개 + 나머지 잠김 |
-| 7 | UI01-07 | 비회원 /check | 상세 리포트 | `/check/report` | /check (안심 점검 결과 장부) | 토큰 | Paper형 장부·인장 적용. PDF 저장 버튼은 미연결(백엔드 report.pdf만 존재) |
-| 8 | UI01-08 | 비회원 /check | 공유 점검서 | `/r/[token]` | /r/[token] | 적용 | 공유 점검서 Paper·Seal·마스킹·noindex |
+| 7 | UI01-07 | 비회원 /check | 상세 리포트 | `/check/report` | /check (안심 점검 결과 장부) | 토큰 | Paper형 장부·인장 적용. PDF 저장은 `GET /api/check/{id}/report.pdf` 연결(잠금 해제한 점검만, 미결제·환불이면 잠김 안내). '이 일 맡기기'는 `POST /api/check/{id}/goal-draft` 초안까지 만들고 약속 등록으로 연결 |
+| 8 | UI01-08 | 비회원 /check | 공유 점검서 | `/r/[token]` | /r/[token] | 적용 | 공유 점검서 Paper·Seal·마스킹·noindex. 철회는 /check 결과 화면에서 `POST /api/check/{id}/share/revoke`(확인창 → 이 점검의 링크 전부 닫힘) |
 | 9 | UI01-09 | 비회원 /check | 결제 | `/check/pay` | /check (CheckoutPanel) · /check/payment/success\|[checkId] · /check/payment/fail\|[checkId] | 적용 | 3플랜·청약철회 동의(필수, 문구 버전 전달)·payment_connected=false 비활성 고지. PG 연결 시 payments→checkout→SDK→confirm→unlock |
-| 10 | UI01-10 | 비회원 /check | 가입 전환 | `/check/join` | /check → /twin 링크 | 토큰 | 가입 전환 전용 화면 없음 |
+| 10 | UI01-10 | 비회원 /check | 가입 전환 | `/check/join` | /check (내 계정에 저장) → /login → /check | 토큰 | 가입 전환 전용 화면 없음. `POST /api/check/{id}/claim` 연결, 로그인 뒤 같은 탭에서 그 점검으로 돌아와 저장. 저장한 점검 목록은 API·화면 모두 없음 |
 | 11 | UI02-01 | 대화 /chat | 오늘의 한 가지 | `/chat` | / (홈 히어로) | 적용 | 오늘의 한 가지 + 스티커 "오늘은 이것만" + 승인 전 안내 |
 | 12 | UI02-02 | 대화 /chat | 텍스트 대화 | `/chat` | /agent | 적용 | 말풍선 16/600·아바타 38·확인 카드·결과 카드·스트림/음성 유지 |
 | 13 | UI02-03 | 대화 /chat | 음성 대화 | `/chat?voice=1` | /agent (말로 대화하기) | 토큰 | VoiceConversation 5단계 유지, v4.1 토큰 상속 |

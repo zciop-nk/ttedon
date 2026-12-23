@@ -10,6 +10,7 @@
 from __future__ import annotations
 
 import secrets
+from collections.abc import Iterable
 from datetime import datetime, timedelta
 from typing import Any
 
@@ -41,6 +42,19 @@ REPORT_CATEGORIES = ("abuse", "dispute", "fraud", "spam", "other")
 ABUSE_SLA_HOURS = 48
 DISPUTE_SLA_HOURS = 24
 REPORT_STATUSES = ("received", "dispute_received", "reviewing", "resolved", "rejected")
+OPEN_STATUSES = ("received", "in_progress", "dispute_received", "reviewing")
+ADMIN_DONE_LIMIT = 50
+
+# 알림 문구에 쓰는 상태 이름
+_STATUS_LABEL = {
+    "received": "접수됨",
+    "in_progress": "확인 중",
+    "answered": "답변 완료",
+    "resolved": "해결됨",
+    "closed": "종료",
+    "reviewing": "확인 중",
+    "rejected": "반려됨",
+}
 
 SUPPORT_RECEIVED_CODE = "SUPPORT_RECEIVED"
 SUPPORT_REPLY_CODE = "SUPPORT_REPLY"
@@ -130,6 +144,46 @@ def _notify(
         "meta": {"idempotency_key": notification_id, **(meta or {})},
     }
     return nstore.put_notification(store, record)
+
+
+def _editable(reg, collection: str, key: str) -> dict[str, Any]:
+    """담당자가 처리할 접수 건. 작성자가 지운 건은 답을 받을 사람이 없으므로 막는다."""
+    row = reg.get(collection, key)
+    if row is None:
+        raise SupportError(404, "not_found", "접수 건을 찾을 수 없어요")
+    if row.get("anonymized_at"):
+        raise SupportError(
+            409, "record_anonymized", "작성자가 계정이나 기록을 지워 내용이 삭제된 접수 건이에요"
+        )
+    return row
+
+
+# ---------------------------------------------------------------- 담당자 화면
+
+
+def admin_inbox(reg) -> dict[str, Any]:
+    """담당자가 볼 문의·신고 전체. 처리할 건은 기한이 급한 순, 끝난 건은 최근 순으로 자른다.
+
+    작성자 식별자는 싣지 않고 계정인지 비회원인지만 알린다.
+    """
+    rows = [
+        {
+            **view(row),
+            "owner_kind": str(row.get(f"{who}_principal") or "").split(":", 1)[0],
+            "anonymized": bool(row.get("anonymized_at")),
+        }
+        for collection, who, view in (
+            (COLLECTION_TICKET, "owner", _ticket_view),
+            (COLLECTION_REPORT, "reporter", _report_view),
+        )
+        for row in reg.list(collection)
+    ]
+    is_open = [r["status"] in OPEN_STATUSES and not r["anonymized"] for r in rows]
+    todo = [r for r, o in zip(rows, is_open, strict=True) if o]
+    done = [r for r, o in zip(rows, is_open, strict=True) if not o]
+    todo.sort(key=lambda r: str(r["sla_due_at"] or ""))
+    done.sort(key=lambda r: str(r["updated_at"] or ""), reverse=True)
+    return {"open": todo, "done": done[:ADMIN_DONE_LIMIT], "done_total": len(done)}
 
 
 # ---------------------------------------------------------------- 문의 티켓
@@ -227,8 +281,7 @@ def update_ticket_status(
     sessions: Any = None,
 ) -> dict[str, Any]:
     """담당자 처리 상태 변경. 바뀌면 작성자 세션에 답변 알림을 넣는다."""
-    row = reg.get(COLLECTION_TICKET, ticket_id)
-    if row is None:
+    if reg.get(COLLECTION_TICKET, ticket_id) is None:
         raise SupportError(404, "ticket_not_found", "문의를 찾을 수 없어요")
     try:
         body = TicketStatusIn.model_validate(payload)
@@ -238,23 +291,25 @@ def update_ticket_status(
     if status not in TICKET_STATUSES:
         raise SupportError(422, "invalid_status", f"허용되지 않은 상태예요: {status}")
     now = now_kst()
-    events = list(row.get("events") or [])
     reply = _mask(body.reply, label="답변", max_len=2000) if body.reply else None
-    events.append(
-        {
-            "event_id": new_id("tev"),
-            "status": status,
-            "reply": reply,
-            "at": now.isoformat(),
-            "actor": "staff",
-        }
-    )
-    row["events"] = events
-    row["status"] = status
-    row["updated_at"] = now.isoformat()
-    if status == "resolved":
-        row["resolved_at"] = now.isoformat()
-    reg.put(COLLECTION_TICKET, ticket_id, row)
+    with reg.lock:  # 계정 삭제가 지운 내용을 옛 사본으로 덮어쓰지 않게 읽기와 저장을 묶는다
+        row = _editable(reg, COLLECTION_TICKET, ticket_id)
+        events = list(row.get("events") or [])
+        events.append(
+            {
+                "event_id": new_id("tev"),
+                "status": status,
+                "reply": reply,
+                "at": now.isoformat(),
+                "actor": "staff",
+            }
+        )
+        row["events"] = events
+        row["status"] = status
+        row["updated_at"] = now.isoformat()
+        if status == "resolved":
+            row["resolved_at"] = now.isoformat()
+        reg.put(COLLECTION_TICKET, ticket_id, row)
 
     notified = False
     if reply:
@@ -266,7 +321,7 @@ def update_ticket_status(
             notification_id=f"ntf-support-reply-{ticket_id}-{len(events)}",
             code=SUPPORT_REPLY_CODE,
             title="문의에 답변이 왔어요",
-            body=f"문의 번호 {ticket_id} · 상태 {status}. 앱에서 답변을 확인해 주세요.",
+            body=(f"문의 번호 {ticket_id} · {_STATUS_LABEL[status]}. 앱에서 답변을 확인해 주세요."),
             target={"type": "support_ticket", "ticket_id": ticket_id},
             meta={"status": status, "has_reply": True},
         )
@@ -400,8 +455,7 @@ def update_report_status(
     payload: dict[str, Any],
     sessions: Any = None,
 ) -> dict[str, Any]:
-    row = reg.get(COLLECTION_REPORT, report_id)
-    if row is None:
+    if reg.get(COLLECTION_REPORT, report_id) is None:
         raise SupportError(404, "report_not_found", "신고를 찾을 수 없어요")
     try:
         body = ReportStatusIn.model_validate(payload)
@@ -413,24 +467,26 @@ def update_report_status(
             422, "invalid_status", "처리 상태는 reviewing·resolved·rejected 중 하나예요"
         )
     now = now_kst()
-    events = list(row.get("events") or [])
     resolution = (
         _mask(body.resolution, label="처리 결과", max_len=1000) if body.resolution else None
     )
-    events.append(
-        {
-            "event_id": new_id("rev"),
-            "status": status,
-            "resolution": resolution,
-            "at": now.isoformat(),
-        }
-    )
-    row["events"] = events
-    row["status"] = status
-    row["updated_at"] = now.isoformat()
-    if status in ("resolved", "rejected"):
-        row["resolved_at"] = now.isoformat()
-    reg.put(COLLECTION_REPORT, report_id, row)
+    with reg.lock:  # 문의와 같은 이유로 읽기와 저장을 묶는다
+        row = _editable(reg, COLLECTION_REPORT, report_id)
+        events = list(row.get("events") or [])
+        events.append(
+            {
+                "event_id": new_id("rev"),
+                "status": status,
+                "resolution": resolution,
+                "at": now.isoformat(),
+            }
+        )
+        row["events"] = events
+        row["status"] = status
+        row["updated_at"] = now.isoformat()
+        if status in ("resolved", "rejected"):
+            row["resolved_at"] = now.isoformat()
+        reg.put(COLLECTION_REPORT, report_id, row)
     owner_store = None
     if sessions is not None and row.get("reporter_session_id"):
         owner_store = sessions.store_for_session_id(str(row["reporter_session_id"]))
@@ -439,7 +495,7 @@ def update_report_status(
         notification_id=f"ntf-report-status-{report_id}-{len(events)}",
         code=REPORT_STATUS_CODE,
         title="신고 처리 상태가 바뀌었어요",
-        body=f"접수 번호 {report_id} · 상태 {status}.",
+        body=f"접수 번호 {report_id} · {_STATUS_LABEL[status]}.",
         target={"type": "support_report", "report_id": report_id},
         meta={"status": status, "sla_due_at": row.get("sla_due_at")},
     )
@@ -448,11 +504,83 @@ def update_report_status(
     return view
 
 
+# 컬렉션별 (접수 번호 필드, 작성자 필드 접두사, 지울 내용 필드, 이력에서 지울 필드, 요약 이름)
+_OWNED = (
+    (COLLECTION_TICKET, "ticket_id", "owner", ("subject", "body"), "reply", "tickets"),
+    (
+        COLLECTION_REPORT,
+        "report_id",
+        "reporter",
+        ("reason", "details", "target_id", "transaction_id", "listing_id"),
+        "resolution",
+        "reports",
+    ),
+)
+
+
+def anonymize_owner(
+    reg, *, principals: Iterable[str] = (), session_ids: Iterable[str | None] = ()
+) -> dict[str, int]:
+    """계정·세션이 지워질 때 그 사용자가 낸 문의·신고의 식별자와 내용을 지운다.
+
+    - 접수 번호·분류·처리 상태·시각만 남긴다. 답변·처리 결과도 원문을 인용할 수 있어 지운다
+    - 신고 대상·거래·매물 번호는 사용자가 넣는 자유 입력값이고 당사자를 가리키므로 지운다
+    - principal과 데이터 세션 중 하나라도 맞으면 그 사용자의 접수 건으로 본다
+    - 다른 사용자가 낸 문의·신고는 건드리지 않는다
+    """
+    summary = {"tickets_anonymized": 0, "reports_anonymized": 0}
+    names, sids = [p for p in principals if p], [s for s in session_ids if s]
+    if not names and not sids:
+        return summary
+    at = _iso()
+    tombstone = f"deleted:{secrets.token_hex(6)}"
+    with reg.lock:
+        for collection, id_key, who, content_keys, event_text, label in _OWNED:
+            owners = {f"{who}_principal": names, f"{who}_session_id": sids}
+            for row in reg.list_owned(collection, owners):
+                row[f"{who}_principal"] = tombstone
+                row[f"{who}_session_id"] = None
+                for key in content_keys:
+                    row[key] = None
+                for event in row.get("events") or []:
+                    event[event_text] = None
+                row["anonymized_at"] = at
+                reg.put(collection, row[id_key], row)
+                summary[f"{label}_anonymized"] += 1
+    return summary
+
+
+def anonymize_sessions(reg, session_ids: Iterable[str]) -> None:
+    """만료된 게스트 세션 정리용 (``sessions.on_guest_expired``). 묶음마다 한 세션씩 익명화한다.
+
+    한 번에 처리하면 서로 다른 게스트가 같은 tombstone을 받아 한 사람처럼 보인다.
+    """
+    for sid in session_ids:
+        anonymize_owner(reg, session_ids=[sid])
+
+
+def transfer_guest(reg, *, guest_session_id: str, principal: str, session_id: str) -> int:
+    """게스트로 낸 문의·신고를 로그인한 계정으로 옮긴다 (다른 게스트 데이터 승계와 같은 규칙).
+
+    기존 계정에 로그인하면 게스트 세션이 합쳐져 사라지므로, 옮기지 않으면 계정을 삭제해도 남는다.
+    """
+    moved = 0
+    with reg.lock:
+        for collection, id_key, who, *_ in _OWNED:
+            for row in reg.list_owned(collection, {f"{who}_session_id": [guest_session_id]}):
+                row[f"{who}_principal"] = principal
+                row[f"{who}_session_id"] = session_id
+                reg.put(collection, row[id_key], row)
+                moved += 1
+    return moved
+
+
 def admin_token_matches(provided: str | None, configured: str | None) -> bool:
     configured = str(configured or "")
     if provided is None or not configured:
         return False
-    return secrets.compare_digest(provided, configured)
+    # str끼리는 ASCII가 아니면 TypeError가 나므로 바이트로 비교한다
+    return secrets.compare_digest(provided.encode("utf-8"), configured.encode("utf-8"))
 
 
 __all__ = [
@@ -461,13 +589,17 @@ __all__ = [
     "REPORT_STATUSES",
     "SupportError",
     "TICKET_STATUSES",
+    "admin_inbox",
     "admin_token_matches",
+    "anonymize_owner",
+    "anonymize_sessions",
     "create_report",
     "create_ticket",
     "get_report",
     "get_ticket",
     "list_reports",
     "list_tickets",
+    "transfer_guest",
     "update_report_status",
     "update_ticket_status",
 ]
