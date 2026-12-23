@@ -33,6 +33,8 @@ from app.family import service as family_service
 from app.family.store import FamilyRegistry
 from app.market.registry import identities_of, purge_identities
 from app.session import COOKIE
+from app.support import service as support_service
+from app.support.store import SupportRegistry
 
 from .deps import Store, market_registry
 
@@ -276,6 +278,15 @@ def _billing_registry(request: Request) -> BillingRegistry:
     return reg
 
 
+def _support_registry(request: Request) -> SupportRegistry:
+    reg = getattr(request.app.state, "support_registry", None)
+    if reg is None:
+        pool = getattr(getattr(request.app.state, "sessions", None), "pool", None)
+        reg = SupportRegistry(pool)
+        request.app.state.support_registry = reg
+    return reg
+
+
 @router.delete("/account")
 def delete_account(request: Request):
     """로그인한 계정과 연결된 모든 데이터를 서버에서 지운다 (되돌릴 수 없음).
@@ -286,6 +297,7 @@ def delete_account(request: Request):
     - 세션 저장소 밖의 가족(family_store) 데이터는 그룹 해체·구성원 익명화·공유 철회로 정리,
       결제(billing_store) 기록은 거래 기록 보존을 위해 남기되 개인식별자를 익명화한다
     - 장터(market_store)의 내 매물·희망·메시지는 지우고, 상대방의 거래 기록에서는 식별자를 뺀다
+    - 문의·신고(support_store)는 접수 번호·분류·처리 상태·시각만 남기고 식별자와 내용을 지운다
     - 다른 사용자의 데이터는 건드리지 않는다
     """
     sid = request.cookies.get(COOKIE)
@@ -299,6 +311,7 @@ def delete_account(request: Request):
     attempted, revoked = _revoke_stored_tokens(request, sid)
     store = reg.get(sid)
     market_ids = identities_of(store) if store is not None else []
+    data_sid = reg.session_id_for_cookie(sid)
     result = reg.delete_account(sid)
     if result is None:  # 그사이 로그아웃·만료됨
         return JSONResponse(
@@ -311,6 +324,9 @@ def delete_account(request: Request):
         _billing_registry(request), principal=principal
     )
     market_summary = purge_identities(market_registry(request), market_ids)
+    support_summary = support_service.anonymize_principal(
+        _support_registry(request), principal=principal, session_ids=[data_sid or ""]
+    )
     response = JSONResponse(
         {
             "deleted": True,
@@ -322,6 +338,7 @@ def delete_account(request: Request):
             "family": family_summary,
             "billing": billing_summary,
             "market": market_summary,
+            "support": support_summary,
         }
     )
     _clear_cookie(response, COOKIE)
