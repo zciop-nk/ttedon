@@ -10,6 +10,7 @@ import { PreventionPanel } from "@/components/prevention-panel";
 import { RecommendationFeedback } from "@/components/recommendation-feedback";
 import { ContractVersions } from "@/components/contract-versions";
 import { OcrRecordPanel } from "@/components/ocr-record";
+import { PassBalanceFold } from "@/components/pass-balance";
 import { PassClauses } from "@/components/pass-clauses";
 import { PassOptions } from "@/components/pass-options";
 import { PlaceFinder } from "@/components/place-finder";
@@ -71,6 +72,7 @@ export function PassDetail({ id }: { id: string }) {
       <Kv k="보증보험" v={p.contract.prepayment_guarantee === "not_stated" ? "계약서에 없음" : p.contract.prepayment_guarantee === "stated" ? "가입 문구 있음" : p.contract.prepayment_guarantee === "verified" ? "가입 확인됨" : "확인 필요"} />
     </div>
     <div className="folds">
+      <PassBalanceFold passId={p.pass_id} hybrid={total != null && p.contract.expires_on != null} />
       <UsagePace p={p} today={data.today} />
       {left ? <PassOptions p={p} left={left} /> : null}
       <ActionDeadlines passId={p.pass_id} expiresOn={p.contract.expires_on ?? null} />
@@ -93,6 +95,8 @@ export function PassDetail({ id }: { id: string }) {
       <RowLink href={`/agent?pass=${encodeURIComponent(p.pass_id)}`} title="떼돈에게 물어보기" sub="이 이용권 이야기를 바로 이어서 해요" />
       <RowLink href={`/passes/${encodeURIComponent(p.pass_id)}/edit`} title="이용권 정보 고치기" />
       <RowLink href={`/passes/${encodeURIComponent(p.pass_id)}/pause`} title="휴회·연장 기록하기" sub="휴회한 기간만큼 만료일을 미뤄요" />
+      <RowLink href={`/passes/${encodeURIComponent(p.pass_id)}/balance`} title="복합 이용권 계산" sub="횟수와 기간 중 먼저 끝나는 조건을 봐요" />
+      <RowLink href="/evidence" title="증빙 검색·묶음 받기" sub="증빙 원문에서 찾고 ZIP으로 묶어 받아요" />
     </div>
     {adding && <UsageSheet p={p} today={data.today} onClose={() => setAdding(false)} onSaved={(np, n) => { setAdding(false); setData({ ...data, pass: np }); setMsg(`${n}회 이용을 기록했어요. 이제 ${(np.contract.total_sessions ?? 0) - (np.usage.used_sessions ?? 0)}회 남았어요.`); }} />}
   </>, <>{urgent && <Link className="btn pri" href={`/cases/${encodeURIComponent(last.case_id)}`}>{hold && !closure ? "필요한 자료 보기" : "내게 미치는 영향 보기"}</Link>}{add}</>);

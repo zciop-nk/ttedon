@@ -57,5 +57,6 @@ function Passes() {
     <Link className="btn sec mt-24" href="/register"><TdIcon name="plus" />약속 등록하기</Link>
     <div className="mt-16"><RowLink href="/transfers" title="이용권 양도·양수" sub="넘기거나 넘겨받기 전에 조건을 확인해요" /></div>
     <div className="mt-16"><RowLink href="/refunds" title="환불 달력" sub="돌려받을 돈을 날짜별로 봐요" /></div>
+    <div className="mt-16"><RowLink href="/evidence" title="증빙 검색·묶음" sub="증빙 원문에서 찾고 ZIP으로 묶어 받아요" /></div>
   </ProductShell>;
 }

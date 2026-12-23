@@ -1,4 +1,13 @@
 import type { Case, Draft, OutboxItem, Pass, Record as ProcessingRecord } from "./types.ts";
+import type {
+  EvidenceBundle,
+  EvidenceSearchResult,
+  HybridBalance,
+  HybridSummary,
+  PauseResult,
+  PauseState,
+  VendorCompare,
+} from "./pass-tools.ts";
 import type { PlaceSearch } from "./places.ts";
 import type { PushStatusResponse, PushSubscriptionApi, PushSubscriptionJson } from "./push.ts";
 
@@ -173,6 +182,16 @@ export function errorMessage(error: unknown): string {
     no_candidate: "연결할 이용권 후보가 없어요. 이 이용권이 맞는지 확인해 주세요.",
     empty_evidence: "증빙 내용을 한 가지 이상 적어 주세요.",
     pass_not_found: "이용권을 찾지 못했어요.", evidence_not_found: "증빙을 찾지 못했어요.", reply_not_found: "답변 기록을 찾지 못했어요.",
+    // PRD 129 Track A (복합 이용권 · 휴회·연장 · 업체 비교 · 증빙 검색·묶음)
+    pause_overlap: "이미 기록한 휴회 기간과 겹쳐요. 날짜를 바꿔 주세요.", pause_not_active: "이미 끝난 휴회예요.",
+    expires_on_required: "만료일이 적혀 있어야 휴회·연장을 기록할 수 있어요.", period_required: "휴회 기간을 골라 주세요.",
+    period_mismatch: "적어 주신 기간과 날짜가 달라요.", invalid_period: "휴회·연장 기간을 다시 확인해 주세요.",
+    days_required: "연장할 날수를 골라 주세요.", mixed_industries: "같은 업종 업체끼리만 비교할 수 있어요.",
+    industry_required: "비교할 업종을 골라 주세요.", vendor_not_found: "업체를 찾지 못했어요.",
+    query_required: "찾을 키워드를 입력해 주세요.", query_too_long: "키워드는 200자까지 입력할 수 있어요.",
+    too_many_keywords: "키워드는 한 번에 8개까지 찾을 수 있어요.", scope_required: "묶을 범위를 골라 주세요.",
+    bundle_not_found: "증빙 묶음을 찾지 못했어요.", case_not_found: "사건을 찾지 못했어요.",
+    too_many_items: "한 묶음에는 증빙을 100개까지 넣을 수 있어요.",
     thread_already_linked: "이 대화는 다른 사건·맡긴 일에 이미 연결돼 있어요.",
   };
   if (error.data.error && messages[error.data.error]) return messages[error.data.error];
@@ -551,6 +570,42 @@ export const core4 = {
   portfolioAnalyze: (body: { as_of?: string; calendar_events?: Record<string, unknown>[]; availability?: AvailabilitySlot[]; save?: boolean }) => request<PortfolioAnalysis>("/api/portfolio", send("POST", body)),
   replyGet: (messageId: string, signal?: AbortSignal) => request<CanonicalReply>(`/api/replies/${enc(messageId)}`, { signal }),
   confirmReply: (messageId: string, body?: { confirm?: boolean; amount?: number; new_date?: string }) => request<CanonicalReply>(`/api/replies/${enc(messageId)}/confirm`, send("POST", body ?? { confirm: true })),
+};
+
+// PRD 129 Track A — 복합 이용권 · 휴회·연장 · 업체 비교 · 증빙 검색·묶음 (backend/app/api/pass_tools.py)
+const qsOf = (params: Record<string, string | number | null | undefined>) => {
+  const q = new URLSearchParams();
+  for (const [k, v] of Object.entries(params)) if (v !== null && v !== undefined && v !== "") q.set(k, String(v));
+  const s = q.toString();
+  return s ? `?${s}` : "";
+};
+export const passTools = {
+  balance: (passId: string, opts: { as_of?: string; pace_per_week?: number | null } = {}, signal?: AbortSignal) =>
+    request<HybridBalance>(`/api/passes/${enc(passId)}/balance${qsOf(opts)}`, { signal }),
+  balances: (opts: { as_of?: string; pace_per_week?: number | null } = {}, signal?: AbortSignal) =>
+    request<HybridSummary>(`/api/hybrid-balances${qsOf(opts)}`, { signal }),
+  pauses: (passId: string, signal?: AbortSignal) => request<PauseState>(`/api/passes/${enc(passId)}/pauses`, { signal }),
+  createPause: (passId: string, body: { kind: "pause" | "extension"; starts_on?: string; ends_on?: string; days?: number; note?: string; expected_version?: number }) =>
+    request<PauseResult>(`/api/passes/${enc(passId)}/pauses`, send("POST", body)),
+  endPause: (passId: string, pauseId: string, body: { ended_on?: string; note?: string } = {}) =>
+    request<PauseResult>(`/api/passes/${enc(passId)}/pauses/${enc(pauseId)}/end`, send("POST", body)),
+  compareVendors: (params: { industry?: string; vendor_ids?: string[]; region?: string; district?: string; neighborhood?: string; as_of?: string }, signal?: AbortSignal) => {
+    const q = new URLSearchParams();
+    for (const [k, v] of Object.entries(params)) {
+      if (Array.isArray(v)) v.forEach((x) => q.append(k, x));
+      else if (v) q.set(k, v);
+    }
+    const s = q.toString();
+    return request<VendorCompare>(`/api/market/vendors/compare${s ? `?${s}` : ""}`, { signal });
+  },
+  searchEvidence: (params: { q: string; pass_id?: string; kind?: string; status?: string; limit?: number }, signal?: AbortSignal) =>
+    request<EvidenceSearchResult>(`/api/evidence-items/search${qsOf(params)}`, { signal }),
+  bundles: (params: { pass_id?: string; case_id?: string } = {}, signal?: AbortSignal) =>
+    request<{ count: number; items: EvidenceBundle[]; disclaimer: string }>(`/api/evidence-bundles${qsOf(params)}`, { signal }),
+  createBundle: (body: { pass_id?: string; case_id?: string; evidence_ids?: string[]; title?: string }) =>
+    request<EvidenceBundle>("/api/evidence-bundles", send("POST", body)),
+  getBundle: (bundleId: string, signal?: AbortSignal) => request<EvidenceBundle>(`/api/evidence-bundles/${enc(bundleId)}`, { signal }),
+  bundleDownloadPath: (bundleId: string) => `/api/evidence-bundles/${enc(bundleId)}/download`,
 };
 
 export const loginUrl = `${API_BASE}/api/auth/google/login`;

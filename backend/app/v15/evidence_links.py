@@ -38,6 +38,7 @@ from app.v15.common import (
 EVIDENCE = "evidence_item"
 LINK = "evidence_link"  # doc_id = evidence_id
 RECHECK = "evidence_recheck"  # doc_id = pass_id
+EVIDENCE_TEXT = "evidence_text"  # doc_id = evidence_id (수동 증빙의 마스킹 원문 · 검색용)
 OCR_LEDGER = ocr_guard.OCR_LEDGER
 
 KINDS = ("contract", "receipt", "sms", "notice", "usage_record")
@@ -254,7 +255,25 @@ def register_evidence(
         if dup is not None:
             return {**dup, "duplicate": True}
         store.put_doc(EVIDENCE, item["evidence_id"], item)
+        if intake is None:
+            _remember_search_text(store, item["evidence_id"], text)
         return {**evaluate_link(store, item["evidence_id"], at=at, by="auto"), "duplicate": False}
+
+
+def _remember_search_text(store, evidence_id: str, text: str | None) -> None:
+    """수동으로 넣은 증빙도 원문 키워드 검색(F09-06)이 되도록 마스킹 원문을 따로 보관한다.
+
+    응답·목록 모양은 바꾸지 않는다. 300자 이하이면 이미 text_excerpt에 전부 있다.
+    """
+    clean = (text or "").strip()
+    if len(clean) <= 300:
+        return
+    masked, _masks = ocr_guard.mask_pii(clean)
+    store.put_doc(
+        EVIDENCE_TEXT,
+        evidence_id,
+        {"evidence_id": evidence_id, "text": masked[:50_000], "masked": True},
+    )
 
 
 def register_from_intake(
@@ -895,6 +914,7 @@ __all__ = [
     "AUTO_LINK_MIN",
     "CONFIRM_MIN",
     "EVIDENCE",
+    "EVIDENCE_TEXT",
     "EvidenceError",
     "LINK",
     "RECHECK",
