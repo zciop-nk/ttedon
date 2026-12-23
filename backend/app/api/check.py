@@ -3,9 +3,11 @@
 - POST /api/check/analyze          계약서 텍스트·조항·업로드(OCR) → 무료 미리보기 + check_id
                                    (세션/IP당 분당·시간당 레이트리밋 — 넘으면 429 rate_limited)
 - GET  /api/check/{check_id}       미리보기 또는 잠금해제(paid) 상태
-- POST /api/check/{check_id}/unlock 실제 PG 미연결: 기본 501 payment_not_configured.
-                                   PAYMENT_TEST_MODE=true에서만 모의 해제.
-                                   payment_id를 주면 그 결제 권한에 묶는다
+- POST /api/check/{check_id}/unlock 실제 결제 미연결: 기본 501 payment_not_configured.
+                                   PAYMENT_TEST_MODE=true에서는 모의 해제,
+                                   PAYMENT_TEST_MODE=false에서도 PG가 승인·조회로 확인한 실결제
+                                   (real_payment=true · 금액 일치 · 환불 없음) payment_id를
+                                   주면 해제한다. 미승인·금액 불일치·모의 결제·환불 결제는 402 차단
 - POST /api/check/{check_id}/share  마스킹된 공개 점검서 토큰 /r/{token} (잔여 PII면 fail-closed)
 - GET  /api/r/{token}              공개 점검서 조회(만료 30일·조회수 증가)
 - POST /api/check/{check_id}/claim 로그인 후 본인 계정으로 이관(게스트 임시 레코드 실제 삭제)
@@ -33,6 +35,7 @@ from pydantic import BaseModel, ConfigDict, ValidationError
 
 from app.approval.store import now
 from app.billing import service as billing_service
+from app.billing.providers import provider_readiness
 from app.check import service as check_service
 from app.check.limiter import CheckAnalyzeRateLimiter, RateLimitDecision
 from app.check.store import GUEST_ACCESS_COOKIE, CheckRegistry, GuestCheckCache
@@ -223,6 +226,16 @@ def _principal(request: Request) -> str | None:
     return principal
 
 
+def _payment_readiness() -> dict[str, Any]:
+    """실제 PG 연결 상태(키 값 없이 준비 여부만). 비회원 /check 결제 UI가 이 값을 읽는다."""
+    readiness = provider_readiness(get_settings())
+    return {
+        "payment_connected": bool(readiness["provider_configured"]),
+        "billing_provider": readiness["billing_provider"],
+        "payment_test_mode": bool(getattr(get_settings(), "payment_test_mode", False)),
+    }
+
+
 def _paid_access(request: Request, record: dict[str, Any]) -> tuple[bool, dict[str, Any]]:
     """기록의 유료 권한을 지금 기준으로 판정한다.
 
@@ -245,7 +258,12 @@ def _paid_access(request: Request, record: dict[str, Any]) -> tuple[bool, dict[s
     if reg is None or principal is None:
         return True, {"paid": True, "revoked": False, "free_safety_info": True}
     try:
-        ent = billing_service.entitlement_status(reg, principal=principal, payment_id=payment_id)
+        ent = billing_service.entitlement_status(
+            reg,
+            principal=principal,
+            payment_id=payment_id,
+            require_real=bool((record.get("payment") or {}).get("mode") == "real"),
+        )
     except Exception:  # noqa: BLE001 — 권한 확인 실패는 fail-closed
         return False, {
             "paid": False,
@@ -273,7 +291,13 @@ def _paid_access(request: Request, record: dict[str, Any]) -> tuple[bool, dict[s
 
 def _account_view(request: Request, record: dict[str, Any], **kw: Any) -> dict[str, Any]:
     paid_active, access = _paid_access(request, record)
-    return check_service.public_view(record, paid_active=paid_active, access=access, **kw)
+    return check_service.public_view(
+        record,
+        paid_active=paid_active,
+        access=access,
+        payment_readiness=_payment_readiness(),
+        **kw,
+    )
 
 
 async def _analyze_upload(request: Request) -> dict[str, Any] | JSONResponse:
@@ -372,7 +396,9 @@ def _finalize_new_check(request: Request, record: dict[str, Any]) -> JSONRespons
         return JSONResponse(_account_view(request, record), status_code=201)
     token, issued = _new_check_token(request)
     cached = _guest_cache(request).put(record, token)
-    response = JSONResponse(check_service.public_view(cached), status_code=201)
+    response = JSONResponse(
+        check_service.public_view(cached, payment_readiness=_payment_readiness()), status_code=201
+    )
     if issued:
         _set_check_cookie(response, token)
     return response
@@ -453,15 +479,28 @@ def _mutate_record(
 
 
 def _mark_payment_unlocked(
-    request: Request, record: dict[str, Any], payment_id: str
+    request: Request,
+    record: dict[str, Any],
+    payment_id: str,
+    *,
+    require_real: bool = False,
 ) -> dict[str, Any] | JSONResponse:
-    """payment_id(2,900원 점검서 결제 등)에 유료 열람 권한을 묶는다."""
+    """payment_id(2,900원 점검서 결제 등)에 유료 열람 권한을 묶는다.
+
+    ``require_real=True``는 실결제 게이트다(PAYMENT_TEST_MODE=false). PG 승인·조회로 확인된
+    실결제(real_payment=True)이면서 금액 일치·환불 없음일 때만 해제한다.
+    미승인·모의 결제·금액 불일치·환불된 결제는 402 payment_required로 차단한다.
+    """
     principal = _principal(request)
     reg = _billing_registry(request)
-    if principal is None or reg is None:
+    if reg is None:
+        return _err(503, "billing_unavailable", "결제 권한을 확인할 저장소가 준비되지 않았어요")
+    if principal is None:
         return _err(401, "session_required", "결제 권한을 확인할 세션이 필요해요")
     try:
-        ent = billing_service.entitlement_status(reg, principal=principal, payment_id=payment_id)
+        ent = billing_service.entitlement_status(
+            reg, principal=principal, payment_id=payment_id, require_real=require_real
+        )
     except billing_service.BillingError as e:
         if e.status == 403:
             return _err(403, "forbidden", "이 결제에 접근할 권한이 없어요")
@@ -481,16 +520,21 @@ def _mark_payment_unlocked(
             "유효한 결제가 확인되지 않아 잠금을 해제할 수 없어요",
             payment_status=ent.get("status"),
             reason=ent.get("reason"),
+            real_payment=bool(ent.get("real_payment")),
+            require_real=bool(require_real),
         )
     updated = check_service.unlock_check(record, payment_test_mode=True)
+    mode = "real" if ent.get("real_payment") else "mock"
     updated["payment_id"] = payment_id
     updated["payment_principal"] = principal  # 승계 뒤에도 결제 소유자가 유지되게
     updated["payment"] = {
-        "provider": "billing_test_mode",
-        "mode": "mock",
+        "provider": (ent.get("pg_provider") if mode == "real" else None) or "billing_test_mode",
+        "mode": mode,
         "amount_krw": ent.get("amount_krw", check_service.REPORT_PRICE_KRW),
         "payment_id": payment_id,
         "paid_at": ent.get("paid_at") or updated.get("unlocked_at"),
+        "withdrawn_consent_at": ent.get("withdrawn_consent_at"),
+        "real_payment": mode == "real",
     }
     updated["paid_by_payment"] = True
     return updated
@@ -501,19 +545,22 @@ def unlock_check(check_id: str, request: Request, body: CheckUnlockIn | None = N
     record, error = _resolve_record(request, check_id)
     if error is not None:
         return error
-    settings = get_settings()
-    if not bool(getattr(settings, "payment_test_mode", False)):
+    req = body or CheckUnlockIn()
+    payment_id = req.payment_id
+    test_mode = bool(getattr(get_settings(), "payment_test_mode", False))
+    if not test_mode and not payment_id:
         return _err(
             501,
             "payment_not_configured",
             "실제 결제가 아직 연결되지 않았어요. 지금은 잠금 해제를 처리하지 않습니다.",
+            real_pg_connected=False,
+            payment_test_mode=False,
         )
-    req = body or CheckUnlockIn()
-    payment_id = req.payment_id
 
     def apply(rec: dict[str, Any]) -> dict[str, Any]:
         if payment_id:
-            linked = _mark_payment_unlocked(request, rec, payment_id)
+            # 테스트 모드에서는 모의 결제도, 운영(테스트 모드 꺼짐)에서는 실결제만 인정한다.
+            linked = _mark_payment_unlocked(request, rec, payment_id, require_real=not test_mode)
             if isinstance(linked, JSONResponse):
                 raise _UnlockAbort(linked)
             return linked

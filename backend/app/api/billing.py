@@ -2,6 +2,7 @@
 
 - GET    /api/billing/plans                              플랜 카탈로그(모든 티어 hypothesis: true)
 - POST   /api/billing/payments                           결제 시도(pending) · 멱등키로 중복 차단
+                                   ㄴ withdrawal_consent(청약철회 고지 동의) 최소 메타 저장
 - GET    /api/billing/payments                           내 결제 목록
 - GET    /api/billing/payments/{payment_id}              결제 1건
 - GET    /api/billing/payments/{payment_id}/receipt      결제 영수증(JSON)
@@ -80,6 +81,23 @@ NOT_CONFIGURED_DETAIL = (
 # ---------------------------------------------------------------- 요청 본문
 
 
+class WithdrawalConsentIn(BaseModel):
+    """결제 전 청약철회 제한 고지 동의. 문구 원문은 받지 않고 버전·시각만 받는다."""
+
+    model_config = ConfigDict(extra="forbid")
+    agreed: bool = False
+    wording_version: str | None = Field(
+        default=None,
+        max_length=40,
+        validation_alias=AliasChoices("wording_version", "version", "terms_version"),
+    )
+    agreed_at: str | None = Field(
+        default=None,
+        max_length=40,
+        validation_alias=AliasChoices("agreed_at", "consent_at"),
+    )
+
+
 class PaymentCreateIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
     plan_id: str = Field(
@@ -96,6 +114,7 @@ class PaymentCreateIn(BaseModel):
         default=None, ge=0, validation_alias=AliasChoices("amount_krw", "amount")
     )
     experiment_arm: str | None = Field(default=None, max_length=40)
+    withdrawal_consent: WithdrawalConsentIn | None = None
 
 
 class PaymentApproveIn(BaseModel):
@@ -364,6 +383,16 @@ def create_billing_payment(body: PaymentCreateIn, request: Request):
     principal, sid = _who(request)
     if principal is None or sid is None:
         return _err(401, "session_required", NO_SESSION)
+    withdrawal_consent = None
+    if body.withdrawal_consent is not None:
+        try:
+            withdrawal_consent = billing_service.build_withdrawal_consent(
+                agreed=body.withdrawal_consent.agreed,
+                wording_version=body.withdrawal_consent.wording_version,
+                client_agreed_at=body.withdrawal_consent.agreed_at,
+            )
+        except BillingError as e:
+            return _fail(e)
     gate = _create_payment_gate()
     if isinstance(gate, JSONResponse):
         return gate
@@ -379,6 +408,7 @@ def create_billing_payment(body: PaymentCreateIn, request: Request):
             experiment_arm=body.experiment_arm,
             test_mode=test_mode,
             pg_provider=pg_provider,
+            withdrawal_consent=withdrawal_consent,
         )
     except BillingError as e:
         return _fail(e)

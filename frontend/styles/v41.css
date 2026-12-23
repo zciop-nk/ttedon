@@ -468,12 +468,15 @@ body { font-family: var(--v41-font); font-feature-settings: "tnum" 1; }
 .v2-quote__tag { font-size: 12.5px; font-weight: 800; }
 .v2-cols > div > .v2-notice:first-child { margin-bottom: 4px; }
 
-/* 체크 결제 초안 */
+/* 체크 결제 (PG 결제창 연결 · 성공/실패 복귀) */
 .v2-checkout { margin-top: 22px; padding: 18px 16px; border: 1.5px solid var(--ink); border-radius: 12px; background: var(--card); box-shadow: 3px 3px 0 var(--brand-tint); }
 .v2-checkout__plans { gap: 8px; }
 .v2-checkout__plan { border: 1.5px solid var(--line); border-radius: 10px; background: var(--card); }
 .v2-checkout__plan[data-selected="true"] { border-color: var(--brand); background: var(--brand-soft); }
 .v2-checkout__price { font-size: 20px; font-weight: 850; }
+.v2-checkout__error { margin-top: 10px; border-left-color: var(--danger); background: var(--danger-tint); }
+.v2-checkout__error b { color: var(--danger); }
+.v2-payment-result { margin-top: 18px; }
 .v2-h3, .v2-sec__head { gap: 8px; }
 
 /* 문서 공유 앱바 */

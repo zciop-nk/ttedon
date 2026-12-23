@@ -854,15 +854,22 @@ def public_view(
     reveal_all: bool | None = None,
     paid_active: bool | None = None,
     access: dict[str, Any] | None = None,
+    payment_readiness: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """무료 미리보기 또는 잠금해제 전체 보기. 잠긴 항목은 근거·상세를 싣지 않는다.
 
     paid_active=False면 결제 권한이 취소·환불된 것으로 보고 미리보기로 돌린다.
     이때도 무료 안전 정보(요약·공개 항목 1건·면책 문구)는 그대로 유지된다.
+    ``payment_readiness``는 실제 PG 설정 상태(``payment_connected``·``billing_provider``·
+    ``payment_test_mode``)다. 주지 않으면 결제 미연결로 본다(fail-closed).
     """
     recorded_paid = bool(record.get("paid"))
     paid = recorded_paid if paid_active is None else bool(paid_active and recorded_paid)
     reveal = paid if reveal_all is None else bool(reveal_all and paid)
+    readiness = payment_readiness or {}
+    payment_connected = readiness.get("payment_connected") is True
+    billing_provider = str(readiness.get("billing_provider") or "none")
+    payment_test_mode = readiness.get("payment_test_mode") is True
     items = [copy.deepcopy(it) for it in record.get("items") or []]
     if reveal:
         view_items = [{**it, "locked": False, "blurred": False} for it in items]
@@ -903,14 +910,20 @@ def public_view(
             "price_krw": REPORT_PRICE_KRW,
             "available": not paid,
             "endpoint": f"/api/check/{record['check_id']}/unlock",
-            "payment_connected": False,
+            "payment_connected": payment_connected,
+            "billing_provider": billing_provider,
+            "payment_test_mode": payment_test_mode,
             "note": (
-                (
-                    "실제 결제는 아직 연결되지 않았어요. "
-                    "PAYMENT_TEST_MODE=true에서만 모의 해제로 시험할 수 있어요"
+                "잠금 해제됨"
+                if paid
+                else (
+                    "실제 결제(PG)가 연결되어 있어요. 결제를 마치면 잠긴 항목이 열려요."
+                    if payment_connected
+                    else (
+                        "실제 결제는 아직 연결되지 않았어요. "
+                        "PAYMENT_TEST_MODE=true에서만 모의 해제로 시험할 수 있어요"
+                    )
                 )
-                if not paid
-                else "잠금 해제됨"
             ),
         },
     }

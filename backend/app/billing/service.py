@@ -124,6 +124,23 @@ REFUND_POLICY_HYPOTHESIS = {
     "consumer_note": "14일 청약철회 예외(디지털 콘텐츠) 고지 필요(가설)",
 }
 
+# ---------------------------------------------------------------- 청약철회 제한 고지·동의
+
+# 결제 전 고지 문안(전자상거래법 제17조 제2항 제5호 — 즉시 제공 디지털 콘텐츠의 청약철회 제한).
+# 프런트 체크아웃 화면(lib/checkout.ts)의 WITHDRAWAL_CONSENT_WORDING 과 같은 문구·버전이어야 한다.
+# 서버는 자유 입력 문구를 저장하지 않고, 버전 이름과 문구 해시·동의 시각만 최소한으로 남긴다.
+WITHDRAWAL_CONSENT_VERSION = "2026-12-23.v1"
+WITHDRAWAL_CONSENT_VERSIONS = (WITHDRAWAL_CONSENT_VERSION,)
+WITHDRAWAL_CONSENT_LAW_REF = "전자상거래 등에서의 소비자보호에 관한 법률 제17조 제2항 제5호"
+WITHDRAWAL_CONSENT_WORDING = (
+    "나는 이 상품이 결제 즉시 제공이 시작되는 디지털 콘텐츠이며, "
+    "콘텐츠를 열람한 경우 청약철회가 제한된다는 사실을 확인했습니다. "
+    f"({WITHDRAWAL_CONSENT_LAW_REF})"
+)
+
+# 실결제 완료(real_payment)로 인정할 PG. 이 밖의 값은 실결제 게이트에서 열람을 허용하지 않는다.
+REAL_PAYMENT_PROVIDERS = ("toss", "portone")
+
 # ---------------------------------------------------------------- 상태 머신
 
 PENDING = "pending"
@@ -195,6 +212,47 @@ def _clean_idem(idempotency_key: str | None) -> str:
     if len(text) > 120:
         raise BillingError(422, "invalid_idempotency_key", "멱등키는 120자 이하여야 해요")
     return text
+
+
+def build_withdrawal_consent(
+    *,
+    agreed: bool,
+    wording_version: str | None = None,
+    client_agreed_at: str | None = None,
+    at: datetime | None = None,
+) -> dict[str, Any]:
+    """결제 전 청약철회 제한 고지 동의를 검증하고 저장용 최소 메타를 만든다.
+
+    - ``agreed=False`` → 422 ``withdrawal_consent_required`` (동의 없이는 결제 시도를 만들지 않는다)
+    - 모르는 문구 버전 → 422 ``invalid_consent_version``
+    - 동의 시각은 서버 시계(KST)를 ``withdrawn_consent_at`` 으로 남기고, 브라우저가 보낸 시각은
+      참고값(``client_agreed_at``)으로만 둔다. 문구 원문은 저장하지 않고 SHA-256 해시·버전만 남긴다.
+    """
+    if not agreed:
+        raise BillingError(
+            422,
+            "withdrawal_consent_required",
+            "디지털 콘텐츠 청약철회 제한 안내에 동의해야 결제를 진행할 수 있어요",
+        )
+    version = str(wording_version or WITHDRAWAL_CONSENT_VERSION).strip()
+    if version not in WITHDRAWAL_CONSENT_VERSIONS:
+        raise BillingError(
+            422,
+            "invalid_consent_version",
+            f"알 수 없는 청약철회 고지 문구 버전이에요: {version}",
+            {"allowed_versions": list(WITHDRAWAL_CONSENT_VERSIONS)},
+        )
+    client_at = str(client_agreed_at).strip() if client_agreed_at else None
+    if client_at is not None and len(client_at) > 40:
+        raise BillingError(422, "invalid_consent_time", "동의 시각 값은 40자 이하여야 해요")
+    return {
+        "agreed": True,
+        "withdrawn_consent_at": _iso(at),
+        "wording_version": version,
+        "wording_sha256": hashlib.sha256(WITHDRAWAL_CONSENT_WORDING.encode("utf-8")).hexdigest(),
+        "law_ref": WITHDRAWAL_CONSENT_LAW_REF,
+        "client_agreed_at": client_at,
+    }
 
 
 # ---------------------------------------------------------------- 카탈로그
@@ -286,6 +344,15 @@ def _public_payment(payment: dict[str, Any]) -> dict[str, Any]:
         "real_payment": bool(payment.get("real_payment")),
         "pg_provider": payment.get("pg_provider"),
         "pg_tx_id": payment.get("pg_tx_id"),
+        "withdrawn_consent_at": (payment.get("withdrawal_consent") or {}).get(
+            "withdrawn_consent_at"
+        ),
+        "withdrawal_consent_version": (payment.get("withdrawal_consent") or {}).get(
+            "wording_version"
+        ),
+        "withdrawal_consent": (
+            dict(payment["withdrawal_consent"]) if payment.get("withdrawal_consent") else None
+        ),
         "failure_reason": payment.get("failure_reason"),
         "created_at": payment.get("created_at"),
         "updated_at": payment.get("updated_at"),
@@ -374,6 +441,7 @@ def _build_payment(
     at: str,
     test_mode: bool = True,
     pg_provider: str = "test",
+    withdrawal_consent: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     return {
         "payment_id": _new_id("pay", 12),
@@ -400,6 +468,7 @@ def _build_payment(
         "failed_at": None,
         "cancelled_at": None,
         "refunded_at": None,
+        "withdrawal_consent": dict(withdrawal_consent) if withdrawal_consent else None,
         "status_history": [{"from": None, "to": PENDING, "at": at, "reason": "created"}],
     }
 
@@ -418,10 +487,12 @@ def create_payment(
     experiment_arm: str | None = None,
     test_mode: bool = True,
     pg_provider: str = "test",
+    withdrawal_consent: dict[str, Any] | None = None,
 ) -> tuple[dict[str, Any], bool]:
     """결제 시도(pending) 생성. (payment, 새로 만들었는지)
 
     ``test_mode=False``·``pg_provider=toss|portone``은 실제 PG 결제의 대기 레코드다(아직 paid 아님).
+    ``withdrawal_consent``는 ``build_withdrawal_consent``가 만든 최소 메타를 그대로 저장한다.
     """
     key = _clean_idem(idempotency_key)
     plan = _require_plan(plan_id)
@@ -464,6 +535,7 @@ def create_payment(
             at=at,
             test_mode=test_mode,
             pg_provider=pg_provider,
+            withdrawal_consent=withdrawal_consent,
         )
         reg.put(COLLECTION_PAYMENT, payment["payment_id"], payment)
         reg.put(
@@ -1045,13 +1117,22 @@ ACCESS_GRANTING_STATUSES = (PAID, PARTIALLY_REFUNDED)
 
 
 def entitlement_status(
-    reg, *, principal: str, payment_id: str, at: datetime | None = None
+    reg,
+    *,
+    principal: str,
+    payment_id: str,
+    at: datetime | None = None,
+    require_real: bool = False,
 ) -> dict[str, Any]:
     """결제 1건의 유료 열람 권한을 지금 기준으로 판정한다.
 
     - 타인의 결제 → 403 (``_require_owned_payment``)
     - paid·partially_refunded만 권한 유지. pending·failed·cancelled·refunded는 권한 없음(사유 포함)
     - 취소·환불 뒤에도 무료 안전 정보는 별도로 유지된다(``free_safety_info`` = True).
+    - ``require_real=True``(실결제 게이트, PAYMENT_TEST_MODE=false): PG가 승인·조회로 확인한 실결제
+      (``real_payment=True`` · ``test_mode=False`` · pg_provider toss|portone · pg_tx_id 있음)이면서
+      플랜 가격과 결제 금액이 같고 환불이 한 푼도 없을 때만 권한을 인정한다.
+      모의(test) 결제·금액 불일치·부분 환불 포함 환불된 결제는 모두 차단한다.
     """
     payment = _require_owned_payment(reg, payment_id, principal)
     status = payment.get("status")
@@ -1068,6 +1149,23 @@ def entitlement_status(
         reason = "payment_refunded"
     elif not has_access:
         reason = "payment_not_active"
+    provider = str(payment.get("pg_provider") or "").strip().lower()
+    real_payment = bool(payment.get("real_payment")) and not bool(payment.get("test_mode"))
+    refunded = int(payment.get("refunded_krw") or 0)
+    if require_real and has_access:
+        plan = PLANS_BY_ID.get(str(plan_id or ""))
+        expected_amount = int(plan["price_krw"]) if plan is not None else None
+        amount = int(payment.get("amount_krw") or 0)
+        if (
+            not real_payment
+            or provider not in REAL_PAYMENT_PROVIDERS
+            or not str(payment.get("pg_tx_id") or "").strip()
+        ):
+            has_access, reason = False, "not_real_payment"
+        elif expected_amount is None or amount != expected_amount:
+            has_access, reason = False, "amount_mismatch"
+        elif refunded > 0:
+            has_access, reason = False, "payment_refunded"
     return {
         "payment_id": payment_id,
         "plan_id": plan_id,
@@ -1075,12 +1173,18 @@ def entitlement_status(
         "kind": payment.get("kind"),
         "status": status,
         "amount_krw": int(payment.get("amount_krw") or 0),
-        "refunded_krw": int(payment.get("refunded_krw") or 0),
+        "refunded_krw": refunded,
         "has_access": has_access,
         "reason": reason,
         "entitlements": list(PLAN_ENTITLEMENTS.get(str(plan_id), ())) if has_access else [],
         "free_safety_info": True,
         "paid_at": payment.get("paid_at"),
+        "real_payment": real_payment,
+        "pg_provider": provider or None,
+        "require_real": bool(require_real),
+        "withdrawn_consent_at": (payment.get("withdrawal_consent") or {}).get(
+            "withdrawn_consent_at"
+        ),
         "checked_at": _iso(at),
     }
 
