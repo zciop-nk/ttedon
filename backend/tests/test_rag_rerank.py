@@ -190,3 +190,31 @@ def test_real_corpus_bm25_rerank_has_no_quality_regression():
     rrk_h1, rrk_h3 = score(rrk)
     assert rrk_h3 >= base_h3
     assert rrk_h1 >= base_h1
+
+
+def test_build_searcher_default_is_first_stage_order_without_reranker():
+    """기본값은 리랭커 OFF — 2.3 E2-06-0065 회귀(리랭커 기본 ON)를 되돌린다."""
+    assert build_searcher(FIX, embedder=None).reranker is None
+
+
+@pytest.mark.skipif(not CORPUS.exists(), reason="평가 코퍼스 없음")
+def test_e2_06_0065_gold_in_top3_with_default_searcher():
+    """E2-06-0065 회귀 가드: '할부금 지급 거절을 서면으로 하면 언제부터 효력이 생기나요?'
+
+    기본 검색기(build_searcher 기본값)로 상위 3건 안에 gold installment_act:art16-p4가 있어야 한다.
+    리랭커를 기본으로 켰을 때는 이 조항이 5위로 밀려 FAIL이었다.
+    """
+    from app.rag.evidence_gate import DEFAULT_POLICY
+
+    searcher = build_searcher(CORPUS, embedder=None)
+    resp = searcher.search(
+        "할부금 지급 거절을 서면으로 하면 언제부터 효력이 생기나요?",
+        3,
+        mode="bm25",
+        applies_to=["pass"],
+        as_of="2026-12-18",
+        evidence_policy=DEFAULT_POLICY,
+    )
+    ids = [r["id"] for r in resp.rows]
+    assert len(ids) == 3
+    assert "installment_act:art16-p4" in ids

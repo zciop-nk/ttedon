@@ -34,13 +34,17 @@ def build_searcher(
     *,
     embedder="env",
     settings=None,
-    rerank: bool = True,
+    rerank: bool = False,
 ) -> HybridSearcher:
     """코퍼스 폴더 → 검색기. ``embedder="env"``면 OPENAI_API_KEY가 있을 때만 Dense를 켠다.
     ``embedder=None``이면 BM25만. 그 밖의 값은 LangChain Embeddings로 보고 그대로 쓴다.
 
-    ``rerank=True``(기본)면 검색 점수가 아니라 로컬 어휘 리랭커(유료 API 0원,
-    ``app.rag.reranker.LocalLexicalReranker``)로 상위 후보를 다시 정렬한다. 끄려면 ``rerank=False``.
+    ``rerank=False``(기본)면 1차 검색(BM25·Dense·Hybrid) 순서를 그대로 쓴다. ``rerank=True``면
+    검색 점수가 아니라 로컬 어휘 리랭커(유료 API 0원, ``app.rag.reranker.LocalLexicalReranker``)로
+    상위 후보를 다시 정렬한다. 기본값을 끈 이유: 기본 ON으로 켠 뒤 평가 2.3 E2-06-0065
+    (할부금 지급 거절 서면 효력 — gold ``installment_act:art16-p4``)가 top-3 밖(5위)으로
+    밀려 2.0 PASS → FAIL 회귀가 났다. 같은 평가셋 rag_search 49/50(리랭킹 ON) vs 50/50(OFF).
+    리랭킹이 유리한 질의일 때만 호출부가 명시적으로 켠다.
     """
     if settings is None:
         from app.config import get_settings

@@ -38,6 +38,7 @@ from app.api import (
     session,
     share_loan,
     stream,
+    tasks_ext,
     twin,
     usage,
     v15,
@@ -213,6 +214,7 @@ for r in (
     family.router,
     receipt.router,
     billing.router,
+    tasks_ext.router,
 ):
     app.include_router(r)
 

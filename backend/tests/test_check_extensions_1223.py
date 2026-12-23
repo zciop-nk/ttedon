@@ -1,0 +1,231 @@
+"""비회원 체크·공유 확장 테스트.
+
+B09 퍼널 · B10 A/B · B11 기기 제한 · B12 목표 초안 · 유료 질문 5개 · 공유 철회.
+"""
+
+from __future__ import annotations
+
+import pytest
+from fastapi.testclient import TestClient
+
+from app.main import app
+
+
+@pytest.fixture(autouse=True)
+def _many_sessions():
+    """테스트가 세션을 여러 번 만들어도 IP 세션 생성 한도(기본값)에 걸리지 않게."""
+    from app.session import SessionCreateLimiter
+
+    old = getattr(app.state, "session_limiter", None)
+    app.state.session_limiter = SessionCreateLimiter(limit=100_000, window_s=600)
+    yield
+    app.state.session_limiter = (
+        old if old is not None else SessionCreateLimiter(limit=20, window_s=600)
+    )
+
+
+CONTRACT = (
+    "계약서\n"
+    "상호: 필라테스 하늘점\n"
+    "회원권 이용약관\n"
+    "제1조 환불: 수업 시작 전 해지 시 결제금액의 10%를 위약금으로 공제한다.\n"
+    "제2조 양도: 회원은 사업자 동의를 받아 양도할 수 있다.\n"
+    "제3조 자동결제: 동의 없이 자동 결제하지 않는다.\n"
+    "제4조 휴회: 1회 최대 4주 휴회할 수 있다.\n"
+    "제5조 유효기간: 유효기간이 지나면 남은 횟수는 소멸한다.\n"
+)
+
+
+def _guest():
+    c = TestClient(app)
+    r = c.post("/api/session")
+    assert r.status_code in (200, 201), r.text
+    return c
+
+
+def _analyze(c):
+    r = c.post("/api/check/analyze", json={"text": CONTRACT, "as_of": "2026-12-18"})
+    assert r.status_code == 201, r.text
+    return r.json()
+
+
+def _openapi_paths():
+    return set(app.openapi().get("paths", {}).keys())
+
+
+def test_report_view_has_five_questions_and_persists_on_get():
+    c = _guest()
+    body = _analyze(c)
+    qs = body["questions"]
+    assert len(qs) == 5
+    assert all(q["question"] for q in qs)
+    got = c.get(f"/api/check/{body['check_id']}").json()
+    assert len(got["questions"]) == 5
+    assert [q["id"] for q in got["questions"]] == [q["id"] for q in qs]
+
+
+def test_share_revoke_makes_link_404_and_invalidates_cache():
+    c = _guest()
+    cid = _analyze(c)["check_id"]
+    share = c.post(f"/api/check/{cid}/share").json()
+    token = share["token"]
+    first = c.get(f"/api/r/{token}")
+    assert first.status_code == 200, first.text
+    assert first.headers.get("cache-control") == "no-store"  # 캐시에 남기지 않음
+    again = c.get(f"/api/r/{token}")
+    assert again.status_code == 200  # 렌더 캐시 사용
+    # 소유자 철회 → 캐시 무효 → 404
+    rev = c.post(f"/api/check/{cid}/share/revoke")
+    assert rev.status_code == 200, rev.text
+    assert rev.json()["revoked"] is True
+    gone = c.get(f"/api/r/{token}")
+    assert gone.status_code == 404
+    assert gone.json()["error"] == "share_not_found"
+    # 멱등: 두 번째 철회도 200
+    assert c.post(f"/api/check/{cid}/share/revoke").status_code == 200
+
+
+def test_delete_share_by_token_then_404_and_events_blocked():
+    c = _guest()
+    cid = _analyze(c)["check_id"]
+    token = c.post(f"/api/check/{cid}/share").json()["token"]
+    assert (
+        c.post(f"/api/r/{token}/events", json={"stage": "click", "visitor_id": "v1"}).status_code
+        == 201
+    )
+    d = c.delete(f"/api/r/{token}")
+    assert d.status_code == 200 and d.json()["revoked"] is True
+    assert c.get(f"/api/r/{token}").status_code == 404
+    assert (
+        c.post(f"/api/r/{token}/events", json={"stage": "click", "visitor_id": "v2"}).status_code
+        == 404
+    )
+    assert c.delete("/api/r/nope").status_code == 404
+
+
+def test_share_funnel_counts_and_dedup():
+    c = _guest()
+    cid = _analyze(c)["check_id"]
+    token = c.post(f"/api/check/{cid}/share").json()["token"]
+    r1 = c.post(f"/api/r/{token}/events", json={"stage": "click", "visitor_id": "v1"})
+    assert r1.status_code == 201 and r1.json()["created"] is True
+    dup = c.post(f"/api/r/{token}/events", json={"stage": "click", "visitor_id": "v1"})
+    assert dup.status_code == 200 and dup.json()["duplicate"] is True
+    assert (
+        c.post(f"/api/r/{token}/events", json={"stage": "click", "visitor_id": "v2"}).status_code
+        == 201
+    )
+    assert (
+        c.post(f"/api/r/{token}/events", json={"stage": "free", "visitor_id": "v1"}).status_code
+        == 201
+    )
+    assert (
+        c.post(f"/api/r/{token}/events", json={"stage": "paid", "visitor_id": "v1"}).status_code
+        == 201
+    )
+    funnel = c.get(f"/api/check/{cid}/funnel").json()
+    assert funnel["counts"] == {"click": 2, "free": 1, "paid": 1}
+    assert funnel["conversion"]["click_to_free"] == 0.5
+    assert funnel["conversion"]["free_to_paid"] == 1.0
+    assert funnel["conversion"]["click_to_paid"] == 0.5
+    # 이벤트 총합 = 중복 제거된 4건
+    assert funnel["event_count"] == 4
+    bad = c.post(f"/api/r/{token}/events", json={"stage": "unknown", "visitor_id": "v1"})
+    assert bad.status_code == 422
+
+
+def test_ab_assignment_is_sticky_exposure_idempotent_and_metrics():
+    c = _guest()
+    e = "check_report_cta"
+    a1 = c.get(f"/api/experiments/{e}/assignment?subject_id=user-1").json()
+    a2 = c.get(f"/api/experiments/{e}/assignment?subject_id=user-1").json()
+    assert a1["variant"] == a2["variant"]
+    assert a1["sticky"] is True and a2["created"] is False
+    # 결정형: 같은 대상은 언제나 같은 군
+    from app.check.extensions import assign_variant
+
+    assert a1["variant"] == assign_variant(e, "user-1")
+
+    x1 = c.post(f"/api/experiments/{e}/exposures", json={"subject_id": "user-1"})
+    assert x1.status_code == 201 and x1.json()["created"] is True
+    x2 = c.post(f"/api/experiments/{e}/exposures", json={"subject_id": "user-1"})
+    assert x2.status_code == 200 and x2.json()["duplicate"] is True
+    c.post(f"/api/experiments/{e}/assignment?subject_id=user-2")
+    c.post(f"/api/experiments/{e}/exposures", json={"subject_id": "user-2"})
+    conv = c.post(f"/api/experiments/{e}/conversions", json={"subject_id": "user-1"})
+    assert conv.status_code == 201 and conv.json()["converted"] is True
+    m = c.get(f"/api/experiments/{e}/metrics").json()
+    assert m["total_assigned"] == 2 and m["total_exposed"] == 2 and m["total_converted"] == 1
+    assert sum(g["converted"] for g in m["groups"]) == 1
+    for g in m["groups"]:
+        if g["assigned"]:
+            assert g["conversion_rate"] == round(g["converted"] / g["assigned"], 4)
+
+
+def test_guest_device_key_is_part_of_rate_limit_keys():
+    c = _guest()
+    r = c.post(
+        "/api/check/analyze",
+        json={"text": CONTRACT, "as_of": "2026-12-18"},
+        headers={"X-Device-Id": "device-abc"},
+    )
+    assert r.status_code == 201
+    keys = app.state.check_analyze_limiter._hits.keys()
+    assert any(str(k).startswith("device:") for k in keys)
+    assert any(str(k).startswith("ip:") for k in keys)
+
+
+def test_guest_device_limit_blocks_after_limit(monkeypatch):
+    from app.check.limiter import CheckAnalyzeRateLimiter
+    from app.config import get_settings
+
+    s = get_settings()
+    monkeypatch.setattr(s, "check_analyze_rate_limit_per_min", 2)
+    monkeypatch.setattr(s, "check_analyze_rate_limit_per_hour", 100)
+    old_limiter = app.state.check_analyze_limiter
+    limiter = CheckAnalyzeRateLimiter()
+    app.state.check_analyze_limiter = limiter
+    try:
+        c = _guest()
+        hdr = {"X-Device-Id": "device-block-test"}
+        assert c.post("/api/check/analyze", json={"text": CONTRACT}, headers=hdr).status_code == 201
+        assert c.post("/api/check/analyze", json={"text": CONTRACT}, headers=hdr).status_code == 201
+        blocked = c.post("/api/check/analyze", json={"text": CONTRACT}, headers=hdr)
+        assert blocked.status_code == 429
+        assert blocked.json()["error"] == "rate_limited"
+        # 같은 기기는 다른 세션(쿠키)으로도 막힌다 — 기기 키가 따로 세기 때문
+        other = TestClient(app)
+        other.post("/api/session")
+        again = other.post("/api/check/analyze", json={"text": CONTRACT}, headers=hdr)
+        assert again.status_code == 429
+    finally:
+        app.state.check_analyze_limiter = old_limiter
+
+
+def test_check_goal_draft_is_idempotent_and_shaped_for_goal_link():
+    c = _guest()
+    cid = _analyze(c)["check_id"]
+    r1 = c.post(f"/api/check/{cid}/goal-draft")
+    assert r1.status_code == 201, r1.text
+    d = r1.json()
+    assert d["check_id"] == cid
+    assert d["goal"]["candidate_endpoint"] == "/api/goals"
+    assert d["goal"]["steps"]
+    assert d["request_draft"]["body"]
+    r2 = c.post(f"/api/check/{cid}/goal-draft")
+    assert r2.status_code == 200 and r2.json()["duplicate"] is True
+    assert r2.json()["draft_id"] == d["draft_id"]
+
+
+def test_new_share_routes_are_registered():
+    paths = _openapi_paths()
+    for p in (
+        "/api/r/{token}",
+        "/api/check/{check_id}/share/revoke",
+        "/api/check/{check_id}/funnel",
+        "/api/check/{check_id}/goal-draft",
+        "/api/experiments/{experiment}/assignment",
+        "/api/experiments/{experiment}/exposures",
+        "/api/experiments/{experiment}/metrics",
+    ):
+        assert p in paths, p
