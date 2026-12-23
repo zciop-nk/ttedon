@@ -16,9 +16,13 @@ import asyncio
 import hmac
 import logging
 import threading
-from collections.abc import Iterator
+import time
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
+from functools import partial
 from typing import Any
+
+from app.scheduler.housekeeping import run_housekeeping
 
 log = logging.getLogger(__name__)
 
@@ -85,9 +89,20 @@ class TickRunner:
             self._lock.release()
 
 
-async def scheduler_loop(runner: TickRunner, interval_s: float, *, max_runs: int | None = None):
-    """SCHEDULER_ENABLED일 때 도는 asyncio 루프. 테스트는 max_runs로 한 바퀴만 돌린다."""
+async def scheduler_loop(
+    runner: TickRunner,
+    interval_s: float,
+    *,
+    max_runs: int | None = None,
+    housekeeping: Callable[[], Any] | None = None,
+    housekeeping_every_s: float = 3600,
+):
+    """SCHEDULER_ENABLED일 때 도는 asyncio 루프. 테스트는 max_runs로 한 바퀴만 돌린다.
+
+    ``housekeeping``(보관 기간 정리)은 tick보다 드물게, 시작할 때와 한 시간마다 돈다.
+    """
     runs = 0
+    next_clean = 0.0
     while max_runs is None or runs < max_runs:
         try:
             await asyncio.to_thread(runner.run_once)
@@ -95,6 +110,14 @@ async def scheduler_loop(runner: TickRunner, interval_s: float, *, max_runs: int
             raise
         except Exception:  # 한 번의 실패가 루프를 멈추지 않게
             log.exception("스케줄러 tick 실패")
+        if housekeeping is not None and time.monotonic() >= next_clean:
+            next_clean = time.monotonic() + housekeeping_every_s
+            try:
+                await asyncio.to_thread(housekeeping)
+            except asyncio.CancelledError:
+                raise
+            except Exception:
+                log.exception("보관 기간 정리 실패")
         runs += 1
         if max_runs is not None and runs >= max_runs:
             break
@@ -121,7 +144,11 @@ def install(app, settings: Any = None) -> TickRunner:
     @asynccontextmanager
     async def _span():
         task = asyncio.create_task(
-            scheduler_loop(runner, getattr(settings, "scheduler_interval_s", 300))
+            scheduler_loop(
+                runner,
+                getattr(settings, "scheduler_interval_s", 300),
+                housekeeping=partial(run_housekeeping, app.state),
+            )
         )
         app.state.scheduler_task = task
         try:

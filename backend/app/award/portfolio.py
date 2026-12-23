@@ -18,6 +18,7 @@ from typing import Any
 from app.approval.store import KST
 from app.approval.store import now as kst_now
 from app.p0b.goal_tools import build_ics
+from app.schemas import Decision, DraftStatus, NoticeType
 from app.v15 import portfolio as v15_portfolio
 
 _ALT_LABEL = {"pause": "휴회·연기", "extension": "기간 연장", "refund": "환불"}
@@ -26,6 +27,43 @@ _ALT_NOTE = {
     "extension": "연장 조건이 계약서에 있는지 확인했어요",
     "refund": "남은 이용권을 환불받을 수 있는지 계약서 조항을 확인했어요",
 }
+
+
+_SENT = (DraftStatus.APPROVED, DraftStatus.MOCK_SENT)
+
+
+def _closed_passes(store, today: date) -> set[str]:
+    """문을 닫아 쓸 수 없는 이용권. 정정된 판단은 뺀다.
+
+    종료일 전이면 아직 쓸 수 있다. 종료일을 모르면 단정하지 않고, 요청서를 승인한 뒤부터 뺀다.
+    """
+    out: set[str] = set()
+    for c in store.list_cases():
+        cls = c.classification
+        if (
+            cls is not None
+            and cls.notice_type is NoticeType.CLOSURE
+            and c.decision is Decision.ACTION
+            and store.successor_case(c.case_id) is None
+            and (
+                cls.effective_on <= today
+                if cls.effective_on is not None
+                else any(d.status in _SENT for d in store.drafts_of(c))
+            )
+        ):
+            out.add(c.pass_id)
+    return out
+
+
+def _unusable_reason(closed: bool, remaining: int | None, days_left: int | None) -> str | None:
+    """지금 가서 쓸 수 없는 이유. 횟수나 만료일을 모르면 못 쓴다고 단정하지 않는다."""
+    if closed:
+        return "closed"
+    if remaining is not None and remaining <= 0:
+        return "all_used"
+    if days_left is not None and days_left < 0:
+        return "expired"
+    return None
 
 
 def _d_label(days_left: int) -> str:
@@ -169,6 +207,7 @@ def optimize(
                 "why": item.get("why", []),
             }
 
+    closed = _closed_passes(store, today)
     rows: list[dict[str, Any]] = []
     conflicts: list[dict[str, Any]] = []
     for ci in canonical_items:
@@ -212,12 +251,19 @@ def optimize(
                 "conflicts": pass_conflicts,
                 "alternatives": _alternatives(ci),
                 "expiry_urgency": _urgency(days_left, remaining),
+                "unusable_reason": _unusable_reason(p.pass_id in closed, remaining, days_left),
             }
         )
         conflicts.extend(pass_conflicts)
 
     # 만료일이 7일 안에 몰린 이용권끼리 충돌 표시
-    dated = [r for r in rows if r["expires_on"] and (r["remaining_sessions"] or 0) > 0]
+    dated = [
+        r
+        for r in rows
+        if r["expires_on"]
+        and (r["remaining_sessions"] or 0) > 0
+        and r["unusable_reason"] != "closed"
+    ]
     for i, a in enumerate(dated):
         for b in dated[i + 1 :]:
             gap = abs(
@@ -241,17 +287,24 @@ def optimize(
         pr = r.get("priority")
         rank = pr["rank"] if pr else 10_000
         exp = r["expires_on"] or "9999-12-31"
-        return (rank, exp, -(r["unused_value"] or 0), r["pass_id"])
+        # 쓸 수 없는 이용권(폐업·다 씀·만료)은 환불 순위가 높아도 뒤로 보낸다
+        return (
+            r["unusable_reason"] is not None,
+            rank,
+            exp,
+            -(r["unused_value"] or 0),
+            r["pass_id"],
+        )
 
     rows.sort(key=key)
     for i, r in enumerate(rows, 1):
         r["recommended_order"] = i
-        if i == 1 and r["remaining_sessions"]:
+        if i == 1 and r["remaining_sessions"] and r["unusable_reason"] is None:
             r["first_to_watch"] = True
         else:
             r["first_to_watch"] = False
 
-    ics = _ics_drafts(rows, moment)
+    ics = _ics_drafts([r for r in rows if r["unusable_reason"] != "closed"], moment)
     return {
         "as_of": today.isoformat(),
         "pass_count": len(rows),

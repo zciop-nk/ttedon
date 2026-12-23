@@ -19,6 +19,7 @@ from fastapi.responses import JSONResponse
 
 from app.analytics import ops
 from app.billing.store import BillingRegistry
+from app.check import extensions as check_ext
 from app.check.store import (
     COLLECTION_EXPERIMENT,
     COLLECTION_FUNNEL,
@@ -87,6 +88,11 @@ def _no_store(payload: dict[str, Any]) -> JSONResponse:
     return JSONResponse(payload, headers={"Cache-Control": "no-store"})
 
 
+def _funnel_events(checks) -> list[dict[str, Any]]:
+    """집계에 넣을 유입 이벤트. 결제로 확인되지 않은 예전 paid 기록은 뺀다."""
+    return [e for e in checks.list_kv(COLLECTION_FUNNEL) if check_ext.counts_in_funnel(e)]
+
+
 def _daily_payload(request: Request, days: int) -> dict[str, Any]:
     checks = _checks(request)
     support = _support(request)
@@ -94,7 +100,7 @@ def _daily_payload(request: Request, days: int) -> dict[str, Any]:
     return ops.daily_metrics(
         payments=_billing(request).list("payment"),
         shares=checks.list_shares(),
-        funnel_events=checks.list_kv(COLLECTION_FUNNEL),
+        funnel_events=_funnel_events(checks),
         experiment_docs=checks.list_kv(COLLECTION_EXPERIMENT),
         support_docs=support.list("ticket") + support.list("report"),
         partner_days=partners.get("days") or [],
@@ -106,7 +112,7 @@ def _share_funnel_payload(request: Request) -> dict[str, Any]:
     checks = _checks(request)
     return ops.share_funnel_overview(
         shares=checks.list_shares(),
-        funnel_events=checks.list_kv(COLLECTION_FUNNEL),
+        funnel_events=_funnel_events(checks),
     )
 
 

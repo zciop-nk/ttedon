@@ -12,7 +12,7 @@ import { Failed, Loading, useAction, useServer } from "@/components/td/state";
 import { Bar, Guard, SCENE } from "@/components/td/ui";
 import { TdIcon } from "@/components/td/icon";
 import { Select } from "@/components/ui/select";
-import { API_BASE, errorMessage, wave, type Me } from "@/lib/api";
+import { API_BASE, ApiError, errorMessage, wave, type Me } from "@/lib/api";
 import {
   ANDROID_BODY_EXAMPLE, ANDROID_CANNOT, ANDROID_FILTER_RULES, ANDROID_READY,
   ENTRY_LABELS, REASON_LABELS, SOURCE_LABELS, categoryBadge, endpointFor, formatWhen, formatWon,
@@ -94,6 +94,9 @@ function TimelineCard({ t }: { t: IngestTimeline }) {
   </article>;
 }
 
+// 안내는 위쪽에 뜨고 버튼은 아래에 있어서, 안내가 생기면 보이는 곳으로 옮긴다
+const showNotice = (el: HTMLElement | null) => el?.scrollIntoView({ block: "center" });
+
 export function AutomationClient() {
   const { data, error, reload } = useServer<Data>(async (signal) => {
     const [tokens, events, timelines, me] = await Promise.all([
@@ -134,7 +137,11 @@ export function AutomationClient() {
       try {
         const made = await ingestApi.createToken({ label: label.trim() || undefined, daily_limit: limit ?? undefined });
         setCreated(made); setLabel(""); reload();
-      } catch (e) { setFail(errorMessage(e)); }
+      } catch (e) {
+        // 토큰 수·하루 한도는 서버가 이유와 할 일을 함께 알려 준다
+        const limited = e instanceof ApiError && (e.status === 409 || e.status === 429) && typeof e.data.detail === "string";
+        setFail(limited ? (e.data.detail as string) : errorMessage(e));
+      }
     });
   }
 
@@ -171,7 +178,7 @@ export function AutomationClient() {
 
   return <ProductShell current="/settings/automation" back="/settings" title="자동 수집">
     {msg && <Guard icon="check">{msg}</Guard>}
-    {fail && <div className="td-err mt-12" role="alert">{fail}</div>}
+    {fail && <div ref={showNotice} className="td-err mt-12" role="alert">{fail}</div>}
 
     <Lead face={SCENE.greet} chip="자동 수집" tone="line" title="놓친 돈 얘기, 떼돈이 받아 적어요">
       아이폰 단축어로 문자·이메일·화면 캡처를 보내면 사람별로 정리해 드려요. 카카오톡은 열어 보지 않아요.

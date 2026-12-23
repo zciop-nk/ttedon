@@ -9,17 +9,22 @@
 
 import json
 from datetime import date
-from typing import Literal
+from typing import Annotated, Literal
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 
+from app.approval.store import now
+from app.config import get_settings
 from app.events.event_log import EventLogRegistry
 from app.loans import explain
 from app.loans import service as svc
+from app.p0b import ocr_guard
+from app.passes import image_prep, ocr
 from app.schemas import ProgressStep
 from app.session import COOKIE, token_hash
+from app.usage.service_budget import usage_hook
 
 from .deps import Store
 
@@ -255,6 +260,60 @@ def get_installment_plan(loan_id: str, store: Store, as_of: date | None = None):
 @router.get("/loans")
 def list_loans(store: Store):
     return [svc.view(store, x) for x in svc.list_loans(store)]
+
+
+@router.post("/loans/read-capture")
+def read_capture(
+    request: Request,
+    store: Store,
+    file: Annotated[UploadFile, File()],
+    consent_external: Annotated[bool, Form()] = False,
+):
+    """카톡 캡처에서 글자만 읽어 돌려준다. 사진도 읽은 글도 저장하지 않는다.
+
+    이용권 문서 인식과 같은 크기·형식 검사, 외부 전송 동의(428), 유료 호출 한도(429)를 쓴다.
+    이미지 보정·인식이 오래 걸려 동기 함수로 둔다(다른 요청을 막지 않게).
+    """
+    settings = get_settings()
+    max_bytes = int(getattr(request.app.state, "max_upload_bytes", settings.max_upload_bytes))
+    data = file.file.read(max_bytes + 1)
+
+    def fail(status: int, code: str, detail: str, **headers) -> JSONResponse:
+        return JSONResponse({"error": code, "detail": detail}, status_code=status, headers=headers)
+
+    try:
+        name, mime = ocr.validate_upload(file.filename, file.content_type, data, max_bytes)
+    except ocr.UploadRejected as e:
+        return fail(e.status, e.code, e.detail)
+    if mime not in ocr.IMAGE_MIMES:
+        return fail(415, "image_only", "캡처 사진(JPG·PNG·WEBP)만 읽을 수 있어요")
+    parser = getattr(request.app.state, "pass_parser", None) or ocr.make_parser(settings)
+    if (
+        ocr.parser_meta(parser)["external"]
+        and settings.ocr_external_consent_required
+        and not consent_external
+    ):
+        return fail(
+            428, "external_ocr_consent_required", "사진을 외부 AI로 보내기 전에 동의가 필요해요."
+        )
+    if ocr_guard.is_paid_parser(parser):
+        limits = ocr_guard.limits_from(settings, getattr(request.app.state, "ocr_limits", None))
+        try:
+            ocr_guard.reserve_ocr_call(store, as_of=now(), limits=limits)
+        except ocr_guard.OcrBudgetExceeded as e:
+            return fail(e.status, e.code, e.detail, **{"Retry-After": str(e.retry_after)})
+        # 서비스 전체 한도는 파서가 실제 호출 직전에 차감한다(여기서는 사용자별 횟수만)
+        usage_hook(store, "ocr_calls", 1, settings=settings, charge_global=False)
+    image, _ = image_prep.preprocess_image(
+        data, mime, max_dim=settings.ocr_max_image_dim, blur_threshold=settings.ocr_blur_threshold
+    )
+    parsed = parser.parse(image, mime, name)
+    text, _ = ocr_guard.mask_pii((parsed.text or "").strip())
+    if not text or not parsed.measured:
+        return fail(
+            422, "capture_unreadable", "글자를 읽지 못했어요. 내용을 직접 붙여 넣어 주세요."
+        )
+    return {"text": text, "saved": False}
 
 
 @router.get("/loans/{loan_id}")

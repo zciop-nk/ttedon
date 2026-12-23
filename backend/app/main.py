@@ -163,6 +163,10 @@ app.state.family_registry = FamilyRegistry(_pool)
 app.state.billing_registry = BillingRegistry(_pool)
 # 자동 수집(수신 토큰·이벤트·사람별 타임라인) 저장소 — 세션·계정이 지워지면 바로 파기한다
 app.state.ingest_registry = IngestRegistry(_pool)
+try:  # 보관 기간이 지난 기록 정리. 스케줄러가 켜져 있으면 한 시간마다, 꺼져 있으면 시작할 때만 한다
+    ingest_service.purge_expired(app.state.ingest_registry)
+except Exception:
+    logging.getLogger(__name__).exception("자동 수집 기록을 정리하지 못했습니다")
 # 고객 문의·신고 접수(B17) 저장소 — 세션과 별도의 공용 저장소
 app.state.support_registry = SupportRegistry(_pool)
 # 게스트 세션이 만료되면 문의·신고는 식별자와 내용을, 차용·점검 공유 링크는 통째로 지운다

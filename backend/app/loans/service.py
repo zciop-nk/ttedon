@@ -266,7 +266,10 @@ def set_interest_total(store, loan_id: str, amount: int, expected: int) -> dict:
 
 
 def view(store, loan: LoanAgreement) -> dict:
+    from app.p0b.preferences_ext import get_relation
+
     pref = get_pref(store, loan.loan_id)
+    rel = get_relation(store, loan.loan_id)
     return {
         "loan": _j(loan),
         "balance": balance(loan),
@@ -281,6 +284,8 @@ def view(store, loan: LoanAgreement) -> dict:
         "interest_remaining": interest_left(store, loan),
         # 이번 기한 주기를 거절했으면 홈 활성 카드에서 빠진다 (기록·선호는 그대로)
         "deadline_declined": _declined_cycle(store, loan),
+        # 사용자가 고른 관계만. 고르지 않았거나 미확인·기타면 None (추측하지 않는다)
+        "relation_label": rel["label"] if rel["relation_known"] else None,
     }
 
 
