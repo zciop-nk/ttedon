@@ -251,6 +251,7 @@ def normalize_toss_event(payload: dict[str, Any]) -> dict[str, Any] | None:
         "provider": "toss",
         "provider_event_type": event_type,
         "provider_status": status,
+        "tx_id": str(data.get("paymentKey") or "").strip() or None,
     }
     if status == "DONE":
         amount = _as_int(data.get("totalAmount"))
@@ -343,6 +344,7 @@ def normalize_portone_event(
         "payment_id": payment_id,
         "provider": "portone",
         "provider_event_type": ptype,
+        "tx_id": str(data.get("transactionId") or "").strip() or None,
     }
     if internal == "payment.failed":
         event["reason"] = "portone_failed"

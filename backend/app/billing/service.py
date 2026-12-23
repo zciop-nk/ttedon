@@ -200,27 +200,44 @@ def _clean_idem(idempotency_key: str | None) -> str:
 # ---------------------------------------------------------------- 카탈로그
 
 
-def plan_catalog(*, payment_test_mode: bool) -> dict[str, Any]:
-    """플랜 카탈로그. 모든 항목이 가설(실험안)이고 실제 PG는 연결되지 않았다."""
+def plan_catalog(
+    *,
+    payment_test_mode: bool,
+    billing_provider: str = "none",
+    provider_configured: bool = False,
+    missing_env: list[str] | None = None,
+) -> dict[str, Any]:
+    """플랜 카탈로그. 모든 항목이 가설(실험안)이며 실제 PG는 BILLING_PROVIDER로 켠다."""
+    real_pg_connected = bool(provider_configured)
+    payment_configured = bool(payment_test_mode or provider_configured)
     return {
         "catalog_version": CATALOG_VERSION,
         "currency": CURRENCY,
         "hypothesis": True,
         "tier_status": "hypothesis",
         "note": HYPOTHESIS_NOTE,
-        "real_pg_connected": False,
+        "real_pg_connected": real_pg_connected,
         "payment_test_mode": bool(payment_test_mode),
+        "billing_provider": billing_provider,
         "payment_gate": {
-            "payment_configured": bool(payment_test_mode),
-            "real_pg_connected": False,
+            "payment_configured": payment_configured,
+            "real_pg_connected": real_pg_connected,
+            "billing_provider": billing_provider,
+            "provider_configured": bool(provider_configured),
+            "missing_env": list(missing_env or []),
             "default_without_test_mode": {
                 "status": 501,
                 "error": "payment_not_configured",
             },
+            "provider_not_configured": {
+                "status": 503,
+                "error": "payment_provider_not_configured",
+            },
             "note": (
                 "실제 PG가 연결되지 않아 PAYMENT_TEST_MODE=false(기본)에서는 결제 시도가 "
                 "501 payment_not_configured로 거절돼요. 테스트 모드에서만 모의 결제로 "
-                "상태 전이를 검증할 수 있어요."
+                "상태 전이를 검증할 수 있어요. BILLING_PROVIDER=toss|portone인데 키가 "
+                "비어 있으면 503 payment_provider_not_configured로 거절해요."
             ),
         },
         "plans": [dict(p) for p in PLANS],
@@ -266,7 +283,7 @@ def _public_payment(payment: dict[str, Any]) -> dict[str, Any]:
         "idempotency_key": payment.get("idempotency_key"),
         "experiment_arm": payment.get("experiment_arm"),
         "test_mode": bool(payment.get("test_mode")),
-        "real_payment": False,
+        "real_payment": bool(payment.get("real_payment")),
         "pg_provider": payment.get("pg_provider"),
         "pg_tx_id": payment.get("pg_tx_id"),
         "failure_reason": payment.get("failure_reason"),
@@ -281,7 +298,11 @@ def _public_payment(payment: dict[str, Any]) -> dict[str, Any]:
         "note": (
             "테스트 모드 모의 결제 기록이에요. 실제 카드 승인·청구·환불은 일어나지 않아요."
             if payment.get("test_mode")
-            else None
+            else (
+                f"{payment.get('pg_provider') or 'PG'} 승인·조회 API로 확인된 결제 기록이에요."
+                if payment.get("real_payment")
+                else None
+            )
         ),
     }
 
@@ -351,6 +372,8 @@ def _build_payment(
     idempotency_key: str,
     experiment_arm: str | None,
     at: str,
+    test_mode: bool = True,
+    pg_provider: str = "test",
 ) -> dict[str, Any]:
     return {
         "payment_id": _new_id("pay", 12),
@@ -364,9 +387,9 @@ def _build_payment(
         "status": PENDING,
         "idempotency_key": idempotency_key,
         "experiment_arm": experiment_arm,
-        "test_mode": True,
+        "test_mode": bool(test_mode),
         "real_payment": False,
-        "pg_provider": "test",
+        "pg_provider": pg_provider,
         "pg_tx_id": None,
         "refunded_krw": 0,
         "refunds": [],
@@ -393,8 +416,13 @@ def create_payment(
     idempotency_key: str,
     amount_krw: int | None = None,
     experiment_arm: str | None = None,
+    test_mode: bool = True,
+    pg_provider: str = "test",
 ) -> tuple[dict[str, Any], bool]:
-    """결제 시도(pending) 생성. (payment, 새로 만들었는지)"""
+    """결제 시도(pending) 생성. (payment, 새로 만들었는지)
+
+    ``test_mode=False``·``pg_provider=toss|portone``은 실제 PG 결제의 대기 레코드다(아직 paid 아님).
+    """
     key = _clean_idem(idempotency_key)
     plan = _require_plan(plan_id)
     expected = int(plan["price_krw"])
@@ -434,6 +462,8 @@ def create_payment(
             idempotency_key=key,
             experiment_arm=experiment_arm,
             at=at,
+            test_mode=test_mode,
+            pg_provider=pg_provider,
         )
         reg.put(COLLECTION_PAYMENT, payment["payment_id"], payment)
         reg.put(
@@ -453,6 +483,16 @@ def get_payment(reg, payment_id: str, *, principal: str) -> dict[str, Any]:
     return _public_payment(_require_owned_payment(reg, payment_id, principal))
 
 
+def get_payment_record(reg, payment_id: str, *, principal: str) -> dict[str, Any]:
+    """소유자 확인을 거친 내부 결제 레코드(API의 PG 어댑터용). 응답에 그대로 내보내지 않는다."""
+    return _require_owned_payment(reg, payment_id, principal)
+
+
+def get_payment_record_unscoped(reg, payment_id: str) -> dict[str, Any] | None:
+    """웹훅 PG 교차 확인용 결제 레코드(웹훅은 서명·PG 조회로 이미 인증됨)."""
+    return reg.get(COLLECTION_PAYMENT, payment_id)
+
+
 def list_payments(reg, *, principal: str) -> dict[str, Any]:
     rows = reg.list_where(COLLECTION_PAYMENT, owner_principal=principal)
     rows.sort(key=lambda p: p.get("created_at") or "")
@@ -460,13 +500,18 @@ def list_payments(reg, *, principal: str) -> dict[str, Any]:
     paid_rows = [p for p in rows if p.get("status") in (PAID, PARTIALLY_REFUNDED, REFUNDED)]
     total_paid = sum(int(p["amount_krw"]) for p in paid_rows)
     total_refunded = sum(int(p.get("refunded_krw") or 0) for p in rows)
+    any_real = any(bool(p.get("real_payment")) for p in rows)
     return {
         "count": len(payments),
         "payments": payments,
         "total_paid_krw": total_paid,
         "total_refunded_krw": total_refunded,
         "net_paid_krw": total_paid - total_refunded,
-        "note": "합계는 테스트 모드 모의 결제 기준이며 실제 청구액이 아니에요.",
+        "note": (
+            "합계는 PG 승인·조회로 확인된 결제 기록과 테스트 모드 기록을 함께 포함해요."
+            if any_real
+            else "합계는 테스트 모드 모의 결제 기준이며 실제 청구액이 아니에요."
+        ),
     }
 
 
@@ -500,6 +545,56 @@ def approve_payment(
         _transition(payment, PAID, at=at, reason="approved_test_mode")
         payment["paid_at"] = at
         payment["pg_tx_id"] = f"test-tx-{payment['payment_id']}"
+        reg.put(COLLECTION_PAYMENT, payment_id, payment)
+        return {**_public_payment(payment), "idempotent_replay": False, "changed": True}
+
+
+def approve_provider_payment(
+    reg,
+    payment_id: str,
+    *,
+    principal: str,
+    provider: str,
+    tx_id: str | None,
+    amount_krw: int | None = None,
+    paid_at: str | None = None,
+) -> dict[str, Any]:
+    """실제 PG 승인·조회 확인 뒤 pending → paid. 이미 paid면 다시 바꾸지 않고 그대로 돌려준다.
+
+    호출자(API)는 어댑터가 주문 금액·주문번호를 대조한 뒤에만 이 함수를 부른다.
+    ``amount_krw``가 있으면 로컬 결제 금액과 한 번 더 대조한다.
+    """
+    if provider not in ("toss", "portone"):
+        raise BillingError(400, "invalid_provider", f"지원하지 않는 PG예요: {provider}")
+    with reg.lock:
+        payment = _require_owned_payment(reg, payment_id, principal)
+        status = payment.get("status")
+        if status == PAID:
+            return {**_public_payment(payment), "idempotent_replay": True, "changed": False}
+        if status != PENDING:
+            raise BillingError(
+                409,
+                "invalid_transition",
+                f"'{STATUS_LABEL.get(status, status)}' 결제는 PG 승인으로 바꿀 수 없어요",
+                {"from": status, "to": PAID, "allowed": sorted(ALLOWED_TRANSITIONS[status])},
+            )
+        if amount_krw is not None and int(amount_krw) != int(payment["amount_krw"]):
+            raise BillingError(
+                400,
+                "amount_mismatch",
+                "승인 금액이 결제 시도 금액과 달라요",
+                {
+                    "expected_amount_krw": int(payment["amount_krw"]),
+                    "received_amount_krw": int(amount_krw),
+                },
+            )
+        at = paid_at or _iso()
+        _transition(payment, PAID, at=at, reason=f"approved_{provider}")
+        payment["paid_at"] = at
+        payment["pg_provider"] = provider
+        payment["pg_tx_id"] = (tx_id or "").strip() or None
+        payment["real_payment"] = True
+        payment["test_mode"] = False
         reg.put(COLLECTION_PAYMENT, payment_id, payment)
         return {**_public_payment(payment), "idempotent_replay": False, "changed": True}
 
@@ -540,6 +635,8 @@ def _refund(
     reason: str | None,
     idempotency_key: str | None,
     at: str,
+    real_refund: bool = False,
+    provider_cancel_id: str | None = None,
 ) -> dict[str, Any]:
     status = payment.get("status")
     total = int(payment["amount_krw"])
@@ -577,8 +674,9 @@ def _refund(
         "reason": reason or "user_requested",
         "idempotency_key": idempotency_key,
         "at": at,
-        "test_mode": True,
-        "real_refund": False,
+        "test_mode": not real_refund,
+        "real_refund": bool(real_refund),
+        "provider_cancel_id": provider_cancel_id,
     }
     payment.setdefault("refunds", []).append(refund)
     payment["refunded_krw"] = new_refunded
@@ -603,8 +701,13 @@ def refund_payment(
     amount_krw: int | None = None,
     reason: str | None = None,
     idempotency_key: str | None = None,
+    real_refund: bool = False,
+    provider_cancel_id: str | None = None,
 ) -> dict[str, Any]:
-    """환불(전액: amount 생략 / 부분: amount 지정). 같은 멱등키는 같은 환불 결과를 돌려준다."""
+    """환불(전액: amount 생략 / 부분: amount 지정). 같은 멱등키는 같은 환불 결과를 돌려준다.
+
+    PG 취소 API로 이미 취소를 확인한 뒤 기록할 때만 ``real_refund``·``provider_cancel_id``를 쓴다.
+    """
     requested = "full" if amount_krw is None else int(amount_krw)
     key = (idempotency_key or "").strip() or None
     refund_idem_key = f"{payment_id}|{key}" if key else None
@@ -641,6 +744,8 @@ def refund_payment(
             reason=reason,
             idempotency_key=key,
             at=at,
+            real_refund=real_refund,
+            provider_cancel_id=provider_cancel_id,
         )
         reg.put(COLLECTION_PAYMENT, payment_id, payment)
         if refund_idem_key is not None:
@@ -740,10 +845,18 @@ def payment_receipt(reg, payment_id: str, *, principal: str) -> dict[str, Any]:
         "refunds": pub["refunds"],
         "paid_at": pub["paid_at"],
         "created_at": pub["created_at"],
-        "test_mode": True,
-        "real_payment": False,
+        "test_mode": bool(payment.get("test_mode")),
+        "real_payment": bool(payment.get("real_payment")),
         "hypothesis": True,
-        "note": "테스트 모드 모의 결제 기록이에요. 실제 카드 승인·청구·환불은 일어나지 않아요.",
+        "note": (
+            "테스트 모드 모의 결제 기록이에요. 실제 카드 승인·청구·환불은 일어나지 않아요."
+            if payment.get("test_mode")
+            else (
+                f"{payment.get('pg_provider') or 'PG'} 승인·조회 API로 확인된 결제 영수증이에요."
+                if payment.get("real_payment")
+                else None
+            )
+        ),
     }
 
 
@@ -1070,6 +1183,29 @@ def apply_webhook_event(reg, event: dict[str, Any]) -> dict[str, Any]:
                         principal=principal,
                         amount_krw=event.get("amount_krw"),
                     )
+                    # 실제 PG 모드(test_mode=False)로 만든 대기 결제면 PG 확인 결제로 표시한다
+                    event_provider = str(event.get("provider") or "").strip()
+                    updated = reg.get(COLLECTION_PAYMENT, payment_id)
+                    if (
+                        updated is not None
+                        and event_provider in ("toss", "portone")
+                        and not updated.get("test_mode")
+                        and updated.get("status") == PAID
+                    ):
+                        updated["pg_provider"] = event_provider
+                        updated["real_payment"] = True
+                        tx_id = str(event.get("tx_id") or "").strip()
+                        if tx_id:
+                            updated["pg_tx_id"] = tx_id
+                        elif str(updated.get("pg_tx_id") or "").startswith("test-tx-"):
+                            updated["pg_tx_id"] = None
+                        reg.put(COLLECTION_PAYMENT, payment_id, updated)
+                        out = {
+                            **out,
+                            "real_payment": True,
+                            "pg_provider": event_provider,
+                            "pg_tx_id": updated.get("pg_tx_id"),
+                        }
                 elif etype == "payment.failed":
                     out = fail_payment(
                         reg, payment_id, principal=principal, reason=event.get("reason")
@@ -1231,6 +1367,7 @@ __all__ = [
     "apply_webhook_event",
     "anonymize_principal",
     "approve_payment",
+    "approve_provider_payment",
     "cancel_payment",
     "cancel_subscription",
     "create_payment",
@@ -1238,6 +1375,8 @@ __all__ = [
     "entitlement_status",
     "fail_payment",
     "get_payment",
+    "get_payment_record",
+    "get_payment_record_unscoped",
     "list_payments",
     "list_subscriptions",
     "payment_receipt",
