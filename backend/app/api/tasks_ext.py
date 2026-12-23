@@ -5,6 +5,7 @@
 - GET  /api/delegated-tasks                              저장된 맡긴 일 목록
 - POST /api/phone-consents                               전화 업무 동의 + 요약 감사 로그(발신 없음)
 - GET  /api/phone-consents                               동의 기록 목록 + 감사 체인 검증
+- DELETE /api/phone-consents/{consent_id}               동의 철회(사유 선택 · 멱등 · 발신 없음)
 """
 
 from __future__ import annotations
@@ -78,8 +79,19 @@ def list_phone_consents(store: Store):
     out = deleg.verify_audit_chain(store)
     return {
         "count": out["count"],
+        "active_count": out["active_count"],
+        "revoked_count": out["revoked_count"],
         "audit_chain_valid": out["valid"],
         "head_hash": out["head_hash"],
         "consents": out["items"],
         "note": "동의·요약 기록만 있으며 실제 전화 발신 기록은 없어요",
     }
+
+
+@router.delete("/phone-consents/{consent_id}")
+def revoke_phone_consent(consent_id: str, store: Store, reason: str | None = None):
+    """전화 업무 동의를 철회한다. 두 번째 철회도 같은 결과를 돌려준다(멱등). 실제 발신 없음."""
+    try:
+        return deleg.revoke_phone_consent(store, consent_id, reason=reason)
+    except deleg.DelegationError as e:
+        return _err(e)

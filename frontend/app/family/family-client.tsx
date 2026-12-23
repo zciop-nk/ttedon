@@ -5,7 +5,14 @@ import Link from "next/link";
 import { useState } from "react";
 import { ProductShell } from "@/components/product-shell";
 import { Failed, Loading, useServer } from "@/components/td/state";
-import { request } from "@/lib/api";
+import { ApiError, request } from "@/lib/api";
+import {
+  connectableFamilySubscriptions,
+  familyConnectButtonState,
+  familyConnectErrorText,
+  type FamilyConnectGate,
+  type FamilySubscriptionLite,
+} from "@/lib/family-billing";
 
 type FamilyGroup = {
   family_id: string;
@@ -52,11 +59,15 @@ type Optimization = {
 
 type FamilyAlert = { share_id: string; type: string; severity: string; message: string; business_name: string | null; expires_on: string | null };
 type FamilyBilling = {
-  family_subscription: { plan_name: string | null; monthly_price_krw: number | null; payer_alias: string | null; next_billing_on?: string | null; test_mode?: boolean } | null;
+  family_subscription: { subscription_id?: string; plan_name: string | null; monthly_price_krw: number | null; payer_alias: string | null; next_billing_on?: string | null; test_mode?: boolean } | null;
   attribution: { note: string; used_by: { member_id: string; alias: string; used_record_count: number; last_used_at: string | null }[] };
+  connect_gate?: FamilyConnectGate;
+  real_payment?: boolean;
 };
 
 type FamilyView = { family: FamilyGroup; optimization: Optimization; alerts: FamilyAlert[]; billing: FamilyBilling };
+type MySubscriptions = { subscriptions: FamilySubscriptionLite[] };
+type FamilyData = { views: FamilyView[]; subscriptions: FamilySubscriptionLite[] }; 
 
 function daysLabel(p: SharedPass): string {
   if (p.days_left === null) return "만료일 미확인";
@@ -87,8 +98,36 @@ function FamilyAlerts({ alerts }: { alerts: FamilyAlert[] }) {
   );
 }
 
-function FamilyBillingView({ billing }: { billing: FamilyBilling }) {
+function FamilyBillingView({ billing, subscriptions, familyId, onChanged }: { billing: FamilyBilling; subscriptions: FamilySubscriptionLite[]; familyId: string; onChanged: () => void }) {
   const sub = billing.family_subscription;
+  const gate = billing.connect_gate;
+  const candidates = connectableFamilySubscriptions(subscriptions, sub?.subscription_id ?? null);
+  const button = familyConnectButtonState(gate, candidates);
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState("");
+
+  async function connect() {
+    if (button.disabled || !button.subscriptionId || busy) return;
+    setNotice("");
+    setBusy(true);
+    try {
+      await request(`/api/family/groups/${encodeURIComponent(familyId)}/billing`, {
+        method: "POST",
+        body: JSON.stringify({ subscription_id: button.subscriptionId }),
+      });
+      setNotice("가족 구독을 연결했어요.");
+      onChanged();
+    } catch (err) {
+      setNotice(
+        err instanceof ApiError
+          ? familyConnectErrorText(err.status, err.data.detail)
+          : "가족 구독을 연결하지 못했어요. 잠시 뒤 다시 시도해 주세요.",
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
+
   return (
     <>
       <h3 className="lbl-s mt-12">결제와 이용</h3>
@@ -97,6 +136,24 @@ function FamilyBillingView({ billing }: { billing: FamilyBilling }) {
           ? `${sub.plan_name ?? "가족 구독"} · ${sub.payer_alias ?? "가족 대표"}님이 결제${sub.test_mode ? " (테스트 결제)" : ""}`
           : "연결된 가족 구독이 없어요."}
       </p>
+      <div className="btn-row mt-8">
+        <button
+          type="button"
+          className="btn sec sm"
+          disabled={busy || button.disabled}
+          aria-describedby={`fb-reason-${familyId}`}
+          onClick={() => void connect()}
+        >
+          {busy ? "연결하는 중…" : button.label}
+        </button>
+        {button.showUpgradeLink && (
+          <Link className="btn pri sm" href="/settings/subscription">
+            가족 구독 보기
+          </Link>
+        )}
+      </div>
+      <p id={`fb-reason-${familyId}`} className="sub">{button.reason}</p>
+      {notice && <p className="sub" role="status">{notice}</p>}
       {billing.attribution.used_by.length === 0 ? (
         <p className="sub">가족이 남긴 이용 기록이 아직 없어요.</p>
       ) : (
@@ -125,9 +182,10 @@ function dissolveConfirmText(name: string | null): string {
 }
 
 export function FamilyClient() {
-  const { data, error, reload } = useServer<FamilyView[]>(async (signal) => {
+  const { data, error, reload } = useServer<FamilyData>(async (signal) => {
     const groups = await request<{ groups: FamilyGroup[] }>("/api/family/groups", { signal });
-    return Promise.all(
+    const subs = await request<MySubscriptions>("/api/billing/subscriptions", { signal }).catch(() => ({ subscriptions: [] }));
+    const views = await Promise.all(
       groups.groups.map(async (family) => {
         const base = `/api/family/groups/${encodeURIComponent(family.family_id)}`;
         const [optimization, alerts, billing] = await Promise.all([
@@ -138,6 +196,7 @@ export function FamilyClient() {
         return { family, optimization, alerts: alerts.items, billing };
       }),
     );
+    return { views, subscriptions: subs.subscriptions };
   });
 
   const [dissolving, setDissolving] = useState<string | null>(null);
@@ -164,7 +223,7 @@ export function FamilyClient() {
         <Failed message={error} onRetry={reload} />
       ) : !data ? (
         <Loading>가족 이용권을 모으고 있어요.</Loading>
-      ) : data.length === 0 ? (
+      ) : data.views.length === 0 ? (
         <div className="mt-12">
           <p role="status">아직 가족 그룹이 없어요. 직접 만들거나, 가족 대표에게 초대 링크를 받아 주세요.</p>
           <Link className="btn sec sm mt-8" href="/family/alias">
@@ -172,7 +231,7 @@ export function FamilyClient() {
           </Link>
         </div>
       ) : (
-        data.map(({ family, optimization, alerts, billing }) => (
+        data.views.map(({ family, optimization, alerts, billing }) => (
           <section key={family.family_id} className="mt-8">
             <h2 className="lbl-s">
               {family.name || "우리 가족"} · 구성원 {family.member_count}명
@@ -225,7 +284,7 @@ export function FamilyClient() {
                 </li>
               ))}
             </ul>
-            <FamilyBillingView billing={billing} />
+            <FamilyBillingView billing={billing} subscriptions={data.subscriptions} familyId={family.family_id} onChanged={reload} />
             <p className="sub mt-12">{optimization.excluded_note}</p>
             <p className="sub">{optimization.cost_note}</p>
             {family.role === "owner" && (

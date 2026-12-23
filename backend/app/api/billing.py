@@ -14,6 +14,10 @@
 - POST   /api/billing/subscriptions                      구독 시작(구독 플랜만)
 - DELETE /api/billing/subscriptions/{subscription_id}   해지(다음 결제일까지 이용·이후 청구 없음)
 - POST   /api/billing/subscriptions/{subscription_id}/cancel
+- GET    /api/billing/billing-key/readiness              빌링키·자동 갱신 준비 상태(B13 · 항상 잠금)
+- POST   /api/billing/subscriptions/{subscription_id}/billing-key   빌링키 발급 골격(503)
+- DELETE /api/billing/subscriptions/{subscription_id}/billing-key   빌링키 해지 골격(503)
+- POST   /api/billing/subscriptions/{subscription_id}/renew         자동 갱신 골격(503)
 - POST   /api/billing/payments/{payment_id}/checkout   실제 PG 결제창(SDK) 파라미터 생성
 - POST   /api/billing/payments/{payment_id}/confirm    PG 승인·조회 확인 뒤 pending → paid
 - GET    /api/billing/payments/{payment_id}/provider-status  PG 조회 결과 교차 확인
@@ -42,6 +46,7 @@ from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
 from pydantic import AliasChoices, BaseModel, ConfigDict, Field
 
+from app.billing import billing_key as billing_key_service
 from app.billing import refund_rules
 from app.billing import service as billing_service
 from app.billing.providers import (
@@ -551,6 +556,66 @@ def cancel_billing_subscription(subscription_id: str, request: Request):
         )
     except BillingError as e:
         return _fail(e)
+
+
+# ---------------------------------------------------------------- 빌링키·자동 갱신 골격 (B13)
+
+
+def _billing_key_fail(e: billing_key_service.BillingKeyError) -> JSONResponse:
+    return _err(e.status, e.code, e.detail, **e.extra)
+
+
+@router.get("/billing/billing-key/readiness")
+def get_billing_key_readiness():
+    """빌링키·자동 갱신 준비 상태. 지금은 PG가 켜져 있어도 계약 전이라 잠금으로 내려 준다."""
+    readiness = billing_key_service.billing_key_readiness(get_settings())
+    return JSONResponse(
+        {**readiness, "payment_test_mode": _test_mode()},
+        headers={"Cache-Control": "no-store"},
+    )
+
+
+@router.post("/billing/subscriptions/{subscription_id}/billing-key")
+def post_subscription_billing_key(subscription_id: str, request: Request):
+    """정기 결제 빌링키 발급 골격 — PG 미연결·계약 전에는 503 으로 잠근다(호출 0)."""
+    principal, _sid = _who(request)
+    if principal is None:
+        return _err(401, "session_required", NO_SESSION)
+    try:
+        return billing_key_service.issue_subscription_billing_key(
+            _registry(request), subscription_id, settings=get_settings()
+        )
+    except billing_key_service.BillingKeyError as e:
+        return _billing_key_fail(e)
+
+
+@router.delete("/billing/subscriptions/{subscription_id}/billing-key")
+@router.post("/billing/subscriptions/{subscription_id}/billing-key/revoke")
+def delete_subscription_billing_key(subscription_id: str, request: Request):
+    """정기 결제 빌링키 해지 골격 — 지금은 503 으로 잠근다."""
+    principal, _sid = _who(request)
+    if principal is None:
+        return _err(401, "session_required", NO_SESSION)
+    try:
+        return billing_key_service.revoke_subscription_billing_key(
+            _registry(request), subscription_id, settings=get_settings()
+        )
+    except billing_key_service.BillingKeyError as e:
+        return _billing_key_fail(e)
+
+
+@router.post("/billing/subscriptions/{subscription_id}/renew")
+def post_subscription_renew(subscription_id: str, request: Request):
+    """자동 갱신(빌링키 청구) 골격 — 지금은 503 으로 잠그고 어떤 청구도 하지 않는다."""
+    principal, _sid = _who(request)
+    if principal is None:
+        return _err(401, "session_required", NO_SESSION)
+    try:
+        return billing_key_service.renew_subscription_now(
+            _registry(request), subscription_id, settings=get_settings()
+        )
+    except billing_key_service.BillingKeyError as e:
+        return _billing_key_fail(e)
 
 
 # ---------------------------------------------------------------- 실제 PG 결제 (BILLING_PROVIDER)
