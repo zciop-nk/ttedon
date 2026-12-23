@@ -133,17 +133,13 @@ def install(app, settings: Any = None) -> TickRunner:
             except (asyncio.CancelledError, Exception):
                 pass
 
-    async def _startup():
-        cm = _span()
-        await cm.__aenter__()
-        app.state._scheduler_cm = cm
+    # FastAPI의 add_event_handler는 새 버전에 없다. 기존 lifespan을 감싸서 함께 켜고 끈다.
+    inner = app.router.lifespan_context
 
-    async def _shutdown():
-        cm = getattr(app.state, "_scheduler_cm", None)
-        if cm is not None:
-            await cm.__aexit__(None, None, None)
-            app.state._scheduler_cm = None
+    @asynccontextmanager
+    async def _lifespan(app_):
+        async with _span(), inner(app_) as state:
+            yield state
 
-    app.add_event_handler("startup", _startup)
-    app.add_event_handler("shutdown", _shutdown)
+    app.router.lifespan_context = _lifespan
     return runner
