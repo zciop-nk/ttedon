@@ -4,9 +4,11 @@
 
 찾는 기회:
 - 환불(refund): 환불 예정금이 아직 남은 확인 건 · 기한이 지났는데 남은 횟수가 있는 이용권
-- 양도(transfer): 만료 60일 안에 남은 횟수가 3회 이상인 이용권 (남은 가치는 계약 단가 기준,
+- 양도(transfer): 만료 60일 안에 남은 횟수가 3회 이상인 이용권. 챙길 일·확인할 일이 남았거나
+  환불 중인 이용권은 뺀다 (남은 가치는 계약 단가 기준,
   같은 업종 공개 표본이 있으면 회당 시세도 함께 보여 준다)
 - 가격(price): 목표 가격에 닿은 알림 · 같은 업종·지역 시세 중앙값보다 20% 이상 싼 공개 매물
+  (횟수권은 회당, 기간권은 하루 값으로만 비교한다. 만료된 매물과 내 매물은 뺀다)
 
 찾은 기회는 알림함에 결정형 알림 ID로 한 번만 저장한다(중복 0건).
 가격 알림은 기존 evaluate_price_alerts가 이미 MARKET_PRICE_ALERT 알림을 만들므로 다시 만들지 않는다.
@@ -23,7 +25,7 @@ from app.market import community
 from app.market.service import LISTING, STATUS_ACTIVE, _price_per_day, _price_per_session
 from app.passes.duplicate import infer_industry
 from app.passes.refund_check import list_checks
-from app.schemas import RefundCheckStatus
+from app.schemas import Decision, RefundCheckStatus
 from app.v15.common import as_date, now_kst
 
 TRANSFER_WINDOW_DAYS = 60
@@ -214,8 +216,20 @@ def _market_per_session(store, industry: str | None, today: date) -> tuple[int |
     return _median(per_session), len(per_session)
 
 
+def _open_refund_pass_ids(store) -> set[str]:
+    closed = (RefundCheckStatus.RECEIVED, RefundCheckStatus.SUPERSEDED)
+    return {chk.pass_id for chk in list_checks(store) if chk.status not in closed}
+
+
+def _in_trouble(store, pass_id: str) -> bool:
+    """폐업·환불처럼 챙길 일이 있거나 확인이 안 끝난 이용권. 남에게 넘기라고 권하지 않는다."""
+    case = _session(store).latest_case_for_pass(pass_id)
+    return case is not None and case.decision in (Decision.ACTION, Decision.HOLD)
+
+
 def _transfer_items(store, today: date) -> list[dict[str, Any]]:
     out: list[dict[str, Any]] = []
+    refunding = _open_refund_pass_ids(store)
     for p in sorted(_passes(store), key=lambda x: x.pass_id):
         if p.is_settled():
             continue
@@ -227,6 +241,8 @@ def _transfer_items(store, today: date) -> list[dict[str, Any]]:
             continue
         remaining, known = _remaining(p)
         if not known or remaining is None or remaining < TRANSFER_MIN_REMAINING:
+            continue
+        if p.pass_id in refunding or _in_trouble(store, p.pass_id):
             continue
         value = _remaining_value(p)
         industry = infer_industry(f"{p.business.name} {p.contract.product_name}")
@@ -325,8 +341,12 @@ def _price_items(store, today: date) -> tuple[list[dict[str, Any]], dict[str, An
             continue
         exp = as_date(r.get("expires_on"))
         days_left = (exp - today).days if exp else None
-        per_session = _price_per_session(price, r.get("remaining_sessions"))
-        per_day = _price_per_day(int(price), days_left)
+        if days_left is not None and days_left < 0:  # 이미 끝난 이용권
+            continue
+        sessions = r.get("remaining_sessions")
+        per_session = _price_per_session(price, sessions)
+        # 횟수권은 만료일이 길수록 하루 값이 싸 보인다. 하루 값은 기간권끼리만 비교한다
+        per_day = _price_per_day(int(price), days_left) if sessions is None else None
         if per_session is None and per_day is None:
             continue
         groups.setdefault((str(r.get("region") or ""), str(r.get("industry") or "")), []).append(
@@ -351,9 +371,9 @@ def _price_items(store, today: date) -> tuple[list[dict[str, Any]], dict[str, An
             threshold = Decimal(med) * (Decimal(1) - CHEAP_DISCOUNT)
             for x in items:
                 own = x[metric]
-                if own is None or own <= 0 or Decimal(own) > threshold:
-                    continue
                 r = x["row"]
+                if own is None or own <= 0 or Decimal(own) > threshold or store.is_mine(r):
+                    continue
                 lid = r["listing_id"]
                 discount_pct = float(
                     ((Decimal(med) - Decimal(own)) / Decimal(med) * Decimal(100)).quantize(

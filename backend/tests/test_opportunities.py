@@ -197,7 +197,8 @@ def test_price_opportunities_for_cheap_listing_and_reached_alert(env):
     cheap = _listing(c, price=540_000, remaining_sessions=18)
 
     # 목표 가격 알림: 1회 60,000원 이하 → 지금 중앙값 50,000원이라 바로 도달
-    alert = c.post(
+    buyer = _guest()
+    alert = buyer.post(
         "/api/market/price-alerts",
         params={"as_of": AS_OF},
         json={
@@ -210,6 +211,9 @@ def test_price_opportunities_for_cheap_listing_and_reached_alert(env):
     )
     assert alert.status_code == 201, alert.text
 
+    # 판 사람에게는 자기 매물을 싸다고 권하지 않는다
+    assert all(x["listing_id"] != cheap["listing_id"] for x in _opps(c)["items"])
+    c = buyer
     body = _opps(c)
     prices = [x for x in body["items"] if x["kind"] == "price"]
     assert body["counts"]["price"] >= 2
@@ -240,3 +244,56 @@ def test_opportunities_empty_state(env):
     assert body["count"] == 0 and body["items"] == []
     assert body["counts"] == {"refund": 0, "transfer": 0, "price": 0}
     assert body["rules"]["transfer"] and body["note"]
+
+
+def _cheap_ids(client: TestClient) -> set[str]:
+    return {x["listing_id"] for x in _opps(client)["items"] if x["listing_id"]}
+
+
+def test_long_session_pass_or_expired_listing_is_not_called_cheap(env):
+    seller, buyer = _guest(), _guest()
+    for _ in range(3):
+        _listing(seller, remaining_sessions=10, expires_on="2027-02-01")
+    longer = _listing(seller, remaining_sessions=10, expires_on="2027-12-31")
+    cheap = _listing(seller, remaining_sessions=10, price=500_000, expires_on="2027-02-01")
+    assert _cheap_ids(buyer) == {cheap["listing_id"]}
+    assert longer["listing_id"] not in _cheap_ids(buyer)
+
+    # 등록한 뒤 기한이 지나면 싸도 권하지 않는다
+    r = buyer.get("/api/opportunities", params={"as_of": "2027-02-02"})
+    assert all(x["listing_id"] != cheap["listing_id"] for x in r.json()["items"])
+
+
+def test_transfer_is_not_suggested_for_pass_with_open_problem(env):
+    from app.schemas import Case, Decision, ReasonCode
+
+    c = _guest()
+    for pid in ("pass-closed", "pass-refund", "pass-fine"):
+        _pass(c, pid, used=5, total=20, expires_on="2027-01-20")
+    store = app.state.sessions.get(c.cookies.get(COOKIE))
+    at = datetime(2026, 12, 22, tzinfo=UTC)
+    store.cases["case-closed"] = Case(
+        case_id="case-closed",
+        pass_id="pass-closed",
+        notice_id="notice-1",
+        decision=Decision.ACTION,
+        reasons=[ReasonCode.STATUS_CLOSED_NO_NOTICE],
+        summary="조회상 폐업",
+        created_at=at,
+    )
+    store.put_doc(
+        "refund_check",
+        "case-refund",
+        {
+            "case_id": "case-refund",
+            "pass_id": "pass-refund",
+            "expected_refund_on": "2027-01-15",
+            "status": "partial",
+            "created_at": at.isoformat(),
+            "updated_at": at.isoformat(),
+            "expected_refund_amount": 300_000,
+            "received_amount": 100_000,
+            "remaining_amount": 200_000,
+        },
+    )
+    assert [x["pass_id"] for x in _opps(c)["items"] if x["kind"] == "transfer"] == ["pass-fine"]

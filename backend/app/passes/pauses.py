@@ -8,6 +8,8 @@
   그 날수만큼 만료일을 뒤로 민다. 겹치는 휴회는 409(pause_overlap).
 - 연장(extension): 이용 기간을 `days`만큼 늘린다.
 - 휴회를 예정일 전에 끝내면(early end) 남은 날수만큼 만료일을 되돌린다.
+- 시작 전인 휴회를 취소하면 미룬 날수를 모두 되돌린다.
+- 중도 종료한 휴회도 실제로 쉰 날은 남는다: 그 기간과 겹치는 휴회는 다시 기록할 수 없다.
 
 외부 발송·결제·유료 API 호출은 없다. 저장소 밖에서는 store의 doc 메서드만 쓴다.
 """
@@ -99,6 +101,11 @@ STATUS_LABEL = {
 KIND_LABEL = {"pause": "휴회", "extension": "연장"}
 
 
+def _credited_days(row: dict[str, Any]) -> int:
+    """만료일을 실제로 민 날수(중도 종료·취소로 되돌린 날은 뺀다)."""
+    return max(int(row.get("days") or 0) - int(row.get("returned_days") or 0), 0)
+
+
 def _view(row: dict[str, Any], today: date) -> dict[str, Any]:
     status = _status_of(row, today)
     start = as_date(row.get("starts_on"))
@@ -109,7 +116,11 @@ def _view(row: dict[str, Any], today: date) -> dict[str, Any]:
         "kind": row.get("kind"),
         "kind_label": KIND_LABEL.get(str(row.get("kind")), "휴회"),
         "status": status,
-        "status_label": STATUS_LABEL.get(status, status),
+        "status_label": (
+            "예정 취소됨"
+            if status == "canceled" and not row.get("ended_on")
+            else STATUS_LABEL.get(status, status)
+        ),
         "starts_on": start.isoformat() if start else None,
         "ends_on": end.isoformat() if end else None,
         "days": int(row.get("days") or 0),
@@ -152,9 +163,7 @@ def pause_state(store, pass_id: str, *, as_of: date | None = None) -> dict[str, 
         "scheduled": scheduled,
         "history": history,
         "count": len(views),
-        "pause_days_total": sum(
-            v["days"] for v in views if v["kind"] == "pause" and v["status"] != "canceled"
-        ),
+        "pause_days_total": sum(_credited_days(r) for r in rows if r.get("kind") == "pause"),
         "extension_days_total": sum(v["days"] for v in views if v["kind"] == "extension"),
         "expires_on": expires_on.isoformat() if expires_on else None,
         "rule": PAUSE_RULE,
@@ -220,11 +229,19 @@ def create_pause(
                 raise PauseError(
                     422, "invalid_period", f"휴회 기간은 1~{MAX_DAYS}일까지 적을 수 있어요"
                 )
+            if start > before:
+                raise PauseError(
+                    422,
+                    "pause_after_expiry",
+                    f"이 이용권은 {before.isoformat()}에 끝나요. 그 뒤에 시작하는 휴회는 "
+                    "기록할 수 없어요",
+                    {"expires_on": before.isoformat()},
+                )
             for row in _rows(store, pass_id):
-                if row.get("kind") != "pause" or _status_of(row, today) == "canceled":
-                    continue
+                if row.get("kind") != "pause" or _credited_days(row) == 0:
+                    continue  # 시작 전에 취소한 휴회는 쉰 날이 없다
                 o_start = as_date(row.get("starts_on"))
-                o_end = as_date(row.get("ends_on"))
+                o_end = as_date(row.get("ended_on") or row.get("ends_on"))
                 if o_start and o_end and _overlaps(start, end, o_start, o_end):
                     raise PauseError(
                         409,
@@ -285,7 +302,7 @@ def end_pause(
     as_of: date | None = None,
     at=None,
 ) -> dict[str, Any]:
-    """진행 중(또는 예정)인 휴회를 끝낸다. 남은 날수만큼 만료일을 되돌린다."""
+    """진행 중인 휴회를 끝내거나 예정된 휴회를 취소한다. 쉬지 않은 날만큼 만료일을 되돌린다."""
     today = as_date(as_of) or now().date()
     stamp = at or now()
     with store.lock:
@@ -304,12 +321,17 @@ def end_pause(
         start = as_date(row.get("starts_on"))
         end = as_date(row.get("ends_on"))
         assert start is not None and end is not None
-        stop = as_date(ended_on) or today
-        if stop < start:
-            raise PauseError(422, "invalid_ended_on", "끝낸 날은 휴회 시작일보다 먼저일 수 없어요")
-        if stop > end:
-            stop = end
-        returned = max((end - stop).days, 0)
+        if status == "scheduled":  # 시작도 안 했으니 전부 되돌린다
+            stop = None
+            returned = int(row.get("days") or 0)
+        else:
+            stop = as_date(ended_on) or today
+            if stop < start:
+                raise PauseError(
+                    422, "invalid_ended_on", "끝낸 날은 휴회 시작일보다 먼저일 수 없어요"
+                )
+            stop = min(stop, end)
+            returned = (end - stop).days
         cur_exp = p.contract.expires_on
         if cur_exp is None:
             raise PauseError(422, "expires_on_required", "만료일이 없는 이용권이에요")
@@ -321,7 +343,7 @@ def end_pause(
 
         new_pass = Pass.model_validate(merged)
         row.update(
-            ended_on=stop.isoformat(),
+            ended_on=stop.isoformat() if stop else None,
             canceled_at=_iso(stamp),
             returned_days=returned,
             expires_on_after=after.isoformat(),

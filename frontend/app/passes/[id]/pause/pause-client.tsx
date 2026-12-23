@@ -117,7 +117,9 @@ export function PauseClient({ id }: { id: string }) {
       setPass(out.pass as Pass);
       setState(out.state);
       setDone(
-        out.pause.returned_days > 0
+        !out.pause.ended_on
+          ? `예정된 휴회를 취소했어요. 미뤘던 ${out.pause.returned_days}일을 되돌려 만료일이 ${formatDate(out.pause.expires_on_after ?? current ?? "")}로 바뀌었어요.`
+          : out.pause.returned_days > 0
           ? `휴회를 오늘로 끝냈어요. 남은 ${out.pause.returned_days}일만큼 만료일을 되돌렸어요.`
           : `${pauseEnd ?? "예정일"}에 휴회가 끝난 것으로 기록했어요.`,
       );

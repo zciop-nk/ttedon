@@ -31,6 +31,13 @@ export function formatDateKo(iso: string | null | undefined): string {
   return `${Number(m[1])}년 ${Number(m[2])}월 ${Number(m[3])}일`;
 }
 
+/** 닫히는 시각. 하루 안에 닫히면 시각까지 적는다: "12월 23일 오후 3:20" */
+export function formatUntilKo(iso: string | null | undefined, now: number = Date.now()): string {
+  const at = iso ? new Date(iso) : null;
+  if (!at || Number.isNaN(at.getTime()) || at.getTime() - now > 24 * 60 * 60 * 1000) return formatDateKo(iso);
+  return at.toLocaleString("ko-KR", { month: "long", day: "numeric", hour: "numeric", minute: "2-digit", timeZone: "Asia/Seoul" });
+}
+
 /** 도장·꼬리표용 짧은 날짜: 2026-12-22 → "2026.12.22" */
 export function formatDateShort(iso: string | null | undefined): string {
   const full = formatDateKo(iso);

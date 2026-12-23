@@ -19,7 +19,7 @@ import { DelegateDraft, ReportPdf, SaveToAccount } from "./check-actions";
 import { checkHref, clearPendingClaim, readPendingClaim } from "@/lib/check-claim";
 import { checkFileProblem, readNote } from "@/lib/check-input";
 import { describeV2Error, V2ApiError, v2Api, type CheckListingInput, type CheckReader, type CheckView, type ShareLink, type V2ErrorInfo } from "@/lib/v2-api";
-import { formatDateKo } from "@/lib/v2-format";
+import { formatDateKo, formatUntilKo } from "@/lib/v2-format";
 
 const MAX_CHARS = 50_000;
 type Phase = "idle" | "analyzing" | "done";
@@ -292,6 +292,8 @@ export function CheckClient() {
   function onSaved(saved: CheckView) {
     setView(saved);
     setClaimError(null);
+    // 서버가 비회원 때 만든 링크도 만든 날부터 30일로 늘려 준다
+    setShare((s) => s && { ...s, ttl_days: 30, expires_at: new Date(Date.parse(s.created_at) + 30 * 24 * 60 * 60 * 1000).toISOString() });
     setNotice("점검 결과를 내 계정에 저장했어요.");
     window.history.replaceState(null, "", checkHref(saved.check_id));
   }
@@ -558,7 +560,10 @@ export function CheckClient() {
             {!share ? (
               <>
                 <p className="v2-p">
-                  개인정보를 가린 확인서 링크를 만들 수 있어요. 성명·전화·계좌·결제번호는 자동으로 지웠어요. 링크는 만든 날부터 30일 동안만 열려요.
+                  개인정보를 가린 확인서 링크를 만들 수 있어요. 성명·전화·계좌·결제번호는 자동으로 지웠어요.{" "}
+                  {view.storage === "account"
+                    ? "링크는 만든 날부터 30일 동안 열려요."
+                    : "로그인하지 않은 점검은 잠시만 보관해서 링크도 곧 닫혀요. 내 계정에 저장하면 30일 동안 열려요."}
                 </p>
                 {shareError && (
                   <div className="v2-notice v2-mt12" role="alert">
@@ -592,7 +597,7 @@ export function CheckClient() {
                 {copied === "copied" && <p className="v2-cap" role="status">공유 점검서 주소를 복사했어요.</p>}
                 {copied === "failed" && <p className="v2-cap" role="status">주소를 직접 선택해 복사해 주세요.</p>}
                 <p className="v2-cap">
-                  {formatDateKo(share.expires_at)}까지 열려요 · 지금까지 {share.views}회 조회 · 성명·전화·계좌·결제번호를 가린
+                  {formatUntilKo(share.expires_at)}까지 열려요 · 지금까지 {share.views}회 조회 · 성명·전화·계좌·결제번호를 가린
                   공개본이에요.
                 </p>
                 <Link className="v2-btn v2-btn--outline v2-btn--sm" href={share.path}>

@@ -16,6 +16,7 @@ Pillow를 못 쓰는 환경에서는 원본 bytes를 그대로 돌려주고 `sta
 from __future__ import annotations
 
 import io
+import threading
 from typing import Any
 
 DEFAULT_MAX_DIM = 2000
@@ -24,6 +25,10 @@ DEFAULT_EDGE_CUT_RATIO = 0.06
 
 # EXIF Orientation 태그
 _ORIENTATION_TAG = 0x0112
+
+
+# 큰 사진은 펼치면 수백 MB까지 쓴다. 작은 서버에서 한꺼번에 펼치지 않게 한다
+_DECODE_SLOTS = threading.BoundedSemaphore(2)
 
 
 def _pil():
@@ -93,6 +98,25 @@ def preprocess_image(
     max_dim: int = DEFAULT_MAX_DIM,
     blur_threshold: float = DEFAULT_BLUR_THRESHOLD,
     edge_cut_ratio: float = DEFAULT_EDGE_CUT_RATIO,
+) -> tuple[bytes, dict[str, Any]]:
+    """`_preprocess`와 같다. 동시에 두 장까지만 처리하고 나머지는 차례를 기다린다."""
+    with _DECODE_SLOTS:
+        return _preprocess(
+            data,
+            content_type,
+            max_dim=max_dim,
+            blur_threshold=blur_threshold,
+            edge_cut_ratio=edge_cut_ratio,
+        )
+
+
+def _preprocess(
+    data: bytes,
+    content_type: str,
+    *,
+    max_dim: int,
+    blur_threshold: float,
+    edge_cut_ratio: float,
 ) -> tuple[bytes, dict[str, Any]]:
     """(OCR에 넘길 이미지 bytes, 품질 정보)를 돌려준다.
 
