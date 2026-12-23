@@ -120,6 +120,10 @@ def test_counterparty_confirm_syncs_loan_state_and_is_idempotent(share_env):
     assert out["response"]["state_sync"]["loan_status"] == "active"
     event_id = out["response"]["state_sync"]["event_id"]
     assert isinstance(event_id, int) and event_id >= 1
+    # 소유자 화면이 '상대가 한 확인'과 '내가 한 확인'을 구분할 수 있게 사건 번호를 함께 준다
+    newest = owner.get(f"/api/loans/{loan_id}").json()["cases"][0]
+    assert newest["meta"]["kind"] == "confirmation"
+    assert out["response"]["state_sync"]["case_id"] == newest["case"]["case_id"]
 
     same = guest.post(f"/api/share/loan/{token}/respond", json=body)
     assert same.status_code == 200

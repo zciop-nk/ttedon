@@ -68,15 +68,16 @@
   padding: 0;
   list-style: none;
 }
-.v2 button,
-.v2 input,
-.v2 select,
-.v2 textarea {
+/* 우선순위를 낮춰 .v2-btn 같은 부품의 글자색·크기가 이 상속에 덮이지 않게 해요. */
+:where(.v2) button,
+:where(.v2) input,
+:where(.v2) select,
+:where(.v2) textarea {
   font: inherit;
   color: inherit;
   letter-spacing: inherit;
 }
-.v2 a {
+:where(.v2) a {
   color: inherit;
 }
 .v2 :is(a, button, input, select, textarea, summary, [tabindex]):focus-visible {

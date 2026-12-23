@@ -360,7 +360,8 @@ def respond_share(
             updated_loan = loan_service.get_loan(store, loan.loan_id)
             sync.update(
                 status="synced_confirmation",
-                case_id=((result or {}).get("case") or {}).get("case_id"),
+                # confirm()은 약속 보기 안에 사건을 한 겹 더 넣어 돌려준다
+                case_id=(((result or {}).get("case") or {}).get("case") or {}).get("case_id"),
             )
         else:
             sync["reason"] = "no_repayment_snapshot"

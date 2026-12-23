@@ -68,7 +68,7 @@
 | 23 | UI03-07 | 내 돈 /money | 미래 시뮬레이션 | `/money/simulate` | /twin (시뮬레이션) | 적용 | 30일·90일 손실·본전 주당 횟수 — 서버 /api/twin/simulate |
 | 24 | UI03-08 | 내 돈 /money | 대안 비교 | `/money/alternatives` | /twin (대안 비교 표) | 적용 | 계속·휴회·양도·환불 비교(예상) |
 | 25 | UI03-09 | 내 돈 /money | 차용 목록 | `/money/loans` | /loans | 토큰 | 차용 목록 |
-| 26 | UI03-10 | 내 돈 /money | 차용 상세 | `/money/loans/[id]` | /loans/[id] | 토큰 | 차용 상세·상환 기록·SSE 잔액 유지 |
+| 26 | UI03-10 | 내 돈 /money | 차용 상세 | `/money/loans/[id]` | /loans/[id] | 토큰 | 차용 상세·상환 기록·SSE 잔액 유지. 상대 확인 링크 만들기·닫기·답 보기, 상대방 화면은 `/r/loan/[token]`(104행 밖) |
 | 27 | UI03-11 | 내 돈 /money | 상환 | `/money/loans/[id]/repay` | /loans/[id] (상환 추가·되돌리기) | 토큰 | POST /repayments·/revoke 연결 유지 |
 | 28 | UI03-12 | 내 돈 /money | 환불 목록 | `/money/refunds` | /refunds | 적용 | 환불 달력 |
 | 29 | UI03-13 | 내 돈 /money | 환불 상세 | `/money/refunds/[id]` | /cases/[id]/refund | 토큰 | 환불 확인 화면 |
