@@ -99,7 +99,7 @@ export default function Home() {
       <TodayAction tone={first.tone} chip={first.chip} title={first.title} reason={first.reason} face={first.face} sticker="오늘은 이것만">
         <Link className="btn pri" href={first.href}>{first.action}</Link>
       </TodayAction>
-      <div className="hero-note"><TdIcon name="lock" /><span>승인하기 전에는 아무것도 보내지 않아요. 지금은 보내기 전 초안으로만 보관해요.</span></div>
+      <div className="hero-note"><TdIcon name="lock" /><span>지금은 보내기 전 초안으로만 보관해요. 승인한 뒤에만 보내요.</span></div>
       {rest.length > 0 && <section className="mt-12" aria-label="다른 할 일">
         <button type="button" className="rowlink more" aria-expanded={more} onClick={() => setMore(!more)}><span className="t"><b>다른 할 일 {rest.length}개</b></span><span className="e">{more ? "접기" : "펼치기"}</span></button>
         {more && rest.map(x => <RowLink key={x.key} href={x.href} chip={x.chip} tone={x.tone} title={x.title} end={x.meta} />)}

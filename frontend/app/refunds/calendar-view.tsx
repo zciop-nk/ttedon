@@ -12,7 +12,7 @@ import { Failed, Loading, useServer } from "@/components/td/state";
 import { Face, SCENE, man } from "@/components/td/ui";
 import { Sheet } from "@/components/ui";
 import { api, v15, wave, type LoanView } from "@/lib/api";
-import { KIND_LABEL, dayCell, moneyEvents, whenLabel, type MoneyEvent, type MoneyKind } from "@/lib/money-calendar";
+import { KIND_LABEL, PER_DAY, moneyEvents, whenLabel, type MoneyEvent, type MoneyKind } from "@/lib/money-calendar";
 import { calendarEntries, kstDay, ledgerSummary, monthGrid, shiftMonth } from "@/lib/refund-calendar";
 import { passTag, placeOf } from "@/lib/today";
 import type { Pass } from "@/lib/types";
@@ -71,7 +71,10 @@ export function RefundCalendar() {
       <div role="group" aria-label={`${cur.y}년 ${cur.m}월`}>{monthGrid(cur.y, cur.m).map((wk, i) => <div key={i} className={s.row}>
         {wk.map((d, j) => {
           if (!d) return <span key={j} className={s.day} />;
-          const all = byDay.get(d) ?? [], { show, more } = dayCell(all), isToday = d === today;
+          const all = byDay.get(d) ?? [], isToday = d === today;
+          // 같은 이름표가 여러 번 나오면(예: 이용권 둘 다 같은 날 할부) 한 번만 보여 주고 나머지는 '+n'으로 접어요.
+          const uniq = [...new Map(all.map((e) => [e.short, e])).values()];
+          const show = uniq.slice(0, PER_DAY), more = Math.max(0, all.length - show.length);
           const inner = <><span className={`${s.n} ${isToday ? s.today : ""} ${j === 0 ? s.sun : ""}`}>{isToday && <CrayonCircle />}<b>{Number(d.slice(8))}</b></span>
             {show.map((e) => <span key={e.key} className={`${s.tag} ${s[e.kind]} ${e.done ? s.over : ""}`}>{e.short}</span>)}
             {more > 0 && <span className={s.more}>+{more} 더 보기</span>}</>;
