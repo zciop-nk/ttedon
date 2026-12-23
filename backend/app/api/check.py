@@ -596,6 +596,7 @@ def _refresh_shares(request: Request, record: dict[str, Any]) -> None:
             if str(share.get("check_id") or "") != record["check_id"]:
                 continue
             share["report"] = check_service.build_share_report(record)
+            share["grant"] = check_service.share_grant(record)
             reg.save_share(share)
             check_service.invalidate_share_cache(str(share.get("token")))
     except Exception:  # noqa: BLE001 — 공유 갱신 실패가 해제 응답을 막지 않는다
@@ -613,10 +614,36 @@ def share_check(check_id: str, request: Request):
     record, error = _resolve_record(request, check_id)
     if error is not None:
         return error
+    paid_active, _access = _paid_access(request, record)
+    if not paid_active:
+        # 환불된 점검은 잠긴 리포트로 저장한다. 다시 결제하면 _refresh_shares가 연다
+        record = {**record, "paid": False}
     try:
         return check_service.create_share(record, _registry(request), now=now())
     except check_service.CheckError as e:
         return _err(e.status, e.code, e.detail)
+
+
+def _share_payment_active(request: Request, grant: dict[str, Any]) -> bool:
+    """공유 링크를 연 결제가 지금도 유효한지 본다. 확인하지 못하면 잠근다(fail-closed).
+
+    보는 사람은 결제자가 아니므로, 소유자는 요청 세션이 아니라 결제 기록에서 읽는다.
+    """
+    reg = _billing_registry(request)
+    if reg is None:
+        return False
+    try:
+        payment_id = str(grant["payment_id"])
+        payment = reg.get("payment", payment_id)
+        ent = billing_service.entitlement_status(
+            reg,
+            principal=str(payment["owner_principal"]),
+            payment_id=payment_id,
+            require_real=bool(grant.get("require_real")),
+        )
+    except Exception:  # noqa: BLE001 — 권한 확인 실패는 fail-closed
+        return False
+    return bool(ent.get("has_access"))
 
 
 @router.get("/r/{token}")
@@ -624,7 +651,11 @@ def public_share(token: str, request: Request):
     try:
         guest_cache = getattr(request.app.state, "guest_check_cache", None)
         view = check_service.get_share_view(
-            _registry(request), token, now=now(), guest_cache=guest_cache
+            _registry(request),
+            token,
+            now=now(),
+            guest_cache=guest_cache,
+            payment_active=lambda grant: _share_payment_active(request, grant),
         )
     except check_service.CheckError as e:
         resp = _err(e.status, e.code, e.detail)
@@ -691,11 +722,15 @@ def revoke_check_share(check_id: str, request: Request):
 
 @router.post("/check/{check_id}/goal-draft")
 def check_goal_draft(check_id: str, request: Request):
-    """점검 결과 → 맡길 일(목표)·요청서 초안 (B12 '이 일 맡기기' 연결). 멱등."""
+    """점검 결과 → 맡길 일(목표)·요청서 초안 (B12 '이 일 맡기기' 연결). 멱등.
+
+    잠긴 항목의 결론은 지금 유효한 유료 권한이 있을 때만 싣는다(환불되면 다시 잠김).
+    """
     record, error = _resolve_record(request, check_id)
     if error is not None:
         return error
-    out = check_ext.save_goal_draft(_registry(request), record)
+    paid_active, _access = _paid_access(request, record)
+    out = check_ext.save_goal_draft(_registry(request), record, paid=paid_active)
     return JSONResponse(out, status_code=201 if out.get("created") else 200)
 
 

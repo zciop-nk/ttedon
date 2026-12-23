@@ -449,6 +449,9 @@ def test_refunded_real_payment_revokes_access_and_blocks_unlock(checkout_env, mo
     pid, _paid = _pay_real(c, "refund-1")
     assert c.post(f"/api/check/{cid}/unlock", json={"payment_id": pid}).status_code == 200
 
+    token = c.post(f"/api/check/{cid}/share").json()["token"]
+    assert c.get(f"/api/r/{token}").json()["locked_count"] == 0
+
     # 부분 환불 → 실결제 게이트는 환불이 한 푼이라도 있으면 열람을 차단한다
     partial = c.post(
         f"/api/billing/payments/{pid}/pg-cancel",
@@ -461,6 +464,7 @@ def test_refunded_real_payment_revokes_access_and_blocks_unlock(checkout_env, mo
     assert view["paid"] is False and view["access"]["revoked"] is True
     assert view["access"]["reason"] == "payment_refunded"
     assert view["locked_count"] == 4 and view["summary"]["overall"] == "red"
+    assert c.get(f"/api/r/{token}").json()["locked_count"] == 4  # 공유 링크도 같이 잠긴다
     blocked = c.post(f"/api/check/{cid}/unlock", json={"payment_id": pid})
     assert blocked.status_code == 402 and blocked.json()["reason"] == "payment_refunded"
 

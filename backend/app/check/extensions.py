@@ -31,6 +31,7 @@ from .store import (
 FUNNEL_STAGES = ("click", "free", "paid")
 STAGE_LABEL = {"click": "공유 링크 유입", "free": "무료 미리보기 확인", "paid": "유료 잠금해제"}
 EXPERIMENT_VARIANTS = ("A", "B")
+LOCKED_NOTE = "잠금 해제 후 확인할 수 있어요"
 
 # 항목이 5개보다 적을 때 채우는 표준 점검 질문 (점검 항목과 겹치지 않는 것만 쓴다)
 _STANDARD_QUESTIONS = (
@@ -69,12 +70,15 @@ def _h(*parts: str) -> str:
 # ---------------------------------------------------------------- 유료 리포트 질문 5개
 
 
-def report_questions(record: dict[str, Any]) -> list[dict[str, Any]]:
-    """점검 결과에서 결정형 질문 5개. 항목 순서를 따르고, 모자라면 표준 질문으로 채운다."""
+def report_questions(record: dict[str, Any], *, paid: bool) -> list[dict[str, Any]]:
+    """점검 결과에서 결정형 질문 5개. 항목 순서를 따르고, 모자라면 표준 질문으로 채운다.
+
+    미결제·환불이면 첫 항목만 이유(점검 요약)를 싣고, 잠긴 항목은 질문과 라벨만 준다.
+    """
     items = record.get("items") or []
     out: list[dict[str, Any]] = []
     seen: set[str] = set()
-    for it in items:
+    for i, it in enumerate(items):
         if len(out) >= 5:
             break
         label = str(it.get("label") or "").strip()
@@ -85,7 +89,11 @@ def report_questions(record: dict[str, Any]) -> list[dict[str, Any]]:
             {
                 "id": f"q_{it.get('id') or len(out) + 1}",
                 "question": f"'{label}' 항목이 내 계약서에 적힌 그대로인지 확인했나요?",
-                "why": str(it.get("summary") or it.get("headline") or "점검에서 확인한 항목이에요"),
+                "why": (
+                    str(it.get("summary") or it.get("headline") or "점검에서 확인한 항목이에요")
+                    if paid or i == 0
+                    else LOCKED_NOTE
+                ),
                 "related_item_id": it.get("id"),
                 "source": "check_item",
             }
@@ -369,7 +377,10 @@ def experiment_metrics(registry, experiment: str) -> dict[str, Any]:
 
 
 def build_goal_draft(record: dict[str, Any]) -> dict[str, Any]:
-    """점검 결과를 '맡길 일(목표)'과 요청서 초안으로 바꾼다. 결정형·원문 없음."""
+    """점검 결과를 '맡길 일(목표)'과 요청서 초안으로 바꾼다. 결정형·원문 없음.
+
+    모든 항목의 결론을 담은 저장용 전체본이다. 응답에는 ``goal_draft_view``를 거쳐 내보낸다.
+    """
     check_id = record["check_id"]
     items = record.get("items") or []
     summary = record.get("summary") or {}
@@ -423,14 +434,32 @@ def build_goal_draft(record: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def save_goal_draft(registry, record: dict[str, Any]) -> dict[str, Any]:
-    """점검 1건당 초안 1개(멱등). 이미 있으면 같은 초안을 돌려준다."""
-    draft = build_goal_draft(record)
+def goal_draft_view(draft: dict[str, Any], *, paid: bool) -> dict[str, Any]:
+    """저장된 초안을 지금 권한에 맞춰 보여 준다. 저장본은 바꾸지 않는다.
+
+    미결제·환불이면 ``public_view``와 같게 첫 항목만 설명을 주고, 나머지는 라벨(제목)만 남긴다.
+    """
+    view = copy.deepcopy(draft)
+    for i, step in enumerate(view["goal"]["steps"]):
+        locked = not paid and i > 0
+        step["locked"] = locked
+        if locked:
+            step["detail"] = None
+    return view
+
+
+def save_goal_draft(registry, record: dict[str, Any], *, paid: bool) -> dict[str, Any]:
+    """점검 1건당 초안 1개(멱등). 이미 있으면 같은 초안을 돌려준다.
+
+    저장은 전체본으로 하고 응답만 ``paid``(지금 유효한 유료 권한)로 가린다. 그래서 결제 전에
+    만든 초안도 결제 뒤에는 열리고, 환불되면 다시 잠긴다.
+    """
     existing = registry.get_kv(COLLECTION_GOAL_DRAFT, record["check_id"])
     if existing is not None:
-        return {**copy.deepcopy(existing), "created": False, "duplicate": True}
+        return {**goal_draft_view(existing, paid=paid), "created": False, "duplicate": True}
+    draft = build_goal_draft(record)
     registry.put_kv(COLLECTION_GOAL_DRAFT, record["check_id"], draft)
-    return {**draft, "created": True, "duplicate": False}
+    return {**goal_draft_view(draft, paid=paid), "created": True, "duplicate": False}
 
 
 __all__ = [
@@ -442,6 +471,7 @@ __all__ = [
     "experiment_metrics",
     "funnel_summary",
     "get_or_assign",
+    "goal_draft_view",
     "record_conversion",
     "record_exposure",
     "record_funnel_event",
