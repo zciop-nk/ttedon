@@ -1165,7 +1165,7 @@ function parseBillingPlans(data: unknown): BillingPlans {
   };
 }
 
-function parseBillingPayment(v: unknown): BillingPayment {
+function parseBillingPaymentRow(v: unknown): BillingPayment {
   if (!isObj(v) || typeof v.payment_id !== "string" || typeof v.amount_krw !== "number") invalid("결제 내역");
   return {
     payment_id: v.payment_id,
@@ -1191,7 +1191,7 @@ function parseBillingPayment(v: unknown): BillingPayment {
 
 function parseBillingPaymentList(data: unknown): BillingPaymentList {
   if (!isObj(data) || !Array.isArray(data.payments)) invalid("결제 내역");
-  const payments = data.payments.map(parseBillingPayment);
+  const payments = data.payments.map(parseBillingPaymentRow);
   return {
     count: typeof data.count === "number" ? data.count : payments.length,
     payments,
