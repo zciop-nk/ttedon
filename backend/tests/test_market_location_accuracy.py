@@ -94,6 +94,7 @@ def test_listing_location_is_rounded_and_radius_search_returns_nearest_first(mar
         seller.get("/api/market/listings", params={"lat": 37.457, "lng": 126.895, "radius_km": 3})
     )
     assert close["location_filtered"] is True
+    assert close["without_location_count"] == 1
     assert close["location"]["radius_km"] == 3.0
     assert [i["listing_id"] for i in close["items"]] == [near["listing_id"]]
     assert close["items"][0]["distance_km"] <= 1.0  # ~1km 격자 반올림 오차 포함

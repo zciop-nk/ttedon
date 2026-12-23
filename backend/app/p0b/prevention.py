@@ -279,7 +279,14 @@ def build_checklist(
     }
     if biz_status and biz_status.get("ok") is True and biz_status.get("status"):
         status = str(biz_status["status"])
-        out["biz_status_label"] = _BIZ_LABEL.get(status, status)
+        demo = biz_status.get("source") == "fake"
+        label = _BIZ_LABEL.get(status, status)
+        if demo:  # 연습용 명부는 실제 조회가 아니다
+            label = "확인하지 못했어요" if status == "unregistered" else f"연습용 조회 · {label}"
+        out["biz_status_label"] = label
+        if demo and status == "unregistered":
+            out["warning"] = None
+            return out
         out["warning"] = (
             f"조회상 '{out['biz_status_label']}' 상태예요 — 결제 전에 사업자에게 직접 확인해 주세요"
             if status != "active"

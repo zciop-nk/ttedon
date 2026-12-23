@@ -5,10 +5,17 @@ export type ListingForm = {
   industry: string; region: string; district: string; business: string; branch: string;
   remaining: string; total: string; price: string; original: string; expires: string; fee: string;
   description: string; publish: boolean;
+  /** 시설의 대략 위치. 판매자가 버튼을 눌렀을 때만 채운다 */
+  spot: { lat: number; lng: number } | null;
 };
 
+/** 정확한 위치를 보내지 않도록 기기에서 먼저 약 1km 격자로 줄인다. */
+export function coarseSpot(lat: number, lng: number): { lat: number; lng: number } {
+  return { lat: Number(lat.toFixed(2)), lng: Number(lng.toFixed(2)) };
+}
+
 export const EMPTY_LISTING: ListingForm = {
-  industry: "", region: "", district: "", business: "", branch: "", remaining: "", total: "", price: "", original: "", expires: "", fee: "", description: "", publish: false,
+  industry: "", region: "", district: "", business: "", branch: "", remaining: "", total: "", price: "", original: "", expires: "", fee: "", description: "", publish: false, spot: null,
 };
 
 const MAX_WON = 1_000_000_000;
@@ -41,6 +48,7 @@ export function listingInput(f: ListingForm, today: string): { body: ListingInpu
       transfer_fee_known: fee !== undefined,
       description: text(f.description),
       publish_consent: f.publish,
+      ...(f.spot ? coarseSpot(f.spot.lat, f.spot.lng) : {}),
     },
   };
 }

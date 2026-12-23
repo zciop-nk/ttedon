@@ -203,27 +203,23 @@ export function CheckClient() {
     }
   }
 
-  /** 매물에서 빠진 칸을 사용자가 채워 다시 점검한다. 적은 글·고른 파일은 그대로 쓴다. */
+  /** 매물에서 빠진 칸을 같은 점검에 채운다. 입력칸의 글이 바뀌었거나 저장된 점검을 다시 연 경우에도 된다. */
   async function recheckListing(input: CheckListingInput) {
-    if (inFlight.current) return;
+    if (inFlight.current || !view) return;
     setRecheckError("");
     setNotice("");
     const controller = new AbortController();
     inFlight.current = controller;
     setRechecking(true);
     try {
-      const result =
-        mode === "file" && file
-          ? await v2Api.analyzeCheckFile(file, { mask_pii: maskPii, consentExternal: consent, listing: input }, { signal: controller.signal })
-          : await v2Api.analyzeCheck({ text, mask_pii: maskPii, listing: input }, { signal: controller.signal });
+      const result = await v2Api.fillCheckListing(view.check_id, input, { signal: controller.signal });
       if (controller.signal.aborted) return;
       setView(result);
-      setPhase("done");
-      setNotice("채운 값으로 다시 점검했어요.");
-      requestAnimationFrame(() => resultRef.current?.focus({ preventScroll: false }));
+      setNotice("채운 값을 점검 결과에 넣었어요.");
     } catch (err) {
       if (controller.signal.aborted) return;
-      setRecheckError(describeV2Error(err).detail || describeV2Error(err).title);
+      const info = describeV2Error(err);
+      setRecheckError(info.detail || info.title);
     } finally {
       if (inFlight.current === controller) inFlight.current = null;
       if (!controller.signal.aborted) setRechecking(false);
@@ -497,7 +493,7 @@ export function CheckClient() {
             <>
               {recheckError && (
                 <div className="v2-notice v2-mt12" role="alert">
-                  <b>다시 점검하지 못했어요</b>
+                  <b>채운 값을 넣지 못했어요</b>
                   <span>{recheckError}</span>
                 </div>
               )}

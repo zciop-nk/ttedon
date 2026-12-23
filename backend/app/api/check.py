@@ -42,6 +42,7 @@ from app.billing import refund_rules
 from app.billing import service as billing_service
 from app.billing.providers import provider_readiness
 from app.check import extensions as check_ext
+from app.check import listing as check_listing
 from app.check import service as check_service
 from app.check.limiter import CheckAnalyzeRateLimiter, RateLimitDecision
 from app.check.store import GUEST_ACCESS_COOKIE, CheckRegistry, GuestCheckCache
@@ -613,6 +614,25 @@ def _mark_payment_unlocked(
         content_id=str(record["check_id"]),
     )
     return updated
+
+
+@router.post("/check/{check_id}/listing")
+def fill_check_listing(check_id: str, body: CheckListingIn, request: Request):
+    """매물에서 빠진 칸(업체·금액·남은 이용)을 같은 점검에 채운다.
+
+    원문은 저장하지 않으므로 다시 읽지 않는다. 점검 번호·결제·공유 링크·먼저 채운 칸은 그대로다.
+    """
+
+    def fill(record: dict[str, Any]) -> dict[str, Any]:
+        listing = check_listing.apply_overrides(
+            record.get("listing") or {}, body.model_dump(), clean=check_service.mask_public_text
+        )
+        return {**record, "listing": listing}
+
+    record, error = _mutate_record(request, check_id, fill)
+    if error is not None:
+        return error
+    return _account_view(request, record)
 
 
 @router.post("/check/{check_id}/unlock")

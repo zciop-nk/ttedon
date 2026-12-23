@@ -94,3 +94,30 @@ def test_badge_is_read_only_and_404_for_unknown_pass(client, fake_status):
 
     missing = client.get("/api/passes/no-such-pass/business-status")
     assert missing.status_code == 404
+
+
+def test_practice_registry_never_speaks_as_tax_office(client, fake_status):
+    for pid, no in (("a", "000-00-00001"), ("b", "123-45-67890"), ("c", "000-00-00009")):
+        _pass(client, f"pass-demo-{pid}", no)
+        body = client.get(f"/api/passes/pass-demo-{pid}/business-status").json()
+        assert body["live_lookup"] is False
+        for said in (body["message"], body["label"], body["verdict"]["message"]):
+            assert "국세청 기준" not in said and "국세청에 없는" not in said
+    assert client.get("/api/passes/pass-demo-b/business-status").json()["label"] == (
+        "확인하지 못했어요"
+    )
+
+
+def test_real_lookup_still_names_tax_office(client, monkeypatch):
+    from app.bizstatus.lookup import BizStatus, StatusLookup
+
+    class Real:
+        source = "nts"
+
+        def lookup(self, no):
+            return StatusLookup(biz_reg_no=no, ok=True, status=BizStatus.ACTIVE, source="nts")
+
+    monkeypatch.setitem(app.state._state, "status_provider", Real())
+    _pass(client, "pass-real", "000-00-00001")
+    body = client.get("/api/passes/pass-real/business-status").json()
+    assert body["live_lookup"] is True and "국세청 기준" in body["message"]

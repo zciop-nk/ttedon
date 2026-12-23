@@ -14,6 +14,7 @@ import { Sticker } from "@/components/td/v41";
 import {
   describeV2Error,
   v2Api,
+  type MarketList,
   type MarketListing,
   type MarketMatch,
   type MarketPrices,
@@ -291,7 +292,7 @@ export function MarketClient() {
         )}
 
         {readyData !== null && tab === "listings" && (
-          <ListingsView data={readyData as { items: MarketListing[]; count: number; as_of?: string | null }} />
+          <ListingsView data={readyData as MarketList<MarketListing>} nearbyKm={geoRadius} onShowAll={clearNearby} />
         )}
         {readyData !== null && tab === "prices" && <PricesView data={readyData as MarketPrices} />}
         {readyData !== null && tab === "matches" && (
@@ -316,7 +317,8 @@ export function MarketClient() {
 
 /* ───────────────────────── 매물 보기 ───────────────────────── */
 
-function ListingsView({ data }: { data: { items: MarketListing[]; count: number; as_of?: string | null } }) {
+function ListingsView({ data, nearbyKm, onShowAll }: { data: MarketList<MarketListing>; nearbyKm: number | null; onShowAll: () => void }) {
+  const hidden = nearbyKm !== null ? data.without_location_count ?? 0 : 0;
   const empty = data.count === 0 || data.items.length === 0;
   return (
     <section aria-label="넘겨요">
@@ -324,7 +326,18 @@ function ListingsView({ data }: { data: { items: MarketListing[]; count: number;
         <SignalBadge level={empty ? "neutral" : "green"} label={empty ? "데이터 수집 중" : `넘겨요 ${data.count}건`} />
         {data.as_of && <span className="v2-cap">기준일 {formatDateKo(data.as_of)}</span>}
       </div>
-      {empty ? (
+      {hidden > 0 && (
+        <p className="v2-p v2-mt8">
+          위치를 적지 않은 매물 {hidden}건은 거리를 알 수 없어 빠졌어요.
+          <button type="button" className="v2-linkbtn v2-ml8" onClick={onShowAll}>위치 없이 모두 보기</button>
+        </p>
+      )}
+      {empty && nearbyKm !== null ? (
+        <div className="v2-state">
+          <h2>{nearbyKm}km 안에서 찾은 매물이 없어요</h2>
+          <p>반경을 넓히거나 지역 이름으로 찾아 보세요.</p>
+        </div>
+      ) : empty ? (
         <div className="v2-state">
           <h2>이 동네에는 아직 넘길 이용권이 없어요</h2>
           <p>모인 매물이 0건이에요. 데이터 수집 중이라 없는 매물을 채워 보여 드리지 않아요. 구하는 조건을 남겨 두면 조건이 맞을 때 알려 드려요.</p>

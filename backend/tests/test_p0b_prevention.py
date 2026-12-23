@@ -113,7 +113,10 @@ def test_prepay_checklist_adds_conditional_items_and_biz_status(client):
     for always in ("refund_clause", "identity", "biz_status", "guarantee", "period", "receipt"):
         assert always in ids
     assert "installment" in ids and "large_amount" in ids
-    assert c["biz_status"]["ok"] is True and c["biz_status_label"] == "계속사업(정상 영업)"
+    assert (
+        c["biz_status"]["ok"] is True
+        and c["biz_status_label"] == "연습용 조회 · 계속사업(정상 영업)"
+    )
     assert c["warning"] is None and c["count"] == len(c["items"])
 
     # 폐업으로 조회되는 가상 번호는 가장 앞에 경고 항목이 붙는다

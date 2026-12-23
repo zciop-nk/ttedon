@@ -31,18 +31,17 @@ export function ListingCheckClient() {
   const trimmed = text.trim();
   const tooLong = text.length > MAX_CHARS;
 
-  /** 빠진 매물 칸을 채워 같은 글로 다시 점검한다. */
+  /** 빠진 매물 칸을 같은 점검에 채운다. */
   async function recheckListing(input: CheckListingInput) {
-    if (inFlight.current) return;
+    if (inFlight.current || !view) return;
     setRecheckError("");
     const controller = new AbortController();
     inFlight.current = controller;
     setRechecking(true);
     try {
-      const out = await v2Api.analyzeCheck({ text: `[${kind} 양도 매물]\n${text}`, mask_pii: maskPii, listing: input }, { signal: controller.signal });
+      const out = await v2Api.fillCheckListing(view.check_id, input, { signal: controller.signal });
       if (controller.signal.aborted) return;
       setView(out);
-      requestAnimationFrame(() => resultRef.current?.focus());
     } catch (err) {
       if (controller.signal.aborted) return;
       const info = describeV2Error(err);
@@ -173,7 +172,7 @@ export function ListingCheckClient() {
             <>
               {recheckError && (
                 <div className="v2-notice v2-mt12" role="alert">
-                  <b>다시 점검하지 못했어요</b>
+                  <b>채운 값을 넣지 못했어요</b>
                   <span>{recheckError}</span>
                 </div>
               )}

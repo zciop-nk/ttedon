@@ -676,6 +676,7 @@ def list_listings(
             )
     rows = [body for _id, _v, body in store.list_docs(LISTING)]
     scored_out: list[tuple[float | None, dict[str, Any]]] = []
+    without_location = 0
     for row in rows:
         if status_filter is not None and (row.get("status") or STATUS_DRAFT) != status_filter:
             continue
@@ -704,6 +705,7 @@ def list_listings(
         if location_search:
             r_lat, r_lng = row.get("approx_lat"), row.get("approx_lng")
             if r_lat is None or r_lng is None:
+                without_location += 1
                 continue  # 대략 위치가 없는 매물은 반경 검색에서 뺀다(위치를 지어내지 않음)
             distance = _haversine_km(float(lat), float(lng), float(r_lat), float(r_lng))
             if distance > radius:
@@ -730,6 +732,7 @@ def list_listings(
         "count": len(out),
         "as_of": as_of_d.isoformat(),
         "location_filtered": location_search,
+        "without_location_count": without_location if location_search else None,
         "location": (
             {
                 "lat": round(float(lat), 4),

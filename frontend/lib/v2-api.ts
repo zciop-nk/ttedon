@@ -563,6 +563,9 @@ export type ListingInput = {
   transfer_fee_known?: boolean;
   description?: string;
   publish_consent: boolean;
+  /** 시설의 대략 위치(소수 둘째 자리, 약 1km). 둘 다 보내거나 둘 다 비운다 */
+  lat?: number;
+  lng?: number;
 };
 
 export type DealRole = "seller" | "buyer";
@@ -746,6 +749,8 @@ export type MarketList<T> = {
   as_of?: string | null;
   max_score?: number;
   method?: string | null;
+  /** 반경 검색 때 위치가 없어 빠진 매물 수 */
+  without_location_count?: number | null;
 };
 
 export type MarketQuery = {
@@ -2879,6 +2884,9 @@ export function createV2Api(options: V2ClientOptions = {}) {
       request<CheckReader>("/api/ocr/capability", { signal: opts.signal }, parseCheckReader),
     getCheck: (checkId: string, opts: { signal?: AbortSignal } = {}) =>
       request<CheckView>(`/api/check/${encodeURIComponent(checkId)}`, { signal: opts.signal }, parseCheckView),
+    /** 매물에서 빠진 칸을 같은 점검에 채운다. 점검 번호·결제·공유 링크는 그대로다. */
+    fillCheckListing: (checkId: string, listing: CheckListingInput, opts: { signal?: AbortSignal } = {}) =>
+      request<CheckView>(`/api/check/${encodeURIComponent(checkId)}/listing`, { method: "POST", body: listing, signal: opts.signal }, parseCheckView),
     shareCheck: (checkId: string, opts: { signal?: AbortSignal } = {}) =>
       request<ShareLink>(`/api/check/${encodeURIComponent(checkId)}/share`, { method: "POST", signal: opts.signal }, parseShareLink),
     getSharedReport: (token: string, opts: { signal?: AbortSignal } = {}) =>
@@ -3023,7 +3031,7 @@ export function createV2Api(options: V2ClientOptions = {}) {
         },
         (data) => {
           const { items: rows, meta: m } = parseItems(data, "매물", parseListing);
-          return { items: rows, count: typeof m.count === "number" ? m.count : rows.length, as_of: optStr(m.as_of) };
+          return { items: rows, count: typeof m.count === "number" ? m.count : rows.length, as_of: optStr(m.as_of), without_location_count: optNum(m.without_location_count) };
         },
       ),
     listWanted: (query: MarketQuery = {}, opts: { signal?: AbortSignal } = {}) =>

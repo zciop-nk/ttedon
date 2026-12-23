@@ -207,7 +207,7 @@ export default function PrivacyPage() {
                 가리거나(마스킹) 저장하지 않습니다.
               </li>
               <li>
-                <strong>대략 위치</strong>(선택): 매물 위치를 입력한 경우 위도·경도를 소수 둘째 자리(약 1km 격자)로
+                <strong>대략 위치</strong>(선택): 매물을 올릴 때 &ldquo;지금 시설에 있어요&rdquo;를 누른 경우 위도·경도를 소수 둘째 자리(약 1km 격자)로
                 반올림해 저장합니다. 정확한 주소는 받지 않습니다.
               </li>
               <li>
