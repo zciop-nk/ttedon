@@ -19,6 +19,7 @@ from app.schemas.common import Citation
 from .evidence_gate import DEFAULT_POLICY, EvidencePolicy
 from .index import build_index, openai_embedder_from_env
 from .ingest import chunk_corpus, load_corpus
+from .reranker import LocalLexicalReranker
 from .search import HybridSearcher
 
 GROUNDING_FIELDS = ("id", "text", "document_id", "version", "effective_from")
@@ -28,9 +29,19 @@ _lock = threading.Lock()
 _default: HybridSearcher | None = None
 
 
-def build_searcher(root: Path | None = None, *, embedder="env", settings=None) -> HybridSearcher:
+def build_searcher(
+    root: Path | None = None,
+    *,
+    embedder="env",
+    settings=None,
+    rerank: bool = True,
+) -> HybridSearcher:
     """코퍼스 폴더 → 검색기. ``embedder="env"``면 OPENAI_API_KEY가 있을 때만 Dense를 켠다.
-    ``embedder=None``이면 BM25만. 그 밖의 값은 LangChain Embeddings로 보고 그대로 쓴다."""
+    ``embedder=None``이면 BM25만. 그 밖의 값은 LangChain Embeddings로 보고 그대로 쓴다.
+
+    ``rerank=True``(기본)면 검색 점수가 아니라 로컬 어휘 리랭커(유료 API 0원,
+    ``app.rag.reranker.LocalLexicalReranker``)로 상위 후보를 다시 정렬한다. 끄려면 ``rerank=False``.
+    """
     if settings is None:
         from app.config import get_settings
 
@@ -45,7 +56,8 @@ def build_searcher(root: Path | None = None, *, embedder="env", settings=None) -
     else:
         index = build_index(chunks, embedder=embedder, embedder_reason="")
     index.meta["root"] = str(root)
-    return HybridSearcher(index)
+    reranker = LocalLexicalReranker(index) if rerank else None
+    return HybridSearcher(index, reranker=reranker)
 
 
 def get_default_searcher() -> HybridSearcher:

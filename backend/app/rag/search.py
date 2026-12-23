@@ -1,4 +1,4 @@
-"""검색: BM25 / Dense / Hybrid(RRF) + 필터(kinds · applies_to · as_of).
+"""검색: BM25 / Dense / Hybrid(RRF) + 필터(kinds · applies_to · as_of) + 선택 로컬 리랭킹.
 
 필터를 먼저 적용하고 그 안에서 순위를 매긴다
 (효력 없는 조항이 상위를 차지해 k개를 다 먹는 일이 없게).
@@ -7,6 +7,10 @@
     {"id", "text", "document_id", "article", "title", "kind", "version", "effective_from",
      "effective_until", "repealed", "url", "claims", "applies_to", "score", "rank"}
 → PR #20 ``from_search_results``와 ``common.Citation``으로 바로 바뀐다 (tools.py).
+
+리랭커(``reranker``)를 붙이면 후보(최대 candidate_pool개)를 재정렬한 뒤 상위 k개를 고르고,
+그 행들에는 정렬에 쓴 ``rerank_score``가 붙는다. ``score``는 1차 검색 점수 그대로다
+(근거 게이트 하한이 그 눈금을 쓴다).
 """
 
 from collections.abc import Iterable, Sequence
@@ -19,6 +23,7 @@ from .evidence_gate import EvidencePolicy, gate_rows, note_for
 from .index import RuleIndex
 from .ingest import Chunk
 from .query_expand import expand_query
+from .reranker import Reranker
 
 Mode = Literal["bm25", "dense", "hybrid"]
 MODES = ("bm25", "dense", "hybrid")
@@ -159,9 +164,16 @@ def to_row(c: Chunk, score: float, rank: int) -> dict:
 
 
 class HybridSearcher:
-    def __init__(self, index: RuleIndex, *, candidate_pool: int = 30):
+    def __init__(
+        self,
+        index: RuleIndex,
+        *,
+        candidate_pool: int = 30,
+        reranker: Reranker | None = None,
+    ):
         self.index = index
         self.candidate_pool = candidate_pool
+        self.reranker = reranker
 
     def candidates(self, *, as_of: date, kinds=None, applies_to=None) -> set[str]:
         k, a = _as_set(kinds), _as_set(applies_to)
@@ -231,10 +243,14 @@ class HybridSearcher:
                 weights=(HYBRID_BM25_WEIGHT, 1.0),
             )
 
-        rows = [
-            to_row(self.index.chunks[cid], score, r)
-            for r, (cid, score) in enumerate(ranked[:k], start=1)
-        ]
+        rows: list[dict] = []
+        if self.reranker is not None and ranked:
+            rows = self._rerank_rows(bm25_query if used != "dense" else query, ranked, k, notes)
+        else:
+            rows = [
+                to_row(self.index.chunks[cid], score, r)
+                for r, (cid, score) in enumerate(ranked[:k], start=1)
+            ]
         gate: dict | None = None
         if evidence_policy is not None:
             rows, gate = gate_rows(
@@ -246,6 +262,44 @@ class HybridSearcher:
         if not rows and gate is None:
             notes.append("조건에 맞는 조항 없음 (필터·시점을 확인)")
         return SearchResponse(rows, mode, used, day.isoformat(), dense_ok, notes, gate)
+
+    def _rerank_rows(
+        self,
+        query: str,
+        ranked: Sequence[tuple[str, float]],
+        k: int,
+        notes: list[str],
+    ) -> list[dict]:
+        """1차 후보(최대 candidate_pool개)를 리랭커로 다시 정렬해 상위 k행을 만든다.
+
+        리랭커가 실패하면 검색을 깨지 않고 1차 순서를 그대로 쓴다(사유는 notes에 남김).
+        리랭커가 일부만 돌려주면 빠진 후보는 원래 순서대로 뒤에 붙인다.
+        """
+        candidates = [
+            to_row(self.index.chunks[cid], score, r)
+            for r, (cid, score) in enumerate(ranked, start=1)
+        ]
+        try:
+            order = list(self.reranker.rerank(query, candidates))
+        except Exception as e:  # noqa: BLE001 — 리랭커 장애가 검색 자체를 막지 않는다
+            notes.append(f"리랭킹 실패 ({type(e).__name__}) — 1차 검색 순서 유지")
+            return candidates[:k]
+        ordered: list[tuple[int, float]] = []
+        seen: set[int] = set()
+        for item in order:
+            try:
+                idx, rscore = int(item[0]), float(item[1])
+            except (TypeError, ValueError, IndexError):
+                continue
+            if 0 <= idx < len(candidates) and idx not in seen:
+                seen.add(idx)
+                ordered.append((idx, rscore))
+        ordered.extend((i, 0.0) for i in range(len(candidates)) if i not in seen)
+        rows: list[dict] = []
+        for new_rank, (idx, rscore) in enumerate(ordered[:k], start=1):
+            row = {**candidates[idx], "rank": new_rank, "rerank_score": round(rscore, 6)}
+            rows.append(row)
+        return rows
 
     def read(self, article_id: str, *, as_of: date | str | None = None) -> dict:
         """조항 원문 읽기. 청크 ID(예: "x#p2")나 원래 조항 ID(나뉜 청크 전부) 모두 받는다.
