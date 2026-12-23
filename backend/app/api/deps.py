@@ -3,6 +3,7 @@ from typing import Annotated
 from fastapi import Depends, HTTPException, Request
 
 from app.approval.store import InMemoryStore
+from app.ingest.store import IngestRegistry
 from app.market.registry import MarketRegistry, MarketStore
 from app.session import COOKIE
 from app.share.store import LoanShareRegistry
@@ -46,6 +47,15 @@ def share_registry(request: Request) -> LoanShareRegistry:
     if reg is None:
         pool = getattr(request.app.state.sessions, "pool", None)
         reg = request.app.state.share_registry = LoanShareRegistry(pool)
+    return reg
+
+
+def ingest_registry(request: Request) -> IngestRegistry:
+    """자동 수집(수신 토큰·이벤트·타임라인) 저장소. 없으면 세션과 같은 pool로 만든다."""
+    reg = getattr(request.app.state, "ingest_registry", None)
+    if reg is None:
+        pool = getattr(request.app.state.sessions, "pool", None)
+        reg = request.app.state.ingest_registry = IngestRegistry(pool)
     return reg
 
 
