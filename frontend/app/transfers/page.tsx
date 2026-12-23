@@ -36,7 +36,7 @@ export default function Page() {
 
 function Conversation() {
   const pass = useSearchParams().get("pass");
-  return <ProductShell title="이용권 양도·양수" current="/passes" back="/passes">
+  return <ProductShell title="이용권 넘기기·받기" current="/passes" back="/passes">
     <Guide key={pass} pass={pass} />
   </ProductShell>;
 }
@@ -86,9 +86,9 @@ function Guide({pass}:{pass:string|null}) {
       ],
       {id:"remaining",title:"몇 회가 남았나요?",type:"number",hint:"횟수 제한이 없다면 기간권을 선택해 주세요."},
       {id:"expiry",title:"언제까지 쓸 수 있나요?",type:"date"},
-      {id:"biz",title:"센터 사업자등록번호를 아시나요?",type:"tel",hint:"사업자 상태를 조회할 때만 써요. 휴대폰 번호 대신 사업자등록번호 10자리를 입력해 주세요."},
+      {id:"biz",title:"센터 사업자등록번호를 아시나요?",type:"tel",hint:"영업 중인지 확인할 때만 써요. 사업자등록번호 10자리를 적어 주세요."},
     ],
-    {id:"review", title:"이 내용으로 확인할까요?",hint:"검토 기록을 저장하지 않아요. 송금하거나 명의를 바꾸거나 메시지를 보내지 않아요."},
+    {id:"review", title:"이 내용으로 확인할까요?",hint:"여기서 본 내용은 저장하지 않아요. 돈이나 메시지도 보내지 않아요."},
   ];
   const step = steps[index];
   const value = step.id==="remaining" && answers.remaining==="duration"?"":answers[step.id] ?? "";
@@ -145,7 +145,7 @@ function Guide({pass}:{pass:string|null}) {
     ? "연락처나 개인 식별 번호로 보이는 부분을 지워 주세요." :
     step.type==="tel" && value && !/^\d{10}$/.test(value) ? "사업자등록번호는 숫자 10자리예요." : "";
   return <section ref={heading} className={styles.guide}>
-    <p className={styles.tag}>{!pass && index===0 ? "거래 전후 확인" : succession && index>0 ? "센터 운영자 변경" : buyer?"넘겨받는 분 · 양수인":"넘기는 분 · 양도인"}</p>
+    <p className={styles.tag}>{!pass && index===0 ? "거래 전후 확인" : succession && index>0 ? "센터 운영자 변경" : buyer?"넘겨받는 분":"넘기는 분 · 양도인"}</p>
     {result ? <Report data={result}/> : <>
       <h2 tabIndex={-1} aria-live="polite">{step.title}</h2>
       {error && step.id!=="review" && <p role="alert">{error}</p>}
@@ -165,7 +165,7 @@ function Guide({pass}:{pass:string|null}) {
       {step.id==="review" && <>
         {steps.slice(0,index).map((s,i)=><button key={s.id} className={styles.answer} disabled={busy} onClick={()=>{original.current=answers;setEditing(true);move(i);}}>
           <small>{s.title} · 수정</small>
-          {s.choices?.find(([k])=>k===answers[s.id])?.[1] || (s.id==="remaining" && answers[s.id]?answers.remaining==="duration"?"기간권":answers[s.id]+"회":answers[s.id]) || "미확인"}
+          {s.choices?.find(([k])=>k===answers[s.id])?.[1] || (s.id==="remaining" && answers[s.id]?answers.remaining==="duration"?"기간권":answers[s.id]+"회":answers[s.id]) || "모름"}
         </button>)}
         {error && <p role="alert">{error}</p>}
         <button className="btn pri" onClick={review} disabled={busy}>{busy?"확인하고 있어요":"조건 확인하기"}</button>
@@ -184,13 +184,13 @@ function Report({data}:{data:Review}) {
     <h2 tabIndex={-1}>{data.transferability.label}</h2>
     <p className="sub">{data.next_step}</p>
     {data.situation!=="business_transfer" && <p className={styles.tag}>
-      {({none:"입금 전",partial:"일부 입금",full:"전액 입금",unknown:"입금 미확인"} as Record<string,string>)[data.payment_stage]}
-      {" · "}{data.registered===true?"명의 변경됨":data.registered===false?"명의 변경 전":"명의 변경 미확인"} (내 답변)
+      {({none:"입금 전",partial:"일부 입금",full:"전액 입금",unknown:"입금 확인 전"} as Record<string,string>)[data.payment_stage]}
+      {" · "}{data.registered===true?"명의 변경됨":data.registered===false?"명의 변경 전":"명의 변경 확인 전"} (내 답변)
     </p>}
     {data.warnings.length>0 && <ul>{data.warnings.map(w=><li key={w}>{w}</li>)}</ul>}
     <article>
       <h3>{data.situation==="business_transfer"?"기존 이용권":"남은 횟수와 비용"}</h3>
-      <p>{data.remaining.duration_only?"기간권":left==null?"횟수 미확인":left+"회 남음"} · {data.remaining.expires_on ? data.remaining.expires_on+"까지":"만료일 미확인"}</p>
+      <p>{data.remaining.duration_only?"기간권":left==null?"횟수 모름":left+"회 남음"} · {data.remaining.expires_on ? data.remaining.expires_on+"까지":"만료일 모름"}</p>
       {data.situation!=="business_transfer" && <p>{data.listing_only?"판매글에 적힌 ":""}{fee.amount!=null || fee.percent!=null ? "양도 수수료 · " : ""} {fee.amount!=null ? fee.amount.toLocaleString("ko-KR")+"원" : fee.percent!=null ? fee.percent+"%" : fee.note}</p>}
       {data.business_status.error === "missing_biz_reg_no"
         ? <p className="sub">사업자 상태 · 사업자등록번호를 몰라 확인하지 않았어요</p>
@@ -198,7 +198,7 @@ function Report({data}:{data:Review}) {
           <Chip sm tone={!data.business_status.ok ? "amber" : data.business_status.status === "active" ? "forest" : data.business_status.status === "closed" ? "coral" : "amber"}>
             사업자 상태 · {data.business_status.label ?? "확인하지 못했어요"}
           </Chip>
-          <p className="sub">{data.business_status.demo ? "연습용 명부 조회예요. 실제 영업 여부는 국세청에서 확인해 주세요." : "국세청 사업자등록 상태조회 기준이에요."}</p>
+          <p className="sub">{data.business_status.demo ? "연습용 자료로 확인했어요. 실제 영업 여부는 국세청에서 봐 주세요." : "국세청에서 확인했어요."}</p>
         </div>}
       {data.situation!=="business_transfer" && data.transferability.basis.map((b,i)=><blockquote key={i}>{b.text}</blockquote>)}
     </article>

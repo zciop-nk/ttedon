@@ -6,7 +6,7 @@ export const CHANGE_CONDITION: Record<string, string> = {
   classification_uncertain: "폐업·휴업·승계 중 무엇인지 분명한 공지가 오면 다시 판단해요.",
   branch_unclear: "어느 지점 공지인지 확인되면 다시 판단해요.",
   status_conflict: "사업자 상태와 공지 내용이 서로 맞는지 확인되면 다시 판단해요.",
-  citation_not_verified: "계약 조항·법령 원문 인용이 확인되면 요청서를 준비해요.",
+  citation_not_verified: "계약 내용과 관련 법이 확인되면 요청서를 준비해요.",
   impact_unknown: "이 공지가 내 이용권에 실제로 영향을 주는지 확인되면 다시 판단해요.",
   evidence_conflict: "서로 다른 근거 중 어느 쪽이 맞는지 확인되면 다시 판단해요.",
   event_order_uncertain: "어느 소식이 더 나중인지 시각이 확인되면 다시 판단해요.",

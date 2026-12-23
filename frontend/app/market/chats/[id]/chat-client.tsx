@@ -35,14 +35,13 @@ export function MarketChatClient({ id }: { id: string }) {
   return (
     <V2Shell tab current="/market" back={chat ? `/market/deals/${encodeURIComponent(chat.application_id)}` : "/market/deals"} width="mid" title="거래 대화">
       <header className="v2-pagehead">
-        <span className="v2-eyebrow">장터 · 거래 대화</span>
         <h1 className="v2-h1">{chat ? `${other}와 나누는 대화` : "거래 대화"}</h1>
         {chat && <p className="v2-lead">{chat.listing ? listingTitle(chat.listing) : "지금은 볼 수 없는 매물"} · 나는 {roleLabel(chat.my_role)}예요</p>}
       </header>
 
       <div className="v2-notice v2-notice--info" role="note">
         <b>연락처는 보내지 않아요</b>
-        <span>전화번호는 자동으로 가려지고, 가릴 수 없는 연락처가 있으면 메시지를 보내지 않아요. 선입금을 요구하면 신고해 주세요.</span>
+        <span>전화번호는 자동으로 가려요. 다른 연락처가 있으면 보낼 수 없어요. 돈을 먼저 보내라고 하면 신고해 주세요.</span>
       </div>
 
       <ErrorNotice error={error} onRetry={reload} />
@@ -63,7 +62,7 @@ export function MarketChatClient({ id }: { id: string }) {
 
           {chat.blocked ? (
             <div className="v2-notice v2-notice--amber v2-mt12" role="note">
-              <b>{chat.blocked_by_me ? "내가 차단한 대화예요" : "더 이상 메시지를 보낼 수 없는 대화예요"}</b>
+              <b>{chat.blocked_by_me ? "내가 차단한 대화예요" : "끝난 대화예요"}</b>
               <span>지난 대화는 볼 수 있지만 새 메시지는 보낼 수 없어요.</span>
             </div>
           ) : (

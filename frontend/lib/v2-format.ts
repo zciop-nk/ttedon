@@ -58,7 +58,7 @@ export function formatWeeklyUses(value: number | null | undefined): string {
 }
 
 export function dDayLabel(daysLeft: number | null | undefined): string {
-  if (daysLeft === null || daysLeft === undefined || !Number.isFinite(daysLeft)) return "만료일 미확인";
+  if (daysLeft === null || daysLeft === undefined || !Number.isFinite(daysLeft)) return "만료일 모름";
   if (daysLeft < 0) return `${Math.abs(daysLeft)}일 지남`;
   if (daysLeft === 0) return "오늘 만료";
   return `D-${daysLeft}`;

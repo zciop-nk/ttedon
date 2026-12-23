@@ -34,7 +34,7 @@ export function ListingDetailClient({ id }: { id: string }) {
       {state.kind === "notfound" && (
         <div className="v2-state">
           <h2>이 매물을 찾을 수 없어요</h2>
-          <p>이미 넘어갔거나 비공개로 바뀐 매물일 수 있어요. 없는 매물을 채워 보여 드리지 않아요.</p>
+          <p>이미 넘어갔거나 판매자가 숨긴 매물일 수 있어요.</p>
           <div className="v2-row" style={{ justifyContent: "center", marginTop: 16 }}>
             <Link className="v2-btn" href="/market">장터로 가기</Link>
           </div>
@@ -48,16 +48,15 @@ export function ListingDetailClient({ id }: { id: string }) {
         return (
           <>
             <header className="v2-pagehead">
-              <span className="v2-eyebrow">장터 · 매물 상세</span>
               <h1 className="v2-h1">{listingTitle(l)}</h1>
-              <p className="v2-lead">{l.industry} · {listingWhere(l) || "지역 미기재"} · 남은 {l.remaining_sessions === null || l.remaining_sessions === undefined ? "확인 필요" : `${l.remaining_sessions}회`}</p>
+              <p className="v2-lead">{l.industry} · {listingWhere(l) || "지역 모름"} · 남은 {l.remaining_sessions === null || l.remaining_sessions === undefined ? "확인 필요" : `${l.remaining_sessions}회`}</p>
             </header>
 
             <div className="v2-row" style={{ marginBottom: 4 }}>
               <Sticker tone="lime">서로 OK해야 넘어가요</Sticker>
             </div>
 
-            <h2 className="v2-h3" style={{ marginTop: 12 }}>가격을 나눠서 봐요</h2>
+            <h2 className="v2-h3" style={{ marginTop: 24 }}>가격을 나눠서 봐요</h2>
             <PriceLayers listing={l} />
 
             {facts.length > 0 && (
@@ -68,7 +67,7 @@ export function ListingDetailClient({ id }: { id: string }) {
 
             <section className="v2-sec" aria-label="센터 양도 조건">
               <details className="v41-fold" open>
-                <summary>센터 양도 조건 <span className="chev">펼침</span></summary>
+                <summary>센터 양도 조건 <span className="chev">보기</span></summary>
                 <div className="in">
                   <CenterTerms listing={l} />
                   <Link className="v2-linkbtn" href="/check/listing">양도 조건 점검하기</Link>
@@ -105,7 +104,7 @@ export function ListingDetailClient({ id }: { id: string }) {
               </button>
             </div>
             <ErrorNotice error={saved.error} onRetry={saved.ready ? undefined : saved.retry} />
-            <p className="v2-micro v2-mt8">로그인하면 찜이 계정에 저장돼요. 로그인하지 않으면 지금 쓰는 브라우저에서만 볼 수 있어요.</p>
+            <p className="v2-micro v2-mt8">로그인하면 다른 기기에서도 찜한 매물을 볼 수 있어요.</p>
 
             <div className="v2-row v2-mt16" style={{ flexWrap: "wrap" }}>
               <Link className="v2-btn v2-btn--sec v2-btn--sm" href="/check/listing">양도 전 점검</Link>

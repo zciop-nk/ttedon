@@ -152,7 +152,7 @@ try {
     await shot(main, "outbox-open", "/records?f=outbox", { act: async (p) => { await p.getByRole("button", { name: "글 보고 직접 내기" }).first().click(); await p.getByText("이렇게 직접 내요").waitFor(); } });
     await shot(main, "records-month", "/records", { act: open("이번 달 돈 정리") });
     await shot(main, "pass-review", "/passes/pass-a", { act: async (p) => { await open("놓치면 안 되는 날짜", "내게 불리한 조건이 있나요?", "다른 사람에게 넘길 수 있나요?", "이런 건 확인해 보셨나요?")(p);
-      await p.getByLabel("바뀐 만료일").click(); await p.getByPlaceholder("직접 입력 · 예: 2027.01.25").fill("2027.03.31"); await p.keyboard.press("Enter"); await p.getByRole("button", { name: "미리 보기" }).click(); await p.getByText("미리 보기만 했어요").waitFor(); } });
+      await p.getByLabel("바뀐 만료일").click(); await p.getByPlaceholder("직접 입력 · 예: 2027.01.25").fill("2027.03.31"); await p.keyboard.press("Enter"); await p.getByRole("button", { name: "미리 보기" }).click(); await p.getByText("아직 저장하지 않았어요").waitFor(); } });
     await shot(main, "goal-reply", `/goals/${goal.goal_id}`, { act: async (p) => { await open("답장이 왔나요?")(p); await p.getByLabel("받은 답장 붙여 넣기").fill("30만 원만 1월 5일까지 입금해 드리겠습니다.");
       await p.getByRole("button", { name: "내 요청과 비교하기" }).click(); await p.getByText("상대가 말한 금액").waitFor(); } });
     await call("POST", `/api/cases/${act.case_id}/refund-check`, { response: "received", client_request_id: "tour-received-1" });

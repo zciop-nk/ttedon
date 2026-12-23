@@ -35,6 +35,6 @@ test("isValidRadius·geoErrorMessage: 반경 한도와 위치 오류 코드를 �
   assert.equal(isValidRadius(50.1), false);
   assert.match(geoErrorMessage(1), /권한/);
   assert.match(geoErrorMessage(2), /찾을 수 없/);
-  assert.match(geoErrorMessage(3), /시간/);
+  assert.match(geoErrorMessage(3), /오래 걸려요/);
   assert.match(geoErrorMessage(99), /지역으로/);
 });

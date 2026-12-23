@@ -45,7 +45,7 @@ export function CheckItemBlock({ item }: { item: CheckItem }) {
       {item.summary && <p className="v2-item__summary">{item.summary}</p>}
       <p className="v2-item__basis">
         <BasisTag basis={basisOf(item.verification)} />
-        <span>{item.basis_note ?? (item.verification === "confirmed" ? "계약서 문구에서 확인" : "문구가 없어 추정")}</span>
+        <span>{item.basis_note ?? (item.verification === "confirmed" ? "계약서 문구에서 확인" : "계약서에 없어 추정")}</span>
       </p>
       {item.evidence.map((ev, i) => (
         <blockquote key={`${ev.clause_id}-${i}`} className="v2-quote">

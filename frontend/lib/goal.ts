@@ -6,10 +6,10 @@ export const GOAL_STATUS: Record<string, { label: string; tone: "forest" | "ambe
   partial: { label: "일부 받음", tone: "amber", face: "E19", line: "일부가 들어왔어요. 남은 금액은 끝까지 챙길게요." },
   replan_needed: { label: "계획 바꾸는 중", tone: "amber", face: "E14", line: "상황이 바뀌어 계획을 다시 세우는 중이에요." },
   retrying: { label: "다시 시도 예정", tone: "amber", face: "E14", line: "확인 도구가 잠시 실패했어요. 다음 확인 때 한 번 더 시도해요." },
-  on_hold: { label: "확인 필요", tone: "coral", face: "E13", line: "근거가 부족하거나 확인이 실패해 멈췄어요. 요청서는 만들지 않았어요." },
+  on_hold: { label: "확인 필요", tone: "coral", face: "E13", line: "확인할 자료가 부족해 멈췄어요. 요청서는 만들지 않았어요." },
   paused: { label: "멈춤", tone: "line", face: "E10", line: "멈춰 두었어요. 다시 시작하기 전까지 아무것도 하지 않아요." },
   completed: { label: "끝났어요", tone: "forest", face: "E22", line: "전액 환불을 확인했어요. 이 일은 끝났어요." },
-  cancelled: { label: "취소됨", tone: "line", face: "E24", line: "맡긴 일을 취소했어요. 더 이상 확인하지 않아요." },
+  cancelled: { label: "취소됨", tone: "line", face: "E24", line: "맡긴 일을 취소했어요. 이제 확인하지 않아요." },
 };
 export const goalStatus = (s: string) => GOAL_STATUS[s] ?? GOAL_STATUS.waiting_external;
 

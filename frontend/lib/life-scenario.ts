@@ -81,6 +81,22 @@ export function previewCombinedFactor(selected: string[]): number {
   return Math.round(factor * 10000) / 10000;
 }
 
+/** 비율을 읽기 쉬운 퍼센트로. 0.7 → "70%", 0.168 → "16.8%" */
+export function lifePercent(factor: number): string {
+  return `${Math.round(factor * 1000) / 10}%`;
+}
+
+/** 고른 변화를 하나씩 적용했을 때 평소 이용 횟수의 몇 %가 되는지. 앞 단계에서 남은 횟수에 다음 비율이 적용돼요. */
+export function lifeSteps(selected: string[]): { kind: string; label: string; percent: string }[] {
+  return selected
+    .filter((kind) => lifeOption(kind))
+    .map((kind, i, kinds) => ({
+      kind,
+      label: lifeOptionLabel(kind),
+      percent: lifePercent(previewCombinedFactor(kinds.slice(0, i + 1))),
+    }));
+}
+
 export type LifeDelta = {
   /** 화면 색 구분용: due(더 나올 수 있음) · good(덜 나올 수 있음) · same(차이 없음) · none(계산 못 함) */
   tone: "due" | "good" | "same" | "none";

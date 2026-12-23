@@ -64,7 +64,7 @@ export default function Notifications() {
           <button type="button" className="btn xs sec" disabled={!!busy} onClick={() => unsnooze(s)}>{busy === `u-${s.notification_id}` ? "되돌리는 중…" : "다시 보기"}</button></div>)}
       </>}
       <Band label="더 보기">
-        <RowLink href="/records" title={data.items.length ? "왜 알렸는지 보기" : "조용히 지나간 일 보기"} sub="알리지 않은 판단도 기록에 남아 있어요" />
+        <RowLink href="/records" title={data.items.length ? "왜 알렸는지 보기" : "조용히 지나간 일 보기"} sub="알리지 않은 소식도 기록에 남아 있어요" />
         <RowLink href="/settings#notify" title="알림 받는 방식" sub="하루 알림 수와 조용한 시간" />
       </Band>
     </>}

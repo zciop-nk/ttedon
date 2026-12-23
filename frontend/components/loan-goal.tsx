@@ -29,7 +29,7 @@ export function LoanGoal({ loanId, onChange }: { loanId: string; onChange?: () =
     catch (e) { setErr(errorMessage(e)); } finally { setBusy(false); }
   }
   if (!g) return <Fold title="떼돈에게 끝까지 맡기기" sub="갚기로 한 날부터 양쪽 확인까지">
-    <p className="sub">약속한 날과 받은 돈, 양쪽 확인까지 지켜보고 바뀌면 다음 계획을 다시 세워요. 상대에게 보내는 말은 늘 먼저 보여 드리고, 실제로 보내지 않아요.</p>
+    <p className="sub">약속한 날이 다가오거나 돈이 들어오면 다음 할 일을 챙겨 드려요. 상대에게 할 말은 먼저 보여 드리고, 실제로 보내지 않아요.</p>
     <button type="button" className="btn sec mt-12" disabled={busy} onClick={() => go("/api/loan-goals", { loan_id: loanId })}>{busy ? "맡기는 중…" : "끝까지 맡기기"}</button>
     {err && <p className="td-err mt-8" role="alert">{err}</p>}
   </Fold>;
@@ -46,6 +46,6 @@ export function LoanGoal({ loanId, onChange }: { loanId: string; onChange?: () =
     {err && <p className="td-err mt-8" role="alert">{err}</p>}
     <div className="sj"><Sheet open={stop} title="그만 맡길까요?" onClose={() => setStop(false)}
       footer={<><Button variant="outline" onClick={() => setStop(false)}>계속 맡기기</Button><Button disabled={busy} onClick={async () => { await go(`/api/loan-goals/${encodeURIComponent(g.goal_id)}/cancel`); setStop(false); }}>그만 맡기기</Button></>}>
-      <p>더 이상 날짜를 확인하거나 문구를 준비하지 않아요. 약속과 받은 돈 기록은 그대로 남고, 언제든 다시 맡길 수 있어요.</p></Sheet></div>
+      <p>이제 날짜를 확인하거나 할 말을 준비하지 않아요. 기록은 그대로 남고, 언제든 다시 맡길 수 있어요.</p></Sheet></div>
   </Fold>;
 }

@@ -91,10 +91,10 @@ test("목록 요약은 활성·철회 건수와 감사 체인 상태를 보여 �
   assert.equal(s.active, 1);
   assert.equal(s.revoked, 1);
   assert.equal(s.chainValid, true);
-  assert.equal(s.chainLabel, "감사 로그 체인 확인됨");
+  assert.equal(s.chainLabel, "기록이 바뀌지 않았어요");
   const broken = phoneConsentSummary({ ...list, audit_chain_valid: false });
   assert.equal(broken.chainValid, false);
-  assert.equal(broken.chainLabel, "감사 로그 체인 확인 필요");
+  assert.equal(broken.chainLabel, "기록이 바뀌었는지 확인이 필요해요");
 });
 
 test("해시와 시각 표기는 짧게 보여 준다", () => {
@@ -102,5 +102,5 @@ test("해시와 시각 표기는 짧게 보여 준다", () => {
   assert.equal(shortHash(null), "—");
   assert.equal(shortHash("abc"), "abc");
   assert.equal(recordedAtLabel("2026-12-23T20:11:00+09:00"), "2026-12-23 20:11");
-  assert.equal(recordedAtLabel(null), "시각 미기재");
+  assert.equal(recordedAtLabel(null), "시각 모름");
 });

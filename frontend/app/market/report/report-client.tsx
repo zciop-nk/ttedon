@@ -10,6 +10,7 @@ import { useState, type FormEvent } from "react";
 import { V2Shell } from "@/components/v2";
 import { Sticker } from "@/components/td/v41";
 import { ErrorNotice, useMarketAction, useMarketData } from "@/components/market/market-parts";
+import { Select } from "@/components/ui/select";
 import { v2Api, type AbuseReport, type ReportInput } from "@/lib/v2-api";
 import { formatDateKo } from "@/lib/v2-format";
 
@@ -64,7 +65,6 @@ export function MarketReportClient() {
   return (
     <V2Shell tab current="/market" back={deal ? `/market/deals/${encodeURIComponent(deal)}` : chat ? `/market/chats/${encodeURIComponent(chat)}` : listing ? `/market/listings/${encodeURIComponent(listing)}/detail` : "/market"} width="mid" title={`${what} 신고`}>
       <header className="v2-pagehead">
-        <span className="v2-eyebrow">장터 · 신고</span>
         <h1 className="v2-h1">{deal ? "거래에 문제가 생겼나요?" : chat ? "대화에서 불편한 일이 있었나요?" : "허위 매물이라고 느껴졌나요?"}</h1>
         <p className="v2-lead">무슨 일이 있었는지 알려 주시면 운영팀이 확인해요. 신고한 사실은 상대방에게 알리지 않아요.</p>
       </header>
@@ -77,15 +77,14 @@ export function MarketReportClient() {
 
       <div className="v2-notice v2-notice--amber v2-mt12" role="note">
         <b>돈을 이미 보냈거나 급한 피해가 있다면</b>
-        <span>여기 접수를 기다리지 말고 경찰(112)·소비자원(1372)에 먼저 알려 주세요.</span>
+        <span>급하면 경찰(112)이나 소비자원(1372)에 먼저 알려 주세요.</span>
       </div>
 
       <form className="v2-form v2-mt16" onSubmit={submit} noValidate>
         <div className="v2-field">
           <label className="v2-label" htmlFor="report-kind">어떤 점이 문제인가요?</label>
-          <select id="report-kind" className="v2-select" value={kind} onChange={(e) => setKind(e.target.value)}>
-            {kinds.map((k) => <option key={k.label} value={k.label}>{k.label}</option>)}
-          </select>
+          <Select id="report-kind" label="어떤 점이 문제인가요?" value={kind} onChange={setKind}
+            options={kinds.map((k) => k.label)} />
         </div>
         <div className="v2-field">
           <label className="v2-label" htmlFor="report-text">상황 메모{target.target_id ? " (선택)" : ""}</label>

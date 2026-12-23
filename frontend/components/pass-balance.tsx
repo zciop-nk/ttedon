@@ -79,7 +79,7 @@ export function PassBalanceBody({ passId }: { passId: string }) {
             <DocRow k="휴회 빼고 쓸 수 있는 날" v={`${b.period.active_days_left}일`} small="휴회가 끝난 다음부터 만료일까지" />
           )}
           {b.count.remaining_value != null && (
-            <DocRow k="남은 횟수 단순 환산" v={`${b.count.remaining_value.toLocaleString("ko-KR")}원`} small="참고 금액 · 실제 환불액 아님" />
+            <DocRow k="남은 횟수로 계산한 금액" v={`${b.count.remaining_value.toLocaleString("ko-KR")}원`} small="참고 금액 · 실제 환불액 아님" />
           )}
         </div>
         {pct != null && (

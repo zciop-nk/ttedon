@@ -44,7 +44,7 @@ export function ActionDeadlines({ passId, expiresOn }: { passId: string; expires
       <p className="sub mt-4">{x.action}</p>
       <p className="cap mt-4">근거 · {easyDates(x.basis.derivation ?? x.basis.quote ?? "저장된 기록").replace(/\(상태: \w+\)/, "")}</p></div>)}
     {unknown.length > 0 && <><h3 className="lbl-s">계약서에 날짜가 없어요</h3>
-      <p className="sub">추측하지 않고 확인 필요로 둬요. 가게에 물어보고 알게 되면 이용권 정보에 넣어 주세요.</p>
+      <p className="sub">아직 몰라요. 가게에 물어보고 이용권 정보에 적어 주세요.</p>
       <ul className="plain mt-8">{unknown.map((x) => <li key={x.kind}>{x.label}</li>)}</ul></>}
     <h3 className="lbl-s">만료일이 바뀌면 어떻게 되나요?</h3>
     <DateField id="new-exp" label="바뀐 만료일" value={newDate} onChange={(d) => { setNewDate(d); setImpact(null); }} />
@@ -55,6 +55,6 @@ export function ActionDeadlines({ passId, expiresOn }: { passId: string; expires
       {alarms.length > 0 && <Kv k="만료 알림" v={alarms.map((s) => formatDate(s.on)).join(", ")} />}
       {impact.goals.filter((g) => g.affected).length > 0 && <p className="sub mt-8">맡긴 일 {impact.goals.filter((g) => g.affected).length}건도 다시 확인해야 해요.</p>}
       {impact.drafts.filter((x) => x.needs_reapproval).length > 0 && <p className="sub mt-8">기다리는 요청서 {impact.drafts.filter((x) => x.needs_reapproval).length}건은 다시 검토해야 해요.</p>}
-      <p className="cap mt-8">미리 보기만 했어요. 저장하려면 이용권 정보 고치기에서 바꿔 주세요.</p></div>}
+      <p className="cap mt-8">아직 저장하지 않았어요. 이용권 정보 고치기에서 바꿀 수 있어요.</p></div>}
   </Fold>;
 }

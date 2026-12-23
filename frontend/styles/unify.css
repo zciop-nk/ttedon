@@ -1,0 +1,67 @@
+/* 모양 통일 — 누르는 것·고르는 것·적는 것을 모든 화면에서 같은 규칙으로 보여 준다.
+   globals.css에서 맨 마지막에 불러온다. 새 버튼이나 칸은 여기 규칙을 따른다.
+   - 누르는 버튼: 높이 52(작은 것 44·48), 모서리 10, 아래로 도톰한 턱
+   - 고르는 칩: 높이 44, 모서리 10, 1.5px 테두리. 고르면 진한 초록
+   - 둘 중 하나 고르기: 한 상자를 나눈 칸. 고르면 진한 초록
+   - 적는 칸: 높이 52, 모서리 12, 1.5px 먹선 */
+:root {
+  --u-edge: #C6D3C1;
+  --u-edge-brand: #0E332A;
+}
+
+/* ── 누르는 버튼 ── */
+.td .btn:not(.xs, .sm, .text), .v2-btn:not(.v2-btn--sm), .sj .sj-btn:not(.sj-btn--sm, .sj-btn--text), .td .btn.pri:not(.xs, .sm) { min-height: 52px; height: auto; padding-block: 12px; border-radius: 10px; font-size: 16.5px; font-weight: 800; line-height: 1.35; }
+.sj .sj-btn { border-radius: 10px; font-weight: 800; transition: transform .12s var(--ease), box-shadow .12s var(--ease), background .2s; }
+.sj .sj-btn:not(.sj-btn--outline, .sj-btn--secondary, .sj-btn--text):not(:disabled) { background: var(--brand); color: var(--on-brand); box-shadow: 0 4px 0 var(--u-edge-brand); }
+:is(.td .btn.sm.pri, .v2-btn--sm:not(.v2-btn--outline, .v2-btn--sec)):not(:disabled, [aria-disabled="true"]) { box-shadow: 0 3px 0 var(--u-edge-brand); }
+
+/* 보조 버튼도 같은 턱을 갖는다. 색만 옅다. */
+:is(.td .btn.sec, .v2-btn--outline, .v2-btn--sec, .sj .sj-btn--outline, .sj .sj-btn--secondary):not(:disabled, [aria-disabled="true"]) { border: 1.5px solid var(--brand); background: var(--card); color: var(--brand-strong); box-shadow: 0 3px 0 var(--u-edge); }
+@media (hover: hover) { :is(.td .btn.sec, .v2-btn--outline, .v2-btn--sec, .sj .sj-btn--outline, .sj .sj-btn--secondary):not(:disabled, [aria-disabled="true"]):hover { background: var(--brand-soft); } }
+:is(.td .btn.sec, .td .btn.pri, .v2-btn, .sj .sj-btn:not(.sj-btn--text)):not(:disabled, [aria-disabled="true"]):active { transform: translateY(2px); box-shadow: 0 1px 0 var(--u-edge-brand); }
+:is(.td .btn.sec, .v2-btn--outline, .v2-btn--sec, .sj .sj-btn--outline, .sj .sj-btn--secondary):not(:disabled, [aria-disabled="true"]):active { box-shadow: 0 1px 0 var(--u-edge); }
+.sj .sj-btn:disabled:not(.sj-btn--text) { border: 0; background: var(--bg-2); color: var(--ink-4); box-shadow: none; }
+/* 글자 버튼은 어디서나 밑줄 하나 */
+.v2-linkbtn, .td .btn.text { font-size: 15px; font-weight: 700; text-underline-offset: 4px; }
+
+/* ── 고르는 칩 ── */
+.td .filters { gap: 8px; }
+.td .filters :is(button, a), .v41-chip, .td .ig-seg button, .td .composer .sugg button:not(.talk) {
+  height: 44px; min-height: 44px; padding: 0 13px; border: 1.5px solid var(--line); border-radius: 10px;
+  background: var(--card); color: var(--ink-2); font-size: 14.5px; font-weight: 700;
+}
+.td .filters :is(button, a):is([aria-pressed="true"], [aria-selected="true"]), .v41-chip[aria-pressed="true"], .td .ig-seg button[aria-pressed="true"] {
+  border-color: var(--brand); background: var(--brand); color: var(--on-brand); font-weight: 800;
+}
+.td .composer .sugg .talk { border: 1.5px solid var(--brand); border-radius: 10px; background: var(--lime-100); color: var(--brand-strong); }
+.v41-life-opt[aria-pressed="true"] { border-color: var(--brand); background: var(--brand-tint); box-shadow: none; }
+
+/* ── 둘 중 하나 고르기 ── 장터 탭과 같은 모양 */
+.td .seg, .td .body .loan-part .seg { padding: 0; gap: 0; border: 1.5px solid var(--ink); border-radius: 10px; background: var(--card); overflow: hidden; }
+.td .seg :is(button, a), .td .loan-part .seg button { height: auto; min-height: 46px; padding: 6px 8px; border: 0; border-right: 1px solid var(--line); border-radius: 0; background: transparent; box-shadow: none; color: var(--ink-2); font-size: 15px; font-weight: 700; line-height: 1.35; }
+.td .seg > :last-child { border-right: 0; }
+.td .seg :is(button, a):is([aria-pressed="true"], [aria-checked="true"], [aria-selected="true"]), .td .loan-part .seg button[aria-pressed="true"] { border: 0; border-right: 1px solid var(--line); background: var(--brand); box-shadow: none; color: var(--on-brand); font-weight: 800; }
+.td .seg > :last-child:is([aria-pressed="true"], [aria-checked="true"], [aria-selected="true"]) { border-right: 0; }
+.td .seg :is(button, a):focus-visible { outline-offset: -3px; }
+
+/* ── 적는 칸 ── */
+.td .inp, .td .body .field > :is(input.inp, select.inp), .sj .sj-input, .v2-input, .v2-select,
+.sj .sj-dd > button, .td .td-dd .sj-dd > button { min-height: 52px; border: 1.5px solid var(--ink); border-radius: 12px; background: var(--card); font-size: 16px; font-weight: 600; }
+.sj .sj-textarea, .td .sj-textarea, .td textarea.inp, .v2-textarea { min-height: 120px; padding: 13px 14px; border: 1.5px solid var(--ink); border-radius: 12px; background: var(--card); font-size: 16px; font-weight: 600; line-height: 1.6; }
+.td .btn-row > .field { align-self: end; }
+.td .composer .box { border: 1.5px solid var(--ink); border-radius: 12px; background: var(--card); }
+.td .composer .send, .td .composer .box button { border-radius: 9px; }
+
+/* ── 묶음 상자 ── 배경만 다르던 상자에 같은 모서리와 테두리 */
+.td :is(.ig-soft, .ig-rule, .ig-reveal, .ig-token, .ig-event) { border: 1px solid var(--line); border-radius: 12px; }
+.td .ig-step { border: 1.5px solid var(--line); border-radius: 12px; box-shadow: none; }
+
+@media (max-width: 359px) { .td .seg :is(button, a) { font-size: 14px; padding-inline: 4px; } }
+@media (prefers-reduced-motion: reduce) { .sj .sj-btn { transition: none; } }
+
+/* 칩 줄과 바로 아래 카드가 붙지 않게 */
+.td .filters + .stack, .td .filters + :is(.card, section) { margin-top: 12px; }
+.td .filters.wrap :is(button, a) { font-size: 14.5px; }
+
+/* 작은 폰에서 제목이 빈 칸과 자리를 나눠 갖느라 잘리지 않게 */
+.td .appbar.left h1 { flex: 0 1 auto; }

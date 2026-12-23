@@ -106,7 +106,7 @@ export function DocReader({ file, preview, intake, f, onEdit, jump }: {
         <button type="button" className="ib" aria-label="다음 쪽" disabled={page >= pages.length} onClick={() => { move(null); setPage(page + 1); }}><TdIcon name="right" /></button></div>}
     </div>
     {!!turns[page] && mode === "paper" && <p className="cap" role="status">돌아가 있던 문서를 바로 세웠어요.</p>}
-    {bad && <p className="cap" role="status">이 파일은 원본 모양으로 그리지 못해 읽은 글자로 보여 드려요.</p>}
+    {bad && <p className="cap" role="status">원본 모양으로 보여 드릴 수 없어 읽은 글자로 보여 드려요.</p>}
     <div className={`dr-stage ${cam ? "zoom" : ""}`} ref={stage} tabIndex={0} aria-label={`${page}쪽 원문${step ? `, ${FIELD_TITLE[step.field] ?? "읽은 문장"} 위치를 확대했어요` : ", 전체 보기"}`} onPointerDown={() => { touched.current = true; }} data-zoom={cam ? "on" : "off"}>
       {mode === "paper" ? src ? <div className="dr-paper" style={cam ? { transform: `translate(${cam.x}px, ${cam.y}px) scale(${cam.scale})` } : undefined}>
         {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -121,7 +121,7 @@ export function DocReader({ file, preview, intake, f, onEdit, jump }: {
         <p className="val num">{key && f[key] ? show(step.field, f[key]) : step.matched_text}{changed && <span className="chip forest">내가 고침</span>}</p>
         {line && <p className="org">원문 “{line.trim().slice(0, 80)}”</p>}
         <p className="why">{WHY[step.field] ?? "등록할 때 함께 저장할 내용이에요."}</p>
-        {!step.bbox && <p className="cap">문서에서 정확한 위치는 찾지 못해 표시하지 않았어요.</p>}
+        {!step.bbox && <p className="cap">문서 어디에 있는지는 찾지 못했어요.</p>}
         <div className="act">
           <button type="button" className="ib" aria-label="이전 문장" disabled={!at} onClick={() => move((at ?? 1) - 1)}><TdIcon name="back" /></button>
           <button type="button" className="btn sec sm" onClick={() => move(null)}>전체 보기</button>

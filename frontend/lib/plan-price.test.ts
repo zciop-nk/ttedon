@@ -10,7 +10,7 @@ test("가격 알림 조건과 상태를 문장으로 보여 준다", () => {
   assert.equal(alertStatus(base), "지켜보는 중");
   assert.match(alertStatus({ ...base, last_checked_at: "2026-12-23T00:00:00+09:00" }), /비교할 가격이 아직 없어요/);
   assert.match(alertStatus({ ...base, last_observed_price: 0 }), /지금 0원/);
-  assert.match(alertStatus({ ...base, status: "triggered", triggered_price: 14000 }), /도달했어요 · 14,000원/);
+  assert.match(alertStatus({ ...base, status: "triggered", triggered_price: 14000 }), /원하는 가격이 됐어요 · 14,000원/);
 });
 
 test("증빙 없는 제보를 확인된 가격처럼 말하지 않는다", () => {
@@ -31,7 +31,7 @@ test("일정대로 가도 남는 횟수는 기간 안에 끝나는 이용권만 
   assert.equal(leftover({ ...b, expires_on: null }, 30, "2026-12-23"), 0);
   assert.equal(leftover({ ...b, scheduled: 0 }, 30, "2026-12-23"), 0);
   assert.equal(sessionsText(6.32), "약 6.3회");
-  assert.equal(sessionsText(null), "횟수 미확인");
+  assert.equal(sessionsText(null), "횟수 모름");
 });
 
 test("일정에서 빠진 이유를 알려 준다", () => {

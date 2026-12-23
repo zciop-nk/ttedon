@@ -21,6 +21,6 @@ export function BusinessStatusBadge({ passId, className = "" }: { passId: string
   return <div className={className} aria-label="사업자 상태">
     <Chip tone={bizTone(s)} sm>사업자 상태 · {s.label}</Chip>
     <p className="sub mt-4">{s.message}</p>
-    <p className="cap mt-4">{bizSourceNote(s)}</p>
+    {s.checked && <p className="cap mt-4">{bizSourceNote(s)}</p>}
   </div>;
 }

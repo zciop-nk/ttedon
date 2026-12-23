@@ -36,7 +36,7 @@
 .td .sec-t { margin: 32px 0 4px; }
 .td .sec-t h2 { font-size: 16px; }
 .td .sec-t .more { min-height: 44px; padding-left: 12px; font-size: 14px; color: var(--forest-700); }
-.td .amt { font-size: 34px; line-height: 1.2; font-weight: 800; letter-spacing: -0.035em; font-variant-numeric: tabular-nums; }
+.td .amt { font-size: 34px; line-height: 1.2; font-weight: 800; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
 .td .amt small { font-size: 18px; font-weight: 700; margin-left: 2px; letter-spacing: -0.02em; }
 .td .dim { color: var(--ink-3); }
 .td .link { display: inline-flex; align-items: center; min-height: 44px; font-size: 14px; font-weight: 700; color: var(--forest-700); gap: 4px; }
@@ -195,13 +195,13 @@
 .td .tt li { position: relative; padding: 0 0 16px 32px; }
 .td .tt li::before { content: ""; position: absolute; left: 9px; top: 24px; bottom: 0; width: 1px; background: var(--line); }
 .td .tt li:last-child::before { display: none; }
-.td .tt .m { position: absolute; left: 0; top: 2px; width: 20px; height: 20px; border-radius: 50%; border: 1.5px solid #b4bdb0; background: var(--card); display: grid; place-items: center; font-size: 11px; font-weight: 800; color: #fff; line-height: 1; }
+.td .tt .m { position: absolute; left: 0; top: 2px; width: 20px; height: 20px; border-radius: 50%; border: 1.5px solid #b4bdb0; background: var(--card); display: grid; place-items: center; font-size: 12px; font-weight: 800; color: #fff; line-height: 1; }
 .td .tt .done .m { background: var(--forest-700); border-color: var(--forest-700); }
 .td .tt .mine .m { border-color: var(--coral); }
 .td .tt .wait .m { border-color: var(--amber); background: var(--amber-100); }
 .td .tt .fail .m { border-color: var(--red); color: var(--red); }
 .td .tt .skip .m { border-style: dashed; color: var(--ink-3); }
-.td .tt b { display: block; font-size: 16px; line-height: 1.4; }
+.td .tt b { display: block; font-size: 16px; line-height: 1.5; }
 .td .tt span.d { display: block; font-size: 14px; line-height: 1.5; color: var(--ink-3); }
 /* PlanDiff */
 .td .diff { display: grid; gap: 12px; padding: 16px; background: var(--bg); border-radius: var(--r-md); }
@@ -224,7 +224,7 @@
 .td .lead { display: flex; gap: 12px; align-items: flex-start; padding: 8px 0 16px; }
 .td .lead > .fc { width: 64px; flex: none; }
 .td .lead > div { flex: 1; min-width: 0; }
-.td .lead h2 { font-size: 24px; line-height: 1.36; font-weight: 800; letter-spacing: -0.025em; margin-top: 8px; overflow-wrap: anywhere; }
+.td .lead h2 { font-size: 24px; line-height: 1.36; font-weight: 800; letter-spacing: -.02em; margin-top: 8px; overflow-wrap: anywhere; }
 .td .lead p { font-size: 15px; line-height: 1.5; color: var(--ink-3); margin-top: 4px; }
 .td .who { font-size: 14px; font-weight: 700; color: var(--forest-700); }
 /* 가정 슬라이더 (소진 예측 전용. 실제 입금에는 쓰지 않아요) */
@@ -269,7 +269,7 @@
 .td .prow .top { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .td .prow .nm { font-size: 15px; font-weight: 600; color: var(--ink-2); min-width: 0; overflow-wrap: anywhere; }
 .td .prow .nm .tag { display: block; font-size: 13px; font-weight: 500; color: var(--ink-3); margin-top: 2px; }
-.td .prow .fig { display: block; font-size: 22px; font-weight: 800; letter-spacing: -0.03em; margin-top: 4px; }
+.td .prow .fig { display: block; font-size: 22px; font-weight: 800; letter-spacing: -.02em; margin-top: 4px; }
 .td .prow .fig small { font-size: 15px; font-weight: 600; color: var(--ink-3); letter-spacing: 0; }
 .td .prow .mp .bar { margin-top: 8px; }
 .td .stack > .prow:first-child { border-top: 0; }
@@ -322,7 +322,7 @@
 .td .composer .talk { height: 44px; padding: 0; }
 .td .nt { padding-bottom: 4px; }
 .td .nt .open { display: block; width: 100%; text-align: left; padding: 0; min-height: 44px; }
-.td .nt .open b { display: block; font-size: 16px; font-weight: 700; line-height: 1.4; margin: 4px 0; }
+.td .nt .open b { display: block; font-size: 16px; font-weight: 700; line-height: 1.5; margin: 4px 0; }
 .td .nt .open .sub { display: block; }
 .td .nt .un { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--coral); margin-left: 6px; vertical-align: middle; }
 .td .nt .btn.text { padding: 0; }
@@ -334,7 +334,7 @@
 .td .tgl { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 12px 0; min-height: 56px; }
 .td .tgl + .tgl, .td .fold + .tgl { border-top: 1px solid var(--line-2); }
 .td .tgl .t { flex: 1; min-width: 0; }
-.td .tgl .t b { display: block; font-size: 15px; line-height: 1.4; }
+.td .tgl .t b { display: block; font-size: 15px; line-height: 1.5; }
 .td .tgl .t span { display: block; font-size: 13px; line-height: 1.5; color: var(--ink-3); }
 .td .tgl > .cap { flex: none; color: var(--ink-3); font-weight: 600; }
 .td .tgl .btn { flex: none; width: auto; padding: 0 14px; }

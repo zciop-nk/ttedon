@@ -7,6 +7,7 @@ import Link from "next/link";
 import { useState, type FormEvent } from "react";
 import { V2Shell } from "@/components/v2";
 import { ErrorNotice, useMarketAction } from "@/components/market/market-parts";
+import { Select } from "@/components/ui/select";
 import {
   analyticsPeriodLabel,
   dailyRowsNewestFirst,
@@ -61,11 +62,8 @@ export function AdminAnalyticsClient() {
         <form className="v2-form" onSubmit={open} noValidate>
           <div className="v2-field">
             <label className="v2-label" htmlFor="analytics-days">기간</label>
-            <select id="analytics-days" className="v2-select" value={days} onChange={(e) => setDays(Number(e.target.value))}>
-              {DAY_OPTIONS.map((d) => (
-                <option key={d} value={d}>최근 {d}일</option>
-              ))}
-            </select>
+            <Select id="analytics-days" label="기간" value={String(days)} onChange={(v) => setDays(Number(v))}
+              options={DAY_OPTIONS.map((d) => ({ value: String(d), label: `최근 ${d}일` }))} />
           </div>
           <div className="v2-field">
             <label className="v2-label" htmlFor="analytics-key">관리자 키</label>

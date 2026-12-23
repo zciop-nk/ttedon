@@ -65,7 +65,7 @@ export function SharedReportClient({ token }: { token: string }) {
         <span className="v2-eyebrow">공유 점검서 · 비공개 링크</span>
         <h1 className="v2-h1">떼돈 안심 체크 확인서</h1>
         <p className="v2-lead">
-          계약서 문구를 기준으로 점검한 결과를 공유한 확인서예요. 성명·전화·계좌·결제번호는 자동으로 가려져 있어요.
+          계약서를 점검한 결과예요. 이름·전화·계좌·결제번호는 가려져 있어요.
         </p>
       </header>
 
@@ -119,7 +119,7 @@ function ReportView({ report, variant }: { report: SharedReport; variant: Experi
         <div className="v2-summaryrow__main">
           <div className="v2-row">
             <SignalBadge level={report.summary.overall} />
-            <span className="v2-cap">기준일 {formatDateKo(report.as_of) || "미확인"}</span>
+            <span className="v2-cap">기준일 {formatDateKo(report.as_of) || "모름"}</span>
           </div>
           <h2 className="v2-h2 v2-mt8">{report.summary.headline}</h2>
         </div>
@@ -141,8 +141,8 @@ function ReportView({ report, variant }: { report: SharedReport; variant: Experi
           docNo={report.check_id || undefined}
           meta={
             <>
-              <span>기준일 {formatDateKo(report.as_of) || "미확인"}</span>
-              <span>발급일 {formatDateKo(report.created_at) || "미확인"}</span>
+              <span>기준일 {formatDateKo(report.as_of) || "모름"}</span>
+              <span>발급일 {formatDateKo(report.created_at) || "모름"}</span>
               <span>조회 {report.views}회</span>
             </>
           }
@@ -162,12 +162,11 @@ function ReportView({ report, variant }: { report: SharedReport; variant: Experi
             <>
               <DisclaimerLine text={report.disclaimer} />
               <p className="v2-micro v2-mt8">
-                <b>본전·면책 고지</b> 이 확인서는 지출한 금액의 회수(본전)나 양도·환불을 보장하지 않아요. 실제 양도 가능 여부·수수료·명의
-                변경은 센터의 최신 약관과 확인에 따릅니다.
+                <b>본전·면책 고지</b> 양도나 환불을 보장하지 않아요. 양도할 수 있는지, 수수료가 있는지는 센터에 꼭 확인해 주세요.
               </p>
             </>
           }
-          closeMark="— 떼돈 확인 —"
+          closeMark="떼돈 확인"
         >
           {report.items.map((item) => (
             <CheckItemBlock key={item.id} item={item} />
@@ -176,9 +175,9 @@ function ReportView({ report, variant }: { report: SharedReport; variant: Experi
       </div>
 
       <p className="v2-cap v2-mt12">
-        {formatDateKo(report.created_at) || "발급일 미확인"} 발급
+        {formatDateKo(report.created_at) || "발급일 모름"} 발급
         {report.expires_at ? ` · ${formatUntilKo(report.expires_at)}까지 열려요` : ""}
-        {report.privacy?.masked ? " · 이름·연락처·계좌·결제번호를 가린 공개본이에요" : ""}
+        {report.privacy?.masked ? " · 이름·연락처·계좌·결제번호를 가렸어요" : ""}
       </p>
 
       <div className="v2-row v2-mt24">

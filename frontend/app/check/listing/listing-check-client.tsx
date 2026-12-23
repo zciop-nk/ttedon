@@ -9,6 +9,7 @@ import { useRef, useState, type FormEvent } from "react";
 import { CheckItemBlock, SignalBadge, V2Shell } from "@/components/v2";
 import { CheckListingIntake } from "@/components/check-listing-intake";
 import { Sticker } from "@/components/td/v41";
+import { Select } from "@/components/ui/select";
 import { showListingIntake } from "@/lib/check-listing";
 import { describeV2Error, v2Api, type CheckListingInput, type CheckView, type V2ErrorInfo } from "@/lib/v2-api";
 import { formatDateKo } from "@/lib/v2-format";
@@ -87,7 +88,7 @@ export function ListingCheckClient() {
       <header className="v2-pagehead">
         <span className="v2-eyebrow">떼돈 체크 · 양도받기 전</span>
         <h1 className="v2-h1">양도받을 매물, 글부터 점검해요</h1>
-        <p className="v2-lead">판매글과 센터 양도 조건 문장을 붙여넣으면 위약금·양도 제한·만료 위험을 사전에 확인해요.</p>
+        <p className="v2-lead">판매글을 붙여넣으면 위약금·양도 제한·만료처럼 조심할 내용을 찾아 드려요.</p>
       </header>
 
       <div className="v2-row" style={{ marginBottom: 12 }}>
@@ -98,9 +99,8 @@ export function ListingCheckClient() {
         <form className="v2-form" onSubmit={analyze} noValidate>
           <div className="v2-field">
             <label className="v2-label" htmlFor="listing-kind">어떤 매물인가요?</label>
-            <select id="listing-kind" className="v2-select" value={kind} onChange={(e) => setKind(e.target.value)} disabled={busy}>
-              {KINDS.map((k) => <option key={k} value={k}>{k}</option>)}
-            </select>
+            <Select id="listing-kind" label="어떤 매물인가요?" value={kind} disabled={busy} onChange={setKind}
+              options={KINDS} />
           </div>
           <div className="v2-field">
             <label className="v2-label" htmlFor="listing-text">판매글·센터 양도 조건 문장</label>
@@ -127,7 +127,7 @@ export function ListingCheckClient() {
           {busy && (
             <div className="v2-notice v2-notice--info" role="status" aria-live="polite">
               <b>매물 문장을 점검하고 있어요</b>
-              <span>요청이 끝나면 이 화면에 결과가 바로 나와요. 적은 내용은 그대로 두었어요.</span>
+              <span>곧 결과가 나와요. 적은 내용은 그대로 있어요.</span>
             </div>
           )}
           {error && (
@@ -139,7 +139,7 @@ export function ListingCheckClient() {
           <button type="submit" className="v2-btn v2-btn--block" disabled={busy || tooLong}>
             {busy ? "점검 중…" : error ? "다시 시도" : "매물 무료로 점검하기"}
           </button>
-          <p className="v2-micro">이 점검은 판매글 문구를 정해진 기준으로 대조하는 사전 점검이에요. 법률 자문이나 거래 보증이 아니에요.</p>
+          <p className="v2-micro">판매글 문구를 정해진 기준과 비교한 결과예요. 법률 자문이나 거래 보증이 아니에요.</p>
         </form>
       )}
 
@@ -149,7 +149,7 @@ export function ListingCheckClient() {
             <div className="v2-summaryrow__main">
               <div className="v2-row">
                 <SignalBadge level={view.summary.overall} />
-                <span className="v2-cap">기준일 {formatDateKo(view.as_of) || "미확인"}</span>
+                <span className="v2-cap">기준일 {formatDateKo(view.as_of) || "모름"}</span>
                 <span className="v2-badge v2-badge--neutral">{kind}</span>
               </div>
               <h2 className="v2-h2 v2-mt8">{view.summary.headline}</h2>
@@ -187,7 +187,7 @@ export function ListingCheckClient() {
           {view.locked_count > 0 && (
             <div className="v2-notice v2-notice--amber v2-mt12" role="note">
               <b>주의할 조항 {view.locked_count}건은 전체 보기에서 확인해요</b>
-              <span>무료로는 1건만 먼저 보여 드려요. 잠긴 항목은 지어내지 않고 그대로 잠가 두었어요.</span>
+              <span>첫 1건은 무료로 보여 드려요. 나머지는 잠겨 있어요.</span>
             </div>
           )}
 

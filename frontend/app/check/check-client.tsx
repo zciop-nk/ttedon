@@ -266,10 +266,10 @@ export function CheckClient() {
       setRevokeOpen(false);
       setRevokeMsg(
         out.revoked_count > 0
-          ? `공유 링크 ${out.revoked_count}개를 철회했어요. 이제 그 주소로는 열리지 않아요.`
+          ? `공유 링크 ${out.revoked_count}개를 끊었어요. 이제 그 주소로는 열리지 않아요.`
           : out.already_revoked_count > 0
-            ? "이미 모두 철회한 상태예요. 열려 있는 공유 링크가 없어요."
-            : "철회할 공유 링크가 없어요.",
+            ? "열려 있는 공유 링크가 없어요."
+            : "끊을 공유 링크가 없어요.",
       );
     } catch (err) {
       setRevokeError(describeV2Error(err));
@@ -348,8 +348,7 @@ export function CheckClient() {
         <span className="v2-eyebrow">로그인 없이 · 무료 점검</span>
         <h1 className="v2-h1">계약서, 서명 전에 위험 조항부터 볼까요?</h1>
         <p className="v2-lead">
-          계약서나 양도 글을 붙여넣거나 파일로 올리면 위약금, 양도 제한, 자동갱신, 휴회, 만료 위험을 확인해요. 무료로는 주의 건수와 1건을
-          먼저 보여 드려요.
+          계약서나 양도 글에서 위약금, 양도 제한, 자동갱신처럼 조심할 내용을 찾아 드려요. 몇 건인지와 첫 1건은 무료예요.
         </p>
         <div className="v2-row" style={{ marginTop: 12, flexWrap: "wrap" }}>
           <Link className="v2-btn v2-btn--outline v2-btn--sm" href="/check/listing">양도 매물 점검</Link>
@@ -450,7 +449,7 @@ export function CheckClient() {
             {phase === "analyzing" ? "점검 중…" : needConsent ? "외부 전송 동의가 필요해요" : error ? "다시 시도" : "무료로 점검하기"}
           </button>
           <p className="v2-micro">
-            이 점검은 계약서 문구와 입력값을 정해진 기준으로 대조하는 사전 점검이에요. 법률 자문이나 거래 보증이 아니에요.
+            계약서 문구를 정해진 기준과 비교한 결과예요. 법률 자문이나 거래 보증이 아니에요.
           </p>
         </form>
       )}
@@ -465,7 +464,7 @@ export function CheckClient() {
             <div className="v2-summaryrow__main">
               <div className="v2-row">
                 <SignalBadge level={view.summary.overall} />
-                <span className="v2-cap">기준일 {formatDateKo(view.as_of) || "미확인"}</span>
+                <span className="v2-cap">기준일 {formatDateKo(view.as_of) || "모름"}</span>
               </div>
               <h2 className="v2-h2 v2-mt8">{view.summary.headline}</h2>
               <div className="v2-summaryrow__counts v2-mt8">
@@ -508,7 +507,7 @@ export function CheckClient() {
               docNo={view.check_id}
               meta={
                 <>
-                  <span>기준일 {formatDateKo(view.as_of) || "미확인"}</span>
+                  <span>기준일 {formatDateKo(view.as_of) || "모름"}</span>
                   <span>
                     입력 {view.source === "upload" ? "사진·파일" : view.source === "clauses" ? "조항 목록" : "텍스트"}
                   </span>
@@ -518,7 +517,7 @@ export function CheckClient() {
               footer={
                 <>
                   <DisclaimerLine text={view.disclaimer} />
-                  <p className="v2-mt8">계약서 원문은 저장하지 않고, 근거도 이름·연락처·결제번호를 가린 발췌만 보여요.</p>
+                  <p className="v2-mt8">계약서 원문은 저장하지 않아요. 보여 드리는 문장도 이름·연락처·결제번호를 가렸어요.</p>
                 </>
               }
             >
@@ -540,7 +539,7 @@ export function CheckClient() {
           {view.paid && (
             <div className="v2-notice v2-notice--info v2-mt16" role="status">
               <b>결제가 확인되어 잠긴 항목이 모두 열렸어요</b>
-              <span>아래에서 PDF로 저장하거나 공유 점검서를 만들고 내 돈 화면으로 이어갈 수 있어요.</span>
+              <span>PDF로 저장하거나 링크로 공유할 수 있어요.</span>
             </div>
           )}
 
@@ -556,10 +555,10 @@ export function CheckClient() {
             {!share ? (
               <>
                 <p className="v2-p">
-                  개인정보를 가린 확인서 링크를 만들 수 있어요. 성명·전화·계좌·결제번호는 자동으로 지웠어요.{" "}
+                  결과를 링크로 보낼 수 있어요. 이름·전화·계좌·결제번호는 가렸어요.{" "}
                   {view.storage === "account"
                     ? "링크는 만든 날부터 30일 동안 열려요."
-                    : "로그인하지 않은 점검은 잠시만 보관해서 링크도 곧 닫혀요. 내 계정에 저장하면 30일 동안 열려요."}
+                    : "로그인하지 않으면 링크가 곧 닫혀요. 계정에 저장하면 30일 동안 열려요."}
                 </p>
                 {shareError && (
                   <div className="v2-notice v2-mt12" role="alert">
@@ -593,8 +592,7 @@ export function CheckClient() {
                 {copied === "copied" && <p className="v2-cap" role="status">공유 점검서 주소를 복사했어요.</p>}
                 {copied === "failed" && <p className="v2-cap" role="status">주소를 직접 선택해 복사해 주세요.</p>}
                 <p className="v2-cap">
-                  {formatUntilKo(share.expires_at)}까지 열려요 · 지금까지 {share.views}회 조회 · 성명·전화·계좌·결제번호를 가린
-                  공개본이에요.
+                  {formatUntilKo(share.expires_at)}까지 열려요 · 지금까지 {share.views}번 열어 봤어요. 이름·전화·계좌·결제번호는 가려져 있어요.
                 </p>
                 <Link className="v2-btn v2-btn--outline v2-btn--sm" href={share.path}>
                   공유 점검서 미리 보기
@@ -604,23 +602,23 @@ export function CheckClient() {
             {revokeMsg && <p className="v2-cap v2-mt12" role="status" data-share-revoke="done">{revokeMsg}</p>}
             <div className="v2-row v2-mt12">
               <button type="button" className="v2-btn v2-btn--sec v2-btn--sm" onClick={openRevoke} disabled={shareBusy || revokeBusy}>
-                {share ? "공유 철회" : "만들어 둔 링크 철회"}
+                {share ? "공유 끊기" : "만들어 둔 링크 끊기"}
               </button>
             </div>
           </section>
 
           <Sheet
             open={revokeOpen}
-            title="공유 링크를 철회할까요?"
+            title="공유 링크를 끊을까요?"
             onClose={() => { if (!revokeBusy) setRevokeOpen(false); }}
             footer={
               <>
                 <Button variant="outline" disabled={revokeBusy} onClick={() => setRevokeOpen(false)}>그대로 두기</Button>
-                <Button disabled={revokeBusy} onClick={revokeShare}>{revokeBusy ? "철회하는 중…" : revokeError ? "다시 시도" : "철회하기"}</Button>
+                <Button disabled={revokeBusy} onClick={revokeShare}>{revokeBusy ? "끊는 중…" : revokeError ? "다시 시도" : "끊기"}</Button>
               </>
             }
           >
-            <p>이 점검으로 만든 공유 링크가 모두 바로 닫혀요. 되돌릴 수 없고, 필요하면 새 링크를 만들 수 있어요.</p>
+            <p>만든 링크가 모두 바로 닫혀요. 되돌릴 수는 없지만 새로 만들 수 있어요.</p>
             {revokeError && <p role="alert"><b>{revokeError.title}</b><br />{revokeError.detail}</p>}
           </Sheet>
 

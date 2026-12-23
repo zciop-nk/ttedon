@@ -33,7 +33,6 @@ export function MarketSavedClient() {
   return (
     <V2Shell tab current="/market" back="/market" width="mid" title="찜한 매물">
       <header className="v2-pagehead">
-        <span className="v2-eyebrow">장터 · 찜한 매물</span>
         <h1 className="v2-h1">나중에 다시 볼 매물</h1>
         <p className="v2-lead">로그인하면 찜이 계정에 저장돼요. 로그인하지 않으면 지금 쓰는 브라우저에서만 볼 수 있어요.</p>
       </header>
@@ -70,7 +69,7 @@ export function MarketSavedClient() {
             <>
               <div className="v2-notice v2-notice--amber v2-mt12" role="note">
                 <b>찜한 매물 {missing}건을 지금 장터에서 찾을 수 없어요</b>
-                <span>이미 넘어갔거나 비공개로 바뀌었을 수 있어요. 없는 매물을 채워 보여 드리지 않아요.</span>
+                <span>이미 넘어갔거나 판매자가 숨겼을 수 있어요.</span>
               </div>
               <div className="v2-row v2-mt12">
                 {saved.ids.map((id) => (
@@ -90,7 +89,7 @@ export function MarketSavedClient() {
                       </h2>
                       <p className="v2-listing__meta">
                         <span>{l.industry}</span>
-                        <span>{listingWhere(l) || "지역 미기재"}</span>
+                        <span>{listingWhere(l) || "지역 모름"}</span>
                         {l.remaining_sessions !== null && l.remaining_sessions !== undefined && <span>남은 {formatCount(l.remaining_sessions)}회</span>}
                       </p>
                     </div>
@@ -105,7 +104,7 @@ export function MarketSavedClient() {
                   </div>
                 </article>
               ))}
-              {missing > 0 && <p className="v2-micro v2-mt8">찜한 매물 중 {missing}건은 지금 장터에서 찾을 수 없어 표시하지 않았어요.</p>}
+              {missing > 0 && <p className="v2-micro v2-mt8">찜한 매물 중 {missing}건은 지금 장터에 없어요.</p>}
             </div>
           )}
         </>

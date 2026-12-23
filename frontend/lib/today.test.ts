@@ -37,3 +37,12 @@ test("다음 확인은 오늘 이후 가장 가까운 날짜", () => {
   assert.deepEqual(nextCheck({ loans: [loan("2027-01-25")] as never, refunds: [], week: [{ title: "할부", date: "2026-12-25" }, { title: "지난 일", date: "2026-12-01" }], today }), { date: "2026-12-25", what: "할부" });
 });
 test("조사", () => { assert.equal(josa("연남점", "이", "가"), "연남점이"); assert.equal(josa("요가", "이", "가"), "요가가"); assert.equal(josa("GYM", "이", "가"), "GYM이(가)"); });
+test("금액은 서버가 준 값만 붙고, 모르거나 0이면 비움", () => {
+  const near = loan("2026-12-24"), late = loan("2026-12-20");
+  assert.equal(run({ loans: [{ ...near, balance: 120000 }] })[0].amount, 120000);
+  assert.equal(run({ loans: [{ ...late, balance: 300000 }] })[0].amount, 300000);
+  assert.equal(run({ loans: [{ ...near, balance: null }] })[0].amount, undefined);
+  assert.equal(run({ refunds: [refund({ remaining_amount: 80000, expected_refund_amount: 200000 })] })[0].amount, 80000);
+  assert.equal(run({ refunds: [refund({ remaining_amount: null, expected_refund_amount: 200000 })] })[0].amount, 200000);
+  assert.equal(run({ refunds: [refund({ remaining_amount: 0, expected_refund_amount: 200000 })] })[0].amount, undefined);
+});

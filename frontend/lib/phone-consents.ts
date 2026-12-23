@@ -75,7 +75,7 @@ export function phoneConsentSummary(list: PhoneConsentList): PhoneConsentSummary
     active: list.active_count ?? list.count - revoked,
     revoked: list.revoked_count ?? revoked,
     chainValid: list.audit_chain_valid === true,
-    chainLabel: list.audit_chain_valid === true ? "감사 로그 체인 확인됨" : "감사 로그 체인 확인 필요",
+    chainLabel: list.audit_chain_valid === true ? "기록이 바뀌지 않았어요" : "기록이 바뀌었는지 확인이 필요해요",
   };
 }
 
@@ -85,7 +85,7 @@ export function shortHash(hash: string | null | undefined): string {
 }
 
 export function recordedAtLabel(iso: string | null | undefined): string {
-  if (!iso) return "시각 미기재";
+  if (!iso) return "시각 모름";
   return iso.slice(0, 16).replace("T", " ");
 }
 

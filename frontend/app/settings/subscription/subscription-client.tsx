@@ -58,7 +58,7 @@ export function SubscriptionClient() {
 
     {!paymentReady && (
       <div className="guard mt-16" role="note">
-        지금은 결제가 연결되지 않아 여기서 구독을 시작할 수 없어요. 돈이 빠지지 않아요.
+        아직 구독을 시작할 수 없어요. 돈도 나가지 않아요.
       </div>
     )}
 
@@ -83,7 +83,7 @@ export function SubscriptionClient() {
           </div>
         ))
       )}
-      <p id="sub-pay-note" className="cap mt-8">요금은 가설 가격이에요. 실제 결제·해지는 결제가 연결되고 약관 검토가 끝난 뒤 열려요.</p>
+      <p id="sub-pay-note" className="cap mt-8">아직 정해지지 않은 요금이에요. 결제가 준비되면 시작하고 해지할 수 있어요.</p>
     </section>
 
     <section aria-labelledby="sub-billing-key">
@@ -99,7 +99,7 @@ export function SubscriptionClient() {
         {current ? "자동 갱신 켜기 (계약 전)" : "가족 구독 연결·자동 갱신 (계약 전)"}
       </button>
       <p id="sub-billing-key-note" className="cap mt-8">
-        {billingKey.note} 지금은 빌링키를 발급하지 않고 어떤 청구도 일어나지 않아요.
+        {billingKey.note} 지금은 어떤 돈도 청구하지 않아요.
       </p>
     </section>
 

@@ -56,7 +56,7 @@ const FAILURES: Record<string, string> = {
   invalid_business_number: "사업자번호는 숫자 10자리예요.",
   insufficient_data: "이용 기록이 적어 아직 예측할 수 없어요. 이용 횟수를 먼저 기록해 주세요.",
   invalid_expires_on: "끝나는 날은 내일이나 그 뒤로 골라 주세요.",
-  plan_not_found: "일정 초안을 찾지 못했어요. 다시 만들어 주세요.",
+  plan_not_found: "일정을 찾지 못했어요. 다시 만들어 주세요.",
   guardian_must_be_adult: "보호자는 성인이어야 해요.",
   owner_cannot_be_minor: "가족 대표는 미성년으로 바꿀 수 없어요.",
 };
@@ -79,7 +79,7 @@ export function alertCondition(a: Pick<PriceAlert, "direction" | "unit" | "targe
 }
 
 export function alertStatus(a: Pick<PriceAlert, "status" | "last_observed_price" | "triggered_price" | "last_checked_at">): string {
-  if (a.status === "triggered") return `목표 가격에 도달했어요${a.triggered_price == null ? "" : ` · ${a.triggered_price.toLocaleString("ko-KR")}원`}`;
+  if (a.status === "triggered") return `원하는 가격이 됐어요${a.triggered_price == null ? "" : ` · ${a.triggered_price.toLocaleString("ko-KR")}원`}`;
   if (a.last_observed_price != null) return `지켜보는 중 · 지금 ${a.last_observed_price.toLocaleString("ko-KR")}원`;
   return a.last_checked_at ? "지켜보는 중 · 비교할 가격이 아직 없어요" : "지켜보는 중";
 }
@@ -102,7 +102,7 @@ export function leftover(b: { remaining_sessions?: number | null; expires_on?: s
 }
 
 /** 예측값은 소수라 '약'을 붙여 한 자리까지만 보여 준다. */
-export const sessionsText = (n: number | null) => (n == null ? "횟수 미확인" : `약 ${Math.round(n * 10) / 10}회`);
+export const sessionsText = (n: number | null) => (n == null ? "횟수 모름" : `약 ${Math.round(n * 10) / 10}회`);
 
 /** 서버가 만든 파일을 받는다. 서버가 파일을 준 뒤에만 내려받기를 시작한다. */
 export async function downloadFile(path: string, filename: string): Promise<void> {

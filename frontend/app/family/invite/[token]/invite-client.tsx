@@ -38,12 +38,12 @@ export function FamilyInviteClient({ token }: { token: string }) {
     <ProductShell current="/twin" back="/twin" title="가족 초대">
       {done ? (
         <State face={SCENE.done} title={`‘${done}’에 함께했어요`} action={<Link className="btn pri" href="/family/share">공유 범위 보기</Link>}>
-          이제 가족이 공유한 이용권의 동의한 항목만 볼 수 있어요. 언제든 나갈 수 있어요.
+          이제 가족이 공유한 이용권을 볼 수 있어요. 언제든 나갈 수 있어요.
         </State>
       ) : (
         <>
           <div className="v2-row" style={{ marginTop: 4 }}><Sticker tone="lime">초대 링크로 들어왔어요</Sticker></div>
-          <p className="p mt-8">초대를 수락하면 가족에게 부를 표시 이름을 정할 수 있어요. 실제 이름·연락처는 적지 않아도 돼요.</p>
+          <p className="p mt-8">초대를 수락하고 가족이 부를 이름을 정해요. 실제 이름은 적지 않아도 돼요.</p>
           <form className="mt-16" onSubmit={submit} noValidate>
             <div className="field">
               <label htmlFor="inv-alias">부를 이름 (선택)</label>

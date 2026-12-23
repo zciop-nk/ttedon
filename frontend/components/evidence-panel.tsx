@@ -17,6 +17,7 @@ import {
 } from "@/lib/award";
 import { formatDate } from "@/lib/copy";
 import { DateField } from "@/components/ui/fields";
+import { Select } from "@/components/ui/select";
 
 const shortDate = (iso?: string | null) => (iso ? formatDate(iso.slice(0, 10)) : "");
 
@@ -67,7 +68,7 @@ export function EvidencePanel({ passId }: { passId: string }) {
       ...(Object.keys(identifiers).length ? { identifiers } : {}),
     });
     setFilename(""); setBizName(""); setAmount(""); setSignedOn(""); setText("");
-    if (out.duplicate) return "이미 등록한 증빙이에요. 중복으로 세지 않았어요.";
+    if (out.duplicate) return "이미 등록한 증빙이에요.";
     if (out.status === "linked" && out.pass_id === passId) return `${out.message ?? "증빙을 이 이용권에 자동으로 연결했어요"} · 신뢰도 ${confidencePct(out.confidence)}`;
     if (out.status === "linked") return `다른 이용권에 연결됐어요${out.message ? ` · ${out.message}` : ""}. 이 이용권이 맞으면 아래에서 다시 연결해 주세요.`;
     if (out.status === "needs_confirmation") return `확인 필요 · ${out.message ?? "일부 정보만 맞아서 사용자 확인을 기다려요"}`;
@@ -94,7 +95,7 @@ export function EvidencePanel({ passId }: { passId: string }) {
       {mine ? <div className="btn-row mt-12">
         {x.status === "needs_confirmation" && <button type="button" className="btn pri sm" disabled={!!busy} onClick={() => run(`confirm-${x.evidence_id}`, async () => {
           await core4.confirmEvidence(x.evidence_id, { pass_id: passId });
-          return "이용권에 연결했어요. 연결된 증빙이 바뀌어 관련 요청서·맡긴 일을 다시 확인해요.";
+          return "이용권에 연결했어요. 관련된 요청서와 맡긴 일도 다시 확인할게요.";
         })}>{busy === `confirm-${x.evidence_id}` ? "연결하고 있어요…" : "이 이용권에 연결하기"}</button>}
         {x.status === "unlinked" && <button type="button" className="btn sec sm" disabled={!!busy} onClick={() => run(`relink-${x.evidence_id}`, async () => {
           await core4.relinkEvidence(x.evidence_id, passId);
@@ -102,7 +103,7 @@ export function EvidencePanel({ passId }: { passId: string }) {
         })}>다시 연결하기</button>}
         {x.status === "linked" && <button type="button" className="btn text sm" disabled={!!busy} onClick={() => run(`unlink-${x.evidence_id}`, async () => {
           await core4.unlinkEvidence(x.evidence_id);
-          return "연결을 풀었어요. 증빙 기록은 지우지 않고 남겨 둬요.";
+          return "연결을 풀었어요. 증빙은 그대로 있어요.";
         })}>연결 해제</button>}
       </div> : <button type="button" className="btn sec sm mt-12" disabled={!!busy} onClick={() => run(`relink-${x.evidence_id}`, async () => {
         await core4.relinkEvidence(x.evidence_id, passId);
@@ -130,15 +131,14 @@ export function EvidencePanel({ passId }: { passId: string }) {
 
     {others.length > 0 && <div className="mt-8">
       <h3 className="lbl-s">연결을 기다리는 증빙</h3>
-      <p className="sub">다른 이용권에 붙었거나 아직 어디에도 연결되지 않은 증빙이에요. 이 이용권이 맞으면 연결해 주세요.</p>
+      <p className="sub">이 이용권의 증빙이 맞으면 연결해 주세요.</p>
       {others.slice(0, 8).map((x) => itemCard(x, false))}
     </div>}
 
     <h3 className="lbl-s">증빙 추가</h3>
     <div className="field"><label htmlFor="ev-kind">증빙 종류</label>
-      <select id="ev-kind" className="inp" value={kind} disabled={!!busy} onChange={(e) => setKind(e.target.value)}>
-        {EVIDENCE_KINDS.map((k) => <option key={k.value} value={k.value}>{k.label}</option>)}
-      </select></div>
+      <Select id="ev-kind" label="증빙 종류" value={kind} disabled={!!busy} onChange={setKind}
+        options={EVIDENCE_KINDS.map((k) => ({ value: k.value, label: k.label }))} /></div>
     <div className="field mt-12"><label htmlFor="ev-biz">업체 이름</label>
       <input id="ev-biz" className="inp" maxLength={80} placeholder="예: A필라테스 연남점" value={bizName} disabled={!!busy} onChange={(e) => setBizName(e.target.value)} /></div>
     <div className="field mt-12"><label htmlFor="ev-amt">금액 (원)</label>
@@ -149,6 +149,6 @@ export function EvidencePanel({ passId }: { passId: string }) {
     <div className="field mt-12"><label htmlFor="ev-text">증빙에 적힌 내용 (선택)</label>
       <textarea id="ev-text" className="inp" rows={3} maxLength={5000} value={text} disabled={!!busy} placeholder="예: 영수증 A필라테스 연남점 2,400,000원" onChange={(e) => setText(e.target.value)} /></div>
     <button type="button" className="btn sec mt-12" disabled={!!busy || !canAdd} onClick={add}>{busy === "add" ? "살펴보고 있어요…" : "증빙으로 추가하기"}</button>
-    <p className="cap mt-8">넣은 증빙은 이용권의 업체명·금액·계약일·횟수와 맞춰 봐요. 신뢰도가 높으면 자동으로 연결하고, 애매하면 확인을 기다려요.</p>
+    <p className="cap mt-8">업체명·금액·계약일·횟수가 맞으면 자동으로 연결해요. 헷갈리면 먼저 여쭤볼게요.</p>
   </Fold>;
 }

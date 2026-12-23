@@ -99,7 +99,7 @@ export default function UploadPass() {
 
   return <ProductShell current="/passes" back="/register" title="사진·문서로 등록"
     cta={<button type="button" className="btn pri" disabled={!file || !!busy || doorClosed} onClick={upload}>{busy === "upload" ? "읽고 있어요…" : doorClosed ? "외부 전송 동의가 필요해요" : "이 파일 읽기"}</button>}>
-    <Lead title="계약서를 보여 주세요.">읽은 문장을 원문에서 하나씩 짚어 드릴게요. 확인하기 전에는 저장하지 않아요.</Lead>
+    <Lead title="계약서를 보여 주세요.">어디서 읽었는지 하나씩 보여 드릴게요. 확인하기 전에는 저장하지 않아요.</Lead>
     {error && <div className="td-err mt-12" role="alert">{error}</div>}
     {error && file && <Link className="btn sec sm mt-8" href="/register/pass">직접 입력하기</Link>}
     <div className={`drop ${file ? "has" : ""}`} aria-busy={busy === "upload"}>
@@ -121,7 +121,7 @@ export default function UploadPass() {
       <b>사진이 외부 AI로 전송돼요.</b> 글자를 읽으려고 원본 사진을 {cap.model ?? "OpenAI"}로 보내요. 파일 이름과 내 정보는 함께 보내지 않아요.
       <label className="ocr-consent"><input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} disabled={!!busy} />
         <span>원본 사진을 외부 AI로 보내는 데 동의해요</span></label></div></div>
-      : <p className="help mt-16">{cap?.parser === "rule" ? "지금 서버는 글자가 들어 있는 PDF만 읽을 수 있어요. 사진을 고르면 읽지 못한 칸을 직접 채우게 도와 드려요. " : cap ? "이 서버 안에서만 읽고 외부로 보내지 않아요. " : ""}주민번호·계좌·전화번호는 가려서 저장하고, 원본 파일은 남기지 않아요.</p>}
+      : <p className="help mt-16">{cap?.parser === "rule" ? "지금은 글자를 복사할 수 있는 PDF만 읽어요. 사진은 보면서 직접 채울 수 있어요. " : cap ? "이 서버 안에서만 읽고 외부로 보내지 않아요. " : ""}주민번호·계좌·전화번호는 가려서 저장하고, 원본 파일은 남기지 않아요.</p>}
     {!file && <Link className="btn text mt-8" href="/register/pass">직접 입력하기</Link>}
   </ProductShell>;
 }

@@ -33,11 +33,11 @@ export function GoalTools({ goalId, version, status, onChanged }: { goalId: stri
     <Fold title="기록 내려받기" sub="PDF · 문서 · 캘린더 파일">
       <button type="button" className="btn sec sm mt-8" disabled={!!busy} onClick={() => job("pdf", async () => {
         await downloadFromApi(`/api/goals/${encodeURIComponent(goalId)}/export?format=pdf`, `떼돈-수행기록-${goalId}.pdf`);
-        return "수행 기록을 PDF 파일로 내려받았어요 (한글 폰트 포함 · 개인정보 가림).";
+        return "기록을 PDF로 내려받았어요. 개인정보는 가렸어요.";
       })}>{busy === "pdf" ? "만드는 중…" : "PDF로 받기"}</button>
       <button type="button" className="btn sec sm mt-8" disabled={!!busy} onClick={() => job("md", async () => {
         await downloadFromApi(`/api/goals/${encodeURIComponent(goalId)}/export?format=markdown`, `${goalId}-report.md`);
-        return "기록을 글 파일로 내려받았어요 (개인정보 가림).";
+        return "기록을 글 파일로 내려받았어요. 개인정보는 가렸어요.";
       })}>{busy === "md" ? "만드는 중…" : "글 파일(마크다운)로 받기"}</button>
       <button type="button" className="btn sec sm mt-8" disabled={!!busy} onClick={() => job("ics", async () => {
         try {
@@ -107,6 +107,6 @@ export function GoalTools({ goalId, version, status, onChanged }: { goalId: stri
         await p0b.confirmGiveUp(goalId, true, version); setAsk(false);
         return "정해 둔 기준에 따라 맡긴 일을 끝냈어요.";
       })}>{busy === "accept" ? "끝내는 중…" : "그만두기"}</Button></>}>
-      <p>더 이상 확인하거나 요청서를 준비하지 않아요. 지금까지의 기록은 남아요.</p></Sheet></div>
+      <p>이제 확인하거나 요청서를 준비하지 않아요. 지금까지의 기록은 남아요.</p></Sheet></div>
   </>;
 }

@@ -79,7 +79,7 @@ export const ENTRY_LABELS: Record<string, string> = {
   loan_reask_warning: "미상환 경고", pass_payment: "이용권 결제 후보", refund_closure: "환불·폐업 신호",
 };
 
-export const formatWon = (n: number | null | undefined) => (n == null ? "금액 미확인" : `${n.toLocaleString("ko-KR")}원`);
+export const formatWon = (n: number | null | undefined) => (n == null ? "금액 모름" : `${n.toLocaleString("ko-KR")}원`);
 export const formatDay = (day: string | null | undefined) => (day ? day : "기한 없음");
 
 /** ISO 시각을 한국 시간(KST) '12월 23일 09:00' 꼴로. 서버·브라우저 시간대와 상관없이 같은 값. */
@@ -112,7 +112,7 @@ export function loanProgress(loan: IngestLoan | null): number {
 
 export function loanLine(loan: IngestLoan | null): string | null {
   if (!loan) return null;
-  const parts = [loan.balance != null ? `잔액 ${formatWon(loan.balance)}` : loan.principal != null ? `원금 ${formatWon(loan.principal)}` : "원금 미확인"];
+  const parts = [loan.balance != null ? `잔액 ${formatWon(loan.balance)}` : loan.principal != null ? `원금 ${formatWon(loan.principal)}` : "원금 모름"];
   if (loan.repaid > 0) parts.push(`갚은 돈 ${formatWon(loan.repaid)}`);
   if (loan.due_on) parts.push(`기한 ${loan.due_on}`);
   return parts.join(" · ");
@@ -147,19 +147,19 @@ export function iosSteps(endpoint: string): GuideStep[] {
   return [
     { no: "01", title: "단축어에 떼돈 받을 곳 연결",
       summary: "단축어 앱 > 떼돈 > 내 단축어에서 ‘URL의 콘텐츠 가져오기’ 동작 하나로 보내요.",
-      lines: [`주소 ${endpoint}`, "방법 POST · 요청 본문 JSON", "헤더 Authorization: Bearer <위에서 만든 수신 토큰>",
+      lines: [`주소 ${endpoint}`, "방법 POST · 요청 본문 JSON", "헤더 Authorization: Bearer <위에서 만든 연결 키>",
         "본문 sender_name·text·occurred_at·external_id에 단축어 변수를 넣어요"],
-      tip: "토큰은 만든 직후 한 번만 보여요. 편집기 창을 닫기 전에 붙여 넣으세요." },
-    { no: "02", title: "트리거 고르기",
-      summary: "문자·이메일 수신 또는 뒷면 이중 탭·공유 시트 중 하나로 실행해요.",
-      lines: ["메시지 수신 시 — 보낸 사람을 지정하면 그 사람 문자만", "이메일 수신 시", "뒷면 이중 탭 · 공유 시트 — 화면 캡처를 보낼 때",
-        "카톡 앱 알림은 iOS 단축어 트리거로 열 수 없어요. 대화 화면을 캡처해 공유 시트로 보내세요."],
+      tip: "연결 키는 한 번만 보여요. 창을 닫기 전에 붙여 넣으세요." },
+    { no: "02", title: "언제 보낼지 고르기",
+      summary: "문자나 이메일이 올 때, 또는 직접 공유할 때 보내요.",
+      lines: ["문자가 올 때: 보낸 사람을 고르면 그 사람 문자만 보내요", "이메일이 올 때", "뒷면을 두 번 두드리거나 공유를 누를 때: 화면 캡처를 보내요",
+        "카톡 알림은 자동으로 받을 수 없어요. 대화를 캡처해 공유해 주세요."],
       tip: "기기에서 광고·인증번호·날씨는 먼저 거르고, 계좌번호·주민번호는 보내지 않아요." },
     { no: "03", title: "한 번 실행해 연결 확인",
-      summary: "아래 ‘이 토큰으로 연결 확인’을 누르거나 단축어를 한 번 눌러 보세요.",
-      lines: ["‘최근 받은 내용’에 방금 보낸 기록이 보이면 연결 끝", "사람별 누적 타임라인에 ‘차용 후보’가 쌓여요",
-        "로그인 전에 만든 토큰은 24시간 뒤 사라져요. 로그인하면 계정에 남아요."],
-      tip: "연결을 끊을 때는 토큰을 ‘폐기’하세요. 폐기한 토큰은 바로 거절돼요." },
+      summary: "위의 ‘연결 확인하기’를 누르거나 단축어를 한 번 실행해 보세요.",
+      lines: ["‘최근 받은 내용’에 방금 보낸 기록이 보이면 연결 끝", "빌린 돈 얘기는 사람별 기록에 모여요",
+        "로그인하지 않고 만든 키는 24시간 뒤 사라져요."],
+      tip: "그만 받고 싶으면 ‘연결 끊기’를 눌러 주세요." },
   ];
 }
 

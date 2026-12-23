@@ -46,7 +46,7 @@ export function shareCtaCopy(variant: ExperimentVariant): ShareCtaCopy {
   return {
     variant: "A",
     label: "내 계약서도 무료로 점검하기",
-    note: "계약서 문구를 정해진 기준으로 대조해 위험 조항을 알려 드려요.",
+    note: "계약서에서 조심할 내용을 찾아 드려요.",
   };
 }
 

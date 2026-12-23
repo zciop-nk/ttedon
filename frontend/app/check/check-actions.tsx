@@ -77,7 +77,7 @@ export function SaveToAccount({
       ) : (
         <>
           <p className="v2-p">
-            로그인하지 않은 점검은 {until ? `${until}까지만` : "잠시만"} 보관해요. 저장해 두면 나중에도 다시 보고 공유 링크도 철회할 수 있어요.
+            로그인하지 않은 점검은 {until ? `${until}까지만` : "잠시만"} 보관해요. 저장하면 언제든 다시 보고 공유 링크도 끊을 수 있어요.
           </p>
           {needLogin ? (
             <>
@@ -142,7 +142,7 @@ export function DelegateDraft({ view }: { view: CheckView }) {
       </div>
       {!draft ? (
         <>
-          <p className="v2-p">점검에서 나온 확인할 일과 가게에 보낼 요청서를 초안으로 정리해요. 누구에게도 보내지 않아요.</p>
+          <p className="v2-p">확인할 일과 가게에 보낼 요청서를 미리 써 드려요. 보내지는 않아요.</p>
           {error && <ErrorNotice error={error} />}
           <button type="button" className="v2-btn v2-btn--outline v2-btn--block v2-mt12" onClick={create} disabled={busy}>
             {busy ? "초안을 만드는 중…" : error ? "다시 시도" : "이 일 맡기기"}
@@ -152,7 +152,7 @@ export function DelegateDraft({ view }: { view: CheckView }) {
         <div data-goal-draft={draft.draft_id}>
           <div className="v2-notice v2-notice--info" role="status">
             <b>초안을 만들었어요. 아직 맡긴 건 아니에요</b>
-            <span>계약한 이용권을 등록하면 그 약속에서 떼돈에게 맡길 수 있어요. 요청서는 승인하기 전에는 보내지 않아요.</span>
+            <span>이용권을 등록하면 떼돈에게 맡길 수 있어요. 요청서는 승인하기 전에는 보내지 않아요.</span>
           </div>
           <p className="v2-p v2-mt12"><b>{draft.title}</b></p>
           {draft.summary && <p className="v2-cap">{draft.summary}</p>}

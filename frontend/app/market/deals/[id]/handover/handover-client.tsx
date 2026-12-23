@@ -34,20 +34,19 @@ export function MarketHandoverClient({ id }: { id: string }) {
   const handover = data?.handover ?? null;
 
   return (
-    <V2Shell tab current="/market" back={back} width="mid" title="인계">
+    <V2Shell tab current="/market" back={back} width="mid" title="이용권 넘기기">
       <header className="v2-pagehead">
-        <span className="v2-eyebrow">장터 · 인계</span>
-        <h1 className="v2-h1">{handover?.completed ? "거래를 마쳤어요" : "인계 전에 하나씩 확인해요"}</h1>
-        <p className="v2-lead">{handover?.completed ? "판매자와 구매자가 모두 인계를 확인했어요." : "입금·명의 변경·양도비를 확인한 뒤, 두 사람이 각자 확인해야 거래가 끝나요."}</p>
+        <h1 className="v2-h1">{handover?.completed ? "거래를 마쳤어요" : "넘기기 전에 하나씩 확인해요"}</h1>
+        <p className="v2-lead">{handover?.completed ? "두 분 모두 확인했어요." : "입금·명의 변경·양도비를 보고 두 분 모두 확인을 누르면 거래가 끝나요."}</p>
       </header>
 
       <ErrorNotice error={error} onRetry={reload} />
-      {!data && !error && <p className="v2-p" role="status">인계 기록을 불러오고 있어요.</p>}
+      {!data && !error && <p className="v2-p" role="status">거래 기록을 불러오고 있어요.</p>}
 
       {data && !handover && (
         <div className="v2-state">
-          <h2>아직 인계를 시작하지 않았어요</h2>
-          <p>거래 화면에서 금액에 합의한 뒤 인계를 시작해 주세요.</p>
+          <h2>아직 넘길 단계가 아니에요</h2>
+          <p>먼저 거래 화면에서 금액을 정해 주세요.</p>
           <Link className="v2-btn" href={back} style={{ marginTop: 16 }}>거래 화면으로 가기</Link>
         </div>
       )}
@@ -77,8 +76,8 @@ export function MarketHandoverClient({ id }: { id: string }) {
                     <span className="t"><b>{c.label}</b><span>{c.hint}</span></span>
                   </label>
                 ))}
-                <button type="button" className="v2-btn v2-btn--block" style={{ marginTop: 16 }} disabled={busy || done < checks.length} aria-describedby="handover-hint" onClick={() => void run(async () => { await v2Api.confirmHandover(handover.handover_id); reload(); })}>{busy ? "저장하는 중…" : "인계 확인하기"}</button>
-                <p id="handover-hint" className="v2-micro">누르면 되돌릴 수 없어요. 떼돈이 입금이나 명의 변경을 대신 확인하지는 않아요.</p>
+                <button type="button" className="v2-btn v2-btn--block" style={{ marginTop: 16 }} disabled={busy || done < checks.length} aria-describedby="handover-hint" onClick={() => void run(async () => { await v2Api.confirmHandover(handover.handover_id); reload(); })}>{busy ? "저장하는 중…" : "다 확인했어요"}</button>
+                <p id="handover-hint" className="v2-micro">되돌릴 수 없어요. 입금과 명의 변경은 떼돈이 대신 확인해 드릴 수 없으니 직접 봐 주세요.</p>
               </section>
             )}
             {handover.confirmed[mine] && !handover.completed && <p className="v2-notice v2-notice--info v2-mt12" role="status"><b>내 확인을 저장했어요</b><span>상대방이 확인하면 거래가 끝나고 매물이 장터에서 내려가요.</span></p>}

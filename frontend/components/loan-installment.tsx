@@ -27,7 +27,7 @@ export function LoanInstallment({ loan, onPick }: { loan: Loan; onPick: (row: Lo
     {!plan && !error && <p className="sub" role="status">분할 금액을 계산하고 있어요.</p>}
     {plan && <>
       <p className="sub">{plan.interest_kind === "agreed"
-        ? `연 ${plan.annual_rate_pct}% 약정 · 이자 합계 ${plan.total_interest == null ? "미확인" : won(plan.total_interest)}${plan.total_amount == null ? "" : ` · 총 ${won(plan.total_amount)}`}`
+        ? `연 ${plan.annual_rate_pct}% 약정 · 이자 합계 ${plan.total_interest == null ? "모름" : won(plan.total_interest)}${plan.total_amount == null ? "" : ` · 총 ${won(plan.total_amount)}`}`
         : plan.note}</p>
       <ul className="mt-12">
         {plan.rows.map((row) => <li key={row.installment_no} className="ev">
@@ -35,7 +35,7 @@ export function LoanInstallment({ loan, onPick }: { loan: Loan; onPick: (row: Lo
             <b>{row.installment_no}회차 · {formatDate(row.due_on)}</b>
             <b className="num">{row.total == null ? "—" : won(row.total)}</b>
           </div>
-          <p className="sub mt-4">원금 {won(row.principal)}{row.interest == null ? " · 이자 미확인" : ` · 이자 ${won(row.interest)}`}</p>
+          <p className="sub mt-4">원금 {won(row.principal)}{row.interest == null ? " · 이자 모름" : ` · 이자 ${won(row.interest)}`}</p>
           {row.status === "paid" ? <p className="cap mt-4">기록됨</p>
             : loan.status === "active" ? <button type="button" className="link mt-8"
               onClick={() => onPick(row)}>이 회차 기록하기</button> : null}

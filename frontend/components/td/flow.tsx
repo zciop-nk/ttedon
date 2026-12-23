@@ -17,9 +17,9 @@ export function Lead({ face, who, chip, tone = "", title, children }: { face?: s
 }
 
 /** TodayAction · NextAction: v4.1 히어로 한 가지 카드 — 스티커(화면당 1개) · 큰 제목 · 캐릭터 · 주행동 하나. */
-export function TodayAction({ tone, chip, title, reason, face, sticker, stickerTone = "lime", children }: { tone: ChipTone; chip: string; title: string; reason: ReactNode; face?: string; sticker?: string; stickerTone?: StickerTone; children: ReactNode }) {
-  return <section className={`today${sticker ? " has-sticker" : ""}`} aria-label="먼저 할 일">
-    <div className="hd"><div><Chip tone={tone}>{chip}</Chip><h3>{title}</h3><p>{reason}</p></div>{face && <span className="fc"><Face k={face} /></span>}</div>
+export function TodayAction({ tone, chip, title, amount, reason, face, sticker, stickerTone = "lime", children }: { tone: ChipTone; chip: string; title: string; amount?: string; reason: ReactNode; face?: string; sticker?: string; stickerTone?: StickerTone; children: ReactNode }) {
+  return <section className={`today${sticker ? " has-sticker" : ""}${amount ? " has-amount" : ""}`} aria-label="먼저 할 일">
+    <div className="hd"><div><Chip tone={tone}>{chip}</Chip><h3>{title}</h3>{amount && <strong className="amt num">{amount}</strong>}<p>{reason}</p></div>{face && <span className="fc"><Face k={face} /></span>}</div>
     {children}
     {sticker && <Sticker tone={stickerTone} className="hero-sticker">{sticker}</Sticker>}
   </section>;
