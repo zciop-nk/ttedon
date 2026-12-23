@@ -2,7 +2,8 @@
  * 떼돈 2.0 프런트 API 클라이언트 (Track B).
  *
  * - 비회원 안심 점검: POST /api/check/analyze · GET /api/check/{id} · POST /api/check/{id}/share
- *                     GET /api/r/{token} · POST /api/check/{id}/claim
+ *                     GET /api/r/{token} · POST /api/check/{id}/claim · /goal-draft · /share/revoke
+ *                     GET /api/check/{id}/report.pdf (잠금 해제한 점검만)
  * - 돈의 디지털 트윈: GET /api/twin/summary · POST /api/twin/simulate · POST /api/twin/life-scenarios
  * - 장터:             GET/POST /api/market/listings · GET/POST /api/market/wanted
  *                     신청·대화·협의·인계·찜은 판매자와 구매자 두 사람만 보는 서버 기록이다
@@ -137,6 +138,10 @@ export type CheckView = {
   privacy: CheckPrivacy;
   ocr: Record<string, unknown>;
   disclaimer: string;
+  /** "account"면 내 계정에 저장된 점검, 아니면 비회원 임시 보관 */
+  storage: string | null;
+  /** 비회원 임시 보관이 끝나는 시각 */
+  expires_at: string | null;
   unlock: CheckUnlock;
 };
 
@@ -178,6 +183,25 @@ export type ClaimResult = {
   user_id: string;
   saved_to_account: boolean;
   check: CheckView;
+};
+
+export type ShareRevokeResult = {
+  check_id: string;
+  revoked_count: number;
+  already_revoked_count: number;
+};
+
+export type CheckGoalDraftStep = { step_id: string; title: string; detail: string };
+
+/** 점검 결과로 만든 초안. 맡긴 일이 시작됐거나 요청서를 보냈다는 뜻이 아니다. */
+export type CheckGoalDraft = {
+  draft_id: string;
+  check_id: string;
+  title: string;
+  summary: string;
+  steps: CheckGoalDraftStep[];
+  request_title: string;
+  request_body: string;
 };
 
 /* ────────────────────────────── 결제(PG 체크아웃) 타입 ────────────────────────────── */
@@ -874,6 +898,8 @@ function parseCheckView(data: unknown): CheckView {
     privacy: isObj(data.privacy) ? (data.privacy as CheckPrivacy) : {},
     ocr: isObj(data.ocr) ? data.ocr : {},
     disclaimer: typeof data.disclaimer === "string" ? data.disclaimer : "",
+    storage: typeof data.storage === "string" ? data.storage : null,
+    expires_at: typeof data.expires_at === "string" ? data.expires_at : null,
     unlock: {
       price_krw: typeof unlock.price_krw === "number" ? unlock.price_krw : 0,
       available: unlock.available === true,
@@ -1002,6 +1028,47 @@ function parseClaimResult(data: unknown): ClaimResult {
     saved_to_account: data.saved_to_account === true,
     check: parseCheckView(data.check),
   };
+}
+
+function parseShareRevoke(data: unknown): ShareRevokeResult {
+  if (!isObj(data) || data.revoked !== true || typeof data.check_id !== "string" || typeof data.revoked_count !== "number") {
+    invalid("공유 철회");
+  }
+  return {
+    check_id: data.check_id,
+    revoked_count: data.revoked_count,
+    already_revoked_count: typeof data.already_revoked_count === "number" ? data.already_revoked_count : 0,
+  };
+}
+
+function parseCheckGoalDraft(data: unknown): CheckGoalDraft {
+  if (!isObj(data) || typeof data.draft_id !== "string" || !isObj(data.goal) || !isObj(data.request_draft)) {
+    invalid("맡길 일 초안");
+  }
+  const goal = data.goal;
+  const draft = data.request_draft;
+  if (typeof goal.title !== "string" || !Array.isArray(goal.steps) || typeof draft.body !== "string" || !draft.body) {
+    invalid("맡길 일 초안");
+  }
+  return {
+    draft_id: data.draft_id,
+    check_id: typeof data.check_id === "string" ? data.check_id : "",
+    title: goal.title,
+    summary: typeof goal.summary === "string" ? goal.summary : "",
+    steps: goal.steps.filter(isObj).map((s) => ({
+      step_id: typeof s.step_id === "string" ? s.step_id : "",
+      title: typeof s.title === "string" ? s.title : "",
+      detail: typeof s.detail === "string" ? s.detail : "",
+    })),
+    request_title: typeof draft.title === "string" ? draft.title : "",
+    request_body: draft.body,
+  };
+}
+
+/** 잠긴 항목의 설명은 초안에서도 보여 주지 않는다. 열린 항목으로 확인된 단계만 설명을 남긴다. */
+export function visibleDraftSteps(draft: CheckGoalDraft, items: CheckItem[]): CheckGoalDraftStep[] {
+  const open = new Set(items.filter((it) => !it.locked).map((it) => `step-${it.id}`));
+  return draft.steps.map((s) => (open.has(s.step_id) ? s : { ...s, detail: "" }));
 }
 
 function parseTwinSection<T>(v: unknown, what: string): TwinSection<T> {
@@ -1751,6 +1818,38 @@ export function createV2Api(options: V2ClientOptions = {}) {
       request<SharedReport>(`/api/r/${encodeURIComponent(token)}`, { signal: opts.signal }, parseSharedReport),
     claimCheck: (checkId: string, opts: { signal?: AbortSignal } = {}) =>
       request<ClaimResult>(`/api/check/${encodeURIComponent(checkId)}/claim`, { method: "POST", signal: opts.signal }, parseClaimResult),
+    revokeCheckShare: (checkId: string, opts: { signal?: AbortSignal } = {}) =>
+      request<ShareRevokeResult>(`/api/check/${encodeURIComponent(checkId)}/share/revoke`, { method: "POST", signal: opts.signal }, parseShareRevoke),
+    createCheckGoalDraft: (checkId: string, opts: { signal?: AbortSignal } = {}) =>
+      request<CheckGoalDraft>(`/api/check/${encodeURIComponent(checkId)}/goal-draft`, { method: "POST", signal: opts.signal }, parseCheckGoalDraft),
+    /** 잠금 해제한 점검의 PDF. 서버가 402를 주면 파일 대신 payment_required를 던진다. */
+    getCheckReportPdf: async (checkId: string, opts: { signal?: AbortSignal } = {}): Promise<Blob> => {
+      let response: Response;
+      let blob: Blob;
+      try {
+        response = await fetchImpl(`${baseUrl}/api/check/${encodeURIComponent(checkId)}/report.pdf`, {
+          method: "GET",
+          credentials: "include",
+          cache: "no-store",
+          headers: { Accept: "application/pdf, application/json" },
+          signal: opts.signal ?? AbortSignal.timeout(60000),
+        });
+        blob = await response.blob();
+      } catch (e) {
+        if (opts.signal?.aborted) throw e;
+        throw new V2ApiError(0, "network_error", "연결하지 못했어요", {});
+      }
+      if (!response.ok) {
+        const data: unknown = await blob.text().then(JSON.parse).catch(() => null);
+        const obj = isObj(data) ? data : {};
+        const code = typeof obj.error === "string" && obj.error ? obj.error : `http_${response.status}`;
+        throw new V2ApiError(response.status, code, readDetail(obj.detail), obj);
+      }
+      if (!blob.size || !(response.headers.get("Content-Type") ?? "").includes("application/pdf")) {
+        throw new V2ApiError(response.status, "invalid_response", "", {});
+      }
+      return blob;
+    },
     unlockCheck: (checkId: string, input: { payment_id: string }, opts: { signal?: AbortSignal } = {}) =>
       request<CheckView>(
         `/api/check/${encodeURIComponent(checkId)}/unlock`,
@@ -2062,6 +2161,8 @@ const CODE_TITLE: Record<string, { title: string; detail?: string }> = {
   share_not_found: { title: "공유 점검서를 찾을 수 없어요", detail: "링크가 만료됐거나 철회된 확인서일 수 있어요." },
   share_expired: { title: "공유 링크가 만료됐어요", detail: "공유 링크는 만든 날부터 30일 동안만 열려요." },
   check_not_found: { title: "점검 기록을 찾을 수 없어요", detail: "주소가 바뀌었거나 만료된 점검이에요." },
+  check_expired: { title: "점검 보관 시간이 지났어요", detail: "로그인하지 않은 점검은 잠시만 보관해요. 다시 점검해 주세요." },
+  pdf_generation_failed: { title: "PDF를 만들지 못했어요", detail: "잠시 뒤 다시 시도해 주세요." },
   pass_not_found: { title: "이용권을 찾을 수 없어요", detail: "이용권을 등록한 뒤 다시 시도해 주세요." },
   payment_not_configured: { title: "결제가 아직 연결되지 않았어요", detail: "지금은 잠금 해제를 처리하지 않아요. 돈이 빠지지 않았어요." },
   payment_provider_not_configured: { title: "결제가 아직 연결되지 않았어요", detail: "결제사 키가 설정되지 않아 결제를 진행하지 않았어요. 돈이 빠지지 않았어요." },

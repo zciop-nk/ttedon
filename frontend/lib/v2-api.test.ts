@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { createV2Api, describeV2Error, normalizeLifeScenarios, normalizeTwinSimulation, V2ApiError } from "./v2-api.ts";
+import { createV2Api, describeV2Error, normalizeLifeScenarios, normalizeTwinSimulation, V2ApiError, visibleDraftSteps } from "./v2-api.ts";
 
 /* ───────────────────────── 테스트 도우미 ───────────────────────── */
 
@@ -338,6 +338,68 @@ test("claimCheck: 로그인 전(401)이면 login_required를 보존해 던진다
   );
   assert.equal(calls[0].init.method, "POST");
   assert.equal(calls[0].url, "http://backend.test/api/check/chk-abc123/claim");
+});
+
+test("claimCheck: 저장 성공이면 계정 보관 상태의 점검을 돌려준다", async () => {
+  const { fetch } = mockFetch(() => jsonResponse({ check_id: "chk-abc123", claimed: true, user_id: "usr-1", saved_to_account: true, check: { ...checkView, storage: "account" } }));
+  const out = await createV2Api({ baseUrl: "http://backend.test", fetch }).claimCheck("chk-abc123");
+  assert.equal(out.saved_to_account, true);
+  assert.equal(out.check.storage, "account");
+  assert.equal(out.check.expires_at, null);
+});
+
+test("revokeCheckShare: 철회 건수를 그대로 돌려주고, 만료(410)를 공유 만료로 부르지 않는다", async () => {
+  const ok = mockFetch(() => jsonResponse({ check_id: "chk-abc123", revoked: true, revoked_count: 2, already_revoked_count: 1, revoked_at: "x" }));
+  const out = await createV2Api({ baseUrl: "http://backend.test", fetch: ok.fetch }).revokeCheckShare("chk-abc123");
+  assert.deepEqual(out, { check_id: "chk-abc123", revoked_count: 2, already_revoked_count: 1 });
+  assert.equal(ok.calls[0].init.method, "POST");
+  assert.equal(ok.calls[0].url, "http://backend.test/api/check/chk-abc123/share/revoke");
+
+  const gone = mockFetch(() => jsonResponse({ error: "check_expired", detail: "비회원 점검 임시 보관 시간이 지났어요" }, 410));
+  await assert.rejects(
+    () => createV2Api({ baseUrl: "http://backend.test", fetch: gone.fetch }).revokeCheckShare("chk-abc123"),
+    (err: unknown) => describeV2Error(err).title === "점검 보관 시간이 지났어요",
+  );
+  const odd = mockFetch(() => jsonResponse({ ok: true }));
+  await assert.rejects(
+    () => createV2Api({ baseUrl: "http://backend.test", fetch: odd.fetch }).revokeCheckShare("chk-abc123"),
+    (err: unknown) => err instanceof V2ApiError && err.code === "invalid_response",
+  );
+});
+
+test("createCheckGoalDraft: 초안을 읽고, 잠긴 항목의 설명은 화면용 단계에서 뺀다", async () => {
+  const { fetch, calls } = mockFetch(() => jsonResponse({
+    draft_id: "gdr-1", check_id: "chk-abc123",
+    goal: { title: "위약금 확인", summary: "2개 중 2개", steps: [
+      { step_id: "step-penalty", title: "위약금·해지 확인", detail: "위약금이 30%예요" },
+      { step_id: "step-transfer", title: "양도 확인", detail: "유료 항목 설명" },
+    ] },
+    request_draft: { title: "[위약금] 요청", body: "안녕하세요." },
+  }, 201));
+  const draft = await createV2Api({ baseUrl: "http://backend.test", fetch }).createCheckGoalDraft("chk-abc123");
+  assert.equal(calls[0].url, "http://backend.test/api/check/chk-abc123/goal-draft");
+  assert.equal(draft.request_body, "안녕하세요.");
+  const item = { label: "", level: "red", status: "", verification: "confirmed", headline: "", summary: null, evidence: [], details: null, basis_note: null } as const;
+  const steps = visibleDraftSteps(draft, [{ ...item, evidence: [], id: "penalty", locked: false }, { ...item, evidence: [], id: "transfer", locked: true }]);
+  assert.deepEqual(steps.map((s) => s.detail), ["위약금이 30%예요", ""]);
+});
+
+test("getCheckReportPdf: PDF만 파일로 돌려주고, 잠김(402)과 PDF가 아닌 응답은 던진다", async () => {
+  const client = (r: () => Response) => createV2Api({ baseUrl: "http://backend.test", fetch: mockFetch(r).fetch });
+  const blob = await client(() => new Response("%PDF-1.4", { headers: { "Content-Type": "application/pdf" } })).getCheckReportPdf("chk-abc123");
+  assert.equal(await blob.text(), "%PDF-1.4");
+  await assert.rejects(
+    () => client(() => jsonResponse({ error: "payment_required", detail: "잠금해제한 점검만 PDF로 받을 수 있어요" }, 402)).getCheckReportPdf("chk-abc123"),
+    (err: unknown) => err instanceof V2ApiError && err.status === 402 && err.code === "payment_required",
+  );
+  await assert.rejects(
+    () => client(() => new Response("<html>", { headers: { "Content-Type": "text/html" } })).getCheckReportPdf("chk-abc123"),
+    (err: unknown) => err instanceof V2ApiError && err.code === "invalid_response",
+  );
+  await assert.rejects(
+    () => client(() => { throw new TypeError("offline"); }).getCheckReportPdf("chk-abc123"),
+    (err: unknown) => err instanceof V2ApiError && describeV2Error(err).disconnected,
+  );
 });
 
 /* ───────────────────────── 트윈 (/api/twin) ───────────────────────── */

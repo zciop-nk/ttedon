@@ -1,5 +1,7 @@
 import type { Metadata } from "next";
 import localFont from "next/font/local";
+import { Suspense } from "react";
+import { ResumeCheckClaim } from "@/components/resume-check-claim";
 import "./globals.css";
 
 // SUIT Variable (SIL OFL 1.1) — v4.1 떼돈 기본 서체. 100~900 굵기를 한 파일로 써요.
@@ -25,7 +27,7 @@ export const metadata: Metadata = {
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html lang="ko" className={`${suit.variable} ${crayon.variable} h-full antialiased`}>
-      <body className="min-h-full flex flex-col">{children}</body>
+      <body className="min-h-full flex flex-col">{children}<Suspense><ResumeCheckClaim /></Suspense></body>
     </html>
   );
 }

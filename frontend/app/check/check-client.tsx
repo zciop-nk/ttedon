@@ -2,14 +2,17 @@
 /**
  * /check — 비회원 안심 점검 (2.0 B01~B08)
  * 입력 → (실제 요청 상태를 반영한) 단계형 분석 → 무료 미리보기(주의 건수 + 1건 공개 + 나머지 잠김)
- * → 공유 링크 발급.
+ * → 공유 링크 발급·철회 · 내 계정에 저장 · 이 일 맡기기(초안) · PDF 저장(잠금 해제한 경우).
  * API가 연결되지 않았거나 501이면 성공처럼 보이지 않고 미연결 안내를 보여 준다. 적은 내용은 지우지 않는다.
  */
 import Link from "next/link";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { DisclaimerLine, LedgerCard, SignalBadge, V2Shell } from "@/components/v2";
 import { CheckItemBlock } from "@/components/v2/CheckItemBlock";
+import { Button, Sheet } from "@/components/ui";
 import { CheckoutPanel } from "./checkout-panel";
+import { DelegateDraft, ReportPdf, SaveToAccount } from "./check-actions";
+import { checkHref, clearPendingClaim, readPendingClaim } from "@/lib/check-claim";
 import { describeV2Error, v2Api, type CheckView, type ShareLink, type V2ErrorInfo } from "@/lib/v2-api";
 import { formatDateKo } from "@/lib/v2-format";
 
@@ -59,6 +62,11 @@ export function CheckClient() {
   const [shareBusy, setShareBusy] = useState(false);
   const [shareError, setShareError] = useState<V2ErrorInfo | null>(null);
   const [copied, setCopied] = useState<"idle" | "copied" | "failed">("idle");
+  const [revokeOpen, setRevokeOpen] = useState(false);
+  const [revokeBusy, setRevokeBusy] = useState(false);
+  const [revokeError, setRevokeError] = useState<V2ErrorInfo | null>(null);
+  const [revokeMsg, setRevokeMsg] = useState("");
+  const [claimError, setClaimError] = useState<V2ErrorInfo | null>(null);
   const [restoring, setRestoring] = useState(false);
   const inFlight = useRef<AbortController | null>(null);
   const resultRef = useRef<HTMLDivElement | null>(null);
@@ -77,6 +85,25 @@ export function CheckClient() {
       if (controller.signal.aborted) return;
       setRestoring(true);
       setNotice("점검 결과를 불러오는 중…");
+      // '로그인하고 저장하기'를 누르고 돌아왔으면 저장부터 이어서 한다. 실패하면 결과는 그대로 보여 주고 이유를 남긴다.
+      if (readPendingClaim() === queued) {
+        try {
+          const claimed = await v2Api.claimCheck(queued, { signal: controller.signal });
+          if (controller.signal.aborted) return;
+          clearPendingClaim();
+          setView(claimed.check);
+          setPhase("done");
+          setNotice("점검 결과를 내 계정에 저장했어요.");
+          setRestoring(false);
+          return;
+        } catch (err) {
+          if (controller.signal.aborted) return;
+          const info = describeV2Error(err);
+          // 로그인하지 않고 돌아왔거나 연결이 끊긴 경우에만 다음 기회를 남긴다.
+          if (info.code !== "login_required" && !info.disconnected) clearPendingClaim();
+          setClaimError(info);
+        }
+      }
       try {
         const result = await v2Api.getCheck(queued, { signal: controller.signal });
         if (controller.signal.aborted) return;
@@ -122,6 +149,9 @@ export function CheckClient() {
     setShareUrl("");
     setShareError(null);
     setCopied("idle");
+    setRevokeMsg("");
+    setRevokeError(null);
+    setClaimError(null);
     const controller = new AbortController();
     inFlight.current = controller;
     try {
@@ -145,6 +175,7 @@ export function CheckClient() {
     if (!view || shareBusy) return;
     setShareBusy(true);
     setShareError(null);
+    setRevokeMsg("");
     setCopied("idle");
     try {
       const link = await v2Api.shareCheck(view.check_id);
@@ -159,6 +190,55 @@ export function CheckClient() {
       setShareError(describeV2Error(err));
     } finally {
       setShareBusy(false);
+    }
+  }
+
+  async function revokeShare() {
+    if (!view || revokeBusy) return;
+    setRevokeBusy(true);
+    setRevokeError(null);
+    try {
+      const out = await v2Api.revokeCheckShare(view.check_id);
+      setShare(null);
+      setShareUrl("");
+      setShareError(null);
+      setCopied("idle");
+      setRevokeOpen(false);
+      setRevokeMsg(
+        out.revoked_count > 0
+          ? `공유 링크 ${out.revoked_count}개를 철회했어요. 이제 그 주소로는 열리지 않아요.`
+          : out.already_revoked_count > 0
+            ? "이미 모두 철회한 상태예요. 열려 있는 공유 링크가 없어요."
+            : "철회할 공유 링크가 없어요.",
+      );
+    } catch (err) {
+      setRevokeError(describeV2Error(err));
+    } finally {
+      setRevokeBusy(false);
+    }
+  }
+
+  function openRevoke() {
+    setRevokeError(null);
+    setRevokeMsg("");
+    setRevokeOpen(true);
+  }
+
+  /** 저장하면 이 주소로 다시 열 수 있게 점검 번호를 주소에 남긴다. */
+  function onSaved(saved: CheckView) {
+    setView(saved);
+    setClaimError(null);
+    setNotice("점검 결과를 내 계정에 저장했어요.");
+    window.history.replaceState(null, "", checkHref(saved.check_id));
+  }
+
+  /** 서버가 결제 권한이 없다고 하면(환불 등) 화면의 잠금 상태도 서버에 맞춘다. */
+  async function refreshView() {
+    if (!view) return;
+    try {
+      setView(await v2Api.getCheck(view.check_id));
+    } catch (err) {
+      setNotice(describeV2Error(err).title);
     }
   }
 
@@ -184,6 +264,10 @@ export function CheckClient() {
     setShareUrl("");
     setShareError(null);
     setCopied("idle");
+    setRevokeMsg("");
+    setRevokeError(null);
+    setClaimError(null);
+    clearPendingClaim();
     // ?check_id= 로 불러온 결과를 지우고 새 점검을 시작할 때는 주소의 쿼리도 지운다.
     if (typeof window !== "undefined" && window.location.search) {
       window.history.replaceState(null, "", window.location.pathname);
@@ -357,9 +441,13 @@ export function CheckClient() {
           {view.paid && (
             <div className="v2-notice v2-notice--info v2-mt16" role="status">
               <b>결제가 확인되어 잠긴 항목이 모두 열렸어요</b>
-              <span>아래에서 공유 점검서를 만들거나 내 돈 화면으로 이어갈 수 있어요.</span>
+              <span>아래에서 PDF로 저장하거나 공유 점검서를 만들고 내 돈 화면으로 이어갈 수 있어요.</span>
             </div>
           )}
+
+          <SaveToAccount key={`save-${view.check_id}`} view={view} initialError={claimError} onSaved={onSaved} />
+          <DelegateDraft key={`draft-${view.check_id}`} view={view} />
+          <ReportPdf key={`pdf-${view.check_id}`} view={view} onPaymentRequired={refreshView} />
 
           <section className="v2-sec" aria-labelledby="share-title">
             <div className="v2-sec__head">
@@ -410,7 +498,28 @@ export function CheckClient() {
                 </Link>
               </div>
             )}
+            {revokeMsg && <p className="v2-cap v2-mt12" role="status" data-share-revoke="done">{revokeMsg}</p>}
+            <div className="v2-row v2-mt12">
+              <button type="button" className="v2-btn v2-btn--sec v2-btn--sm" onClick={openRevoke} disabled={shareBusy || revokeBusy}>
+                {share ? "공유 철회" : "만들어 둔 링크 철회"}
+              </button>
+            </div>
           </section>
+
+          <Sheet
+            open={revokeOpen}
+            title="공유 링크를 철회할까요?"
+            onClose={() => { if (!revokeBusy) setRevokeOpen(false); }}
+            footer={
+              <>
+                <Button variant="outline" disabled={revokeBusy} onClick={() => setRevokeOpen(false)}>그대로 두기</Button>
+                <Button disabled={revokeBusy} onClick={revokeShare}>{revokeBusy ? "철회하는 중…" : revokeError ? "다시 시도" : "철회하기"}</Button>
+              </>
+            }
+          >
+            <p>이 점검으로 만든 공유 링크가 모두 바로 닫혀요. 되돌릴 수 없고, 필요하면 새 링크를 만들 수 있어요.</p>
+            {revokeError && <p role="alert"><b>{revokeError.title}</b><br />{revokeError.detail}</p>}
+          </Sheet>
 
           <div className="v2-row v2-mt24">
             <button type="button" className="v2-btn v2-btn--sec v2-btn--sm" onClick={reset}>

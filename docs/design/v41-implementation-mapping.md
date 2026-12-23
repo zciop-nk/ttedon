@@ -49,10 +49,10 @@
 | 4 | UI01-04 | 비회원 /check | 입력 | `/check/input` | /check (입력 폼) | 적용 | 계약서·판매글 문장 입력·가리기 체크 |
 | 5 | UI01-05 | 비회원 /check | OCR 확인 | `/check/verify` | /register/upload (읽은 내용 확인) | 적용 | 원문↔추출 항목 대조·수정. 실제 OCR bbox 좌표는 API 응답에 없어 위치 강조 없음 |
 | 6 | UI01-06 | 비회원 /check | 무료 결과 | `/check/result` | /check (무료 결과) | 적용 | 주의 건수 + 1건 공개 + 나머지 잠김 |
-| 7 | UI01-07 | 비회원 /check | 상세 리포트 | `/check/report` | /check (안심 점검 결과 장부) | 토큰 | Paper형 장부·인장 적용. PDF 저장 버튼은 미연결(백엔드 report.pdf만 존재) |
-| 8 | UI01-08 | 비회원 /check | 공유 점검서 | `/r/[token]` | /r/[token] | 적용 | 공유 점검서 Paper·Seal·마스킹·noindex |
+| 7 | UI01-07 | 비회원 /check | 상세 리포트 | `/check/report` | /check (안심 점검 결과 장부) | 토큰 | Paper형 장부·인장 적용. PDF 저장은 `GET /api/check/{id}/report.pdf` 연결(잠금 해제한 점검만, 미결제·환불이면 잠김 안내). '이 일 맡기기'는 `POST /api/check/{id}/goal-draft` 초안까지 만들고 약속 등록으로 연결 |
+| 8 | UI01-08 | 비회원 /check | 공유 점검서 | `/r/[token]` | /r/[token] | 적용 | 공유 점검서 Paper·Seal·마스킹·noindex. 철회는 /check 결과 화면에서 `POST /api/check/{id}/share/revoke`(확인창 → 이 점검의 링크 전부 닫힘) |
 | 9 | UI01-09 | 비회원 /check | 결제 | `/check/pay` | /check (CheckoutPanel) · /check/payment/success\|[checkId] · /check/payment/fail\|[checkId] | 적용 | 3플랜·청약철회 동의(필수, 문구 버전 전달)·payment_connected=false 비활성 고지. PG 연결 시 payments→checkout→SDK→confirm→unlock |
-| 10 | UI01-10 | 비회원 /check | 가입 전환 | `/check/join` | /check → /twin 링크 | 토큰 | 가입 전환 전용 화면 없음 |
+| 10 | UI01-10 | 비회원 /check | 가입 전환 | `/check/join` | /check (내 계정에 저장) → /login → /check | 토큰 | 가입 전환 전용 화면 없음. `POST /api/check/{id}/claim` 연결, 로그인 뒤 같은 탭에서 그 점검으로 돌아와 저장. 저장한 점검 목록은 API·화면 모두 없음 |
 | 11 | UI02-01 | 대화 /chat | 오늘의 한 가지 | `/chat` | / (홈 히어로) | 적용 | 오늘의 한 가지 + 스티커 "오늘은 이것만" + 승인 전 안내 |
 | 12 | UI02-02 | 대화 /chat | 텍스트 대화 | `/chat` | /agent | 적용 | 말풍선 16/600·아바타 38·확인 카드·결과 카드·스트림/음성 유지 |
 | 13 | UI02-03 | 대화 /chat | 음성 대화 | `/chat?voice=1` | /agent (말로 대화하기) | 토큰 | VoiceConversation 5단계 유지, v4.1 토큰 상속 |
