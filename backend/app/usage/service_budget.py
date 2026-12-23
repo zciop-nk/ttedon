@@ -1,26 +1,42 @@
-"""서비스 전체 AI 사용 한도 (상용 출시 차단 사유: 비용 한도).
+"""서비스 전체·사용자별 AI 사용 한도 (상용 출시 차단 사유: 비용 한도).
 
 세션별 한도(요청·토큰·음성 시간당)는 이미 있지만, 게스트 세션은 새로 만들 수 있어
-세션 한도만으로는 하루 총비용을 묶지 못한다. 여기서 프로세스 전체의 하루(KST) 합계를 센다.
+세션 한도만으로는 하루 총비용을 묶지 못한다. 여기서 프로세스(또는 공유 DB) 전체의
+하루·한 달(KST) 합계를 센다.
 
-- LLM: 모델 호출 수와 토큰 수. LangChain 콜백으로 호출 **전에** 막는다(raise_error=True)
+- LLM: 모델 호출 수와 토큰 수, 추정 비용(마이크로 USD). LangChain 콜백으로 호출 **전에**
+  막는다(raise_error=True)
 - 음성: STT·TTS 실제 호출 수
-- 한도는 설정값(SERVICE_DAILY_*). 0이면 그 항목은 막지 않음. 키가 없으면(stub) 세지 않음
+- 한도는 설정값(SERVICE_DAILY_*·SERVICE_MONTHLY_*·USER_DAILY_LLM_*·USER_MONTHLY_LLM_*).
+  0이면 그 항목은 막지 않음. 키가 없으면(stub) 세지 않음
 - 넘으면 ServiceBudgetExceeded → API는 429 service_budget_exceeded, 그래프는 실행 실패(HOLD)
-- 단일 인스턴스 기준(Render 1대). 여러 대로 늘리면 Postgres 카운터로 옮겨야 한다
+- 저장소: ``DATABASE_URL``이 있으면 앱 시작 시 ``PgBudgetStore``를 붙여 여러 워커·재시작
+  뒤에도 카운터가 이어진다. 없으면 프로세스 메모리(``MemoryBudgetStore``)로 폴백한다.
+- 사용자별 LLM 한도는 계정 ID(없으면 게스트 세션 해시)를 subject로 같은 저장소에 남긴다.
 """
 
 from __future__ import annotations
 
 import threading
-from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from typing import Any
+
+from app.usage.budget_store import (
+    PERIOD_DAY,
+    PERIOD_MONTH,
+    SCOPE_SERVICE,
+    SCOPE_USER,
+    BudgetStore,
+    MemoryBudgetStore,
+    PgBudgetStore,
+)
 
 KST = timezone(timedelta(hours=9))
 
 USER_USAGE_KIND = "usage_counter"  # 저장소 문서 kind (doc_id = YYYY-MM-DD)
 USAGE_KINDS = ("llm_calls", "llm_tokens", "voice_calls", "ocr_calls", "embedding_calls")
+COST_KIND = "llm_cost_micros"  # 추정 비용은 1 USD = 1,000,000 마이크로 단위 정수로 센다
+USER_LLM_KINDS = ("llm_calls", "llm_tokens", COST_KIND)
 
 
 def _day_key(day: Any = None, now: datetime | None = None) -> str:
@@ -33,89 +49,296 @@ def _day_key(day: Any = None, now: datetime | None = None) -> str:
     return str(day)[:10]
 
 
+def _month_key(day: Any = None, now: datetime | None = None) -> str:
+    return _day_key(day, now)[:7]
+
+
+def _period_keys(now: datetime | None = None) -> tuple[str, str]:
+    day = _day_key(None, now)
+    return day, day[:7]
+
+
+def _usd_to_micros(value: Any) -> int:
+    try:
+        return max(0, int(round(float(value or 0) * 1_000_000)))
+    except (TypeError, ValueError):
+        return 0
+
+
+def estimate_llm_cost_micros(tokens: int, *, settings: Any = None) -> int:
+    """토큰 수로 LLM 추정 비용(마이크로 USD)을 계산한다.
+
+    단가 ``llm_cost_usd_per_mtok``(USD / 100만 토큰)는 가설값이다.
+    토큰 수 × (USD / 1M) × 1M 마이크로 = 토큰 수 × USD/1M.
+    """
+    if settings is None:
+        from app.config import get_settings
+
+        settings = get_settings()
+    per_mtok = float(getattr(settings, "llm_cost_usd_per_mtok", 0.0) or 0.0)
+    return max(0, int(round(max(0, int(tokens)) * per_mtok)))
+
+
 class ServiceBudgetExceeded(RuntimeError):
     def __init__(self, kind: str, used: int, limit: int) -> None:
         super().__init__(f"service_budget_exceeded:{kind}")
         self.kind, self.used, self.limit = kind, used, limit
 
 
-@dataclass
-class _Day:
-    day: str = ""
-    counts: dict[str, int] = field(default_factory=dict)
+def _failure_parts(failure: tuple[str, str, str, int, int] | None) -> tuple[int, int]:
+    if failure is None:
+        return 0, 0
+    _period, _period_key, _kind, used, limit = failure
+    return int(used), int(limit)
 
 
 class ServiceBudget:
-    def __init__(self) -> None:
-        self._lock = threading.Lock()
-        self._day = _Day()
+    """서비스 전체 하루·월간 한도 + 사용자별 LLM 하루·월간 한도.
+
+    카운터는 ``store``(메모리 기본, Postgres 주입 가능)에 둔다. 한 번의 호출이 하루와
+    한 달 두 기간을 함께 넘기면 둘 다 확인한 뒤에만 더한다(한도에 걸린 호출은 세지 않음).
+    """
+
+    def __init__(self, store: BudgetStore | None = None) -> None:
+        self._lock = threading.RLock()
+        self._store: BudgetStore = store if store is not None else MemoryBudgetStore()
+
+    @property
+    def store(self) -> BudgetStore:
+        return self._store
+
+    def bind_store(self, store: BudgetStore | None) -> ServiceBudget:
+        """저장소를 바꾼다(앱 시작 시 Postgres, 테스트에서 메모리·PG 전환)."""
+        with self._lock:
+            self._store = store if store is not None else MemoryBudgetStore()
+        return self
 
     @staticmethod
     def _limits(settings: Any) -> dict[str, int]:
+        """서비스 전체 하루 한도 (기존 이름 유지)."""
         return {
             "llm_calls": int(getattr(settings, "service_daily_llm_calls", 0) or 0),
             "llm_tokens": int(getattr(settings, "service_daily_llm_tokens", 0) or 0),
+            COST_KIND: _usd_to_micros(getattr(settings, "service_daily_llm_cost_usd", 0)),
             "voice_calls": int(getattr(settings, "service_daily_voice_calls", 0) or 0),
             "ocr_calls": int(getattr(settings, "service_daily_ocr_calls", 0) or 0),
             "embedding_calls": int(getattr(settings, "service_daily_embedding_calls", 0) or 0),
         }
 
-    def _roll(self, now: datetime | None) -> None:
-        today = (now or datetime.now(KST)).astimezone(KST).date().isoformat()
-        if self._day.day != today:
-            self._day = _Day(day=today)
+    @staticmethod
+    def _monthly_limits(settings: Any) -> dict[str, int]:
+        return {
+            "llm_calls": int(getattr(settings, "service_monthly_llm_calls", 0) or 0),
+            "llm_tokens": int(getattr(settings, "service_monthly_llm_tokens", 0) or 0),
+            COST_KIND: _usd_to_micros(getattr(settings, "service_monthly_llm_cost_usd", 0)),
+            "voice_calls": int(getattr(settings, "service_monthly_voice_calls", 0) or 0),
+            "ocr_calls": int(getattr(settings, "service_monthly_ocr_calls", 0) or 0),
+            "embedding_calls": int(getattr(settings, "service_monthly_embedding_calls", 0) or 0),
+        }
+
+    @staticmethod
+    def _user_daily_limits(settings: Any) -> dict[str, int]:
+        return {
+            "llm_calls": int(getattr(settings, "user_daily_llm_calls", 0) or 0),
+            "llm_tokens": int(getattr(settings, "user_daily_llm_tokens", 0) or 0),
+            COST_KIND: _usd_to_micros(getattr(settings, "user_daily_llm_cost_usd", 0)),
+        }
+
+    @staticmethod
+    def _user_monthly_limits(settings: Any) -> dict[str, int]:
+        return {
+            "llm_calls": int(getattr(settings, "user_monthly_llm_calls", 0) or 0),
+            "llm_tokens": int(getattr(settings, "user_monthly_llm_tokens", 0) or 0),
+            COST_KIND: _usd_to_micros(getattr(settings, "user_monthly_llm_cost_usd", 0)),
+        }
+
+    @staticmethod
+    def _settings(settings: Any) -> Any:
+        if settings is not None:
+            return settings
+        from app.config import get_settings
+
+        return get_settings()
+
+    def _add_service(self, kind: str, units: int, limits_day: int, limits_month: int, now) -> None:
+        day, month = _period_keys(now)
+        ok, failure = self._store.add_many(
+            SCOPE_SERVICE,
+            "service",
+            [
+                (PERIOD_DAY, day, kind, units, limits_day),
+                (PERIOD_MONTH, month, kind, units, limits_month),
+            ],
+        )
+        if not ok:
+            used, limit = _failure_parts(failure)
+            raise ServiceBudgetExceeded(kind, used, limit)
 
     def charge(self, kind: str, units: int = 1, *, settings: Any = None, now=None) -> None:
-        """미리 막는 항목(호출 수). 한도를 넘기면 세지 않고 예외."""
-        if settings is None:
-            from app.config import get_settings
-
-            settings = get_settings()
-        limit = self._limits(settings).get(kind, 0)
-        with self._lock:
-            self._roll(now)
-            used = self._day.counts.get(kind, 0)
-            if limit and used + units > limit:
-                raise ServiceBudgetExceeded(kind, used, limit)
-            self._day.counts[kind] = used + units
+        """미리 막는 항목(호출 수). 하루·월간 한도를 넘기면 세지 않고 예외."""
+        settings = self._settings(settings)
+        units = max(0, int(units))
+        self._add_service(
+            kind,
+            units,
+            self._limits(settings).get(kind, 0),
+            self._monthly_limits(settings).get(kind, 0),
+            now,
+        )
 
     def check(self, kind: str, *, settings: Any = None, now=None) -> None:
-        """이미 넘긴 항목(토큰처럼 사후 집계)이면 다음 호출을 막는다."""
-        if settings is None:
-            from app.config import get_settings
-
-            settings = get_settings()
-        limit = self._limits(settings).get(kind, 0)
-        with self._lock:
-            self._roll(now)
-            used = self._day.counts.get(kind, 0)
-            if limit and used >= limit:
-                raise ServiceBudgetExceeded(kind, used, limit)
+        """이미 넘긴 항목(토큰·비용처럼 사후 집계)이면 다음 호출을 막는다."""
+        settings = self._settings(settings)
+        day, month = _period_keys(now)
+        ok, failure = self._store.check_many(
+            SCOPE_SERVICE,
+            "service",
+            [
+                (PERIOD_DAY, day, kind, self._limits(settings).get(kind, 0)),
+                (PERIOD_MONTH, month, kind, self._monthly_limits(settings).get(kind, 0)),
+            ],
+        )
+        if not ok:
+            used, limit = _failure_parts(failure)
+            raise ServiceBudgetExceeded(kind, used, limit)
 
     def add(self, kind: str, units: int, *, now=None) -> None:
-        with self._lock:
-            self._roll(now)
-            self._day.counts[kind] = self._day.counts.get(kind, 0) + max(0, int(units))
+        units = max(0, int(units))
+        day, month = _period_keys(now)
+        self._store.add_many(
+            SCOPE_SERVICE,
+            "service",
+            [
+                (PERIOD_DAY, day, kind, units, 0),
+                (PERIOD_MONTH, month, kind, units, 0),
+            ],
+        )
 
-    def snapshot(self, *, settings: Any = None) -> dict:
-        if settings is None:
-            from app.config import get_settings
+    def snapshot(self, *, settings: Any = None, now=None) -> dict:
+        settings = self._settings(settings)
+        day, month = _period_keys(now)
+        daily = self._store.read(SCOPE_SERVICE, "service", PERIOD_DAY, day)
+        monthly = self._store.read(SCOPE_SERVICE, "service", PERIOD_MONTH, month)
+        return {
+            "day": day,
+            "month": month,
+            "used": dict(daily),
+            "month_used": dict(monthly),
+            "limits": self._limits(settings),
+            "monthly_limits": self._monthly_limits(settings),
+            "backend": "postgres" if isinstance(self._store, PgBudgetStore) else "memory",
+        }
 
-            settings = get_settings()
-        with self._lock:
-            self._roll(None)
+    def reset(self, *, scope: str | None = None, subject: str | None = None) -> None:
+        """테스트 전용 — 카운터를 지운다 (기본은 전부)."""
+        self._store.reset(scope=scope, subject=subject)
+
+    # --- 사용자별 LLM 한도 (계정·게스트 세션 subject) ---------------------------------------
+
+    @staticmethod
+    def _subject(subject: str) -> str:
+        cleaned = str(subject or "").strip()
+        return cleaned or "anonymous"
+
+    def user_charge(
+        self, subject: str, kind: str, units: int = 1, *, settings: Any = None, now=None
+    ) -> None:
+        settings = self._settings(settings)
+        units = max(0, int(units))
+        day, month = _period_keys(now)
+        ok, failure = self._store.add_many(
+            SCOPE_USER,
+            self._subject(subject),
+            [
+                (
+                    PERIOD_DAY,
+                    day,
+                    kind,
+                    units,
+                    self._user_daily_limits(settings).get(kind, 0),
+                ),
+                (
+                    PERIOD_MONTH,
+                    month,
+                    kind,
+                    units,
+                    self._user_monthly_limits(settings).get(kind, 0),
+                ),
+            ],
+        )
+        if not ok:
+            used, limit = _failure_parts(failure)
+            raise ServiceBudgetExceeded(kind, used, limit)
+
+    def user_check(self, subject: str, kind: str, *, settings: Any = None, now=None) -> None:
+        settings = self._settings(settings)
+        day, month = _period_keys(now)
+        ok, failure = self._store.check_many(
+            SCOPE_USER,
+            self._subject(subject),
+            [
+                (PERIOD_DAY, day, kind, self._user_daily_limits(settings).get(kind, 0)),
+                (PERIOD_MONTH, month, kind, self._user_monthly_limits(settings).get(kind, 0)),
+            ],
+        )
+        if not ok:
+            used, limit = _failure_parts(failure)
+            raise ServiceBudgetExceeded(kind, used, limit)
+
+    def user_add(self, subject: str, kind: str, units: int, *, now=None) -> None:
+        units = max(0, int(units))
+        day, month = _period_keys(now)
+        self._store.add_many(
+            SCOPE_USER,
+            self._subject(subject),
+            [
+                (PERIOD_DAY, day, kind, units, 0),
+                (PERIOD_MONTH, month, kind, units, 0),
+            ],
+        )
+
+    def user_snapshot(self, subject: str, *, settings: Any = None, now=None) -> dict:
+        settings = self._settings(settings)
+        day, month = _period_keys(now)
+        key = self._subject(subject)
+        daily_raw = self._store.read(SCOPE_USER, key, PERIOD_DAY, day)
+        monthly_raw = self._store.read(SCOPE_USER, key, PERIOD_MONTH, month)
+        counts = {kind: int(daily_raw.get(kind, 0)) for kind in USER_LLM_KINDS}
+        month_counts = {kind: int(monthly_raw.get(kind, 0)) for kind in USER_LLM_KINDS}
+        limits = self._user_daily_limits(settings)
+        monthly_limits = self._user_monthly_limits(settings)
+
+        def remaining(used: dict[str, int], lim: dict[str, int]) -> dict[str, int | None]:
             return {
-                "day": self._day.day,
-                "used": dict(self._day.counts),
-                "limits": self._limits(settings),
+                kind: (max(lim[kind] - used.get(kind, 0), 0) if lim.get(kind, 0) > 0 else None)
+                for kind in USER_LLM_KINDS
             }
 
-    def reset(self) -> None:
-        with self._lock:
-            self._day = _Day()
+        return {
+            "subject": key,
+            "day": day,
+            "month": month,
+            "counts": counts,
+            "month_counts": month_counts,
+            "limits": limits,
+            "monthly_limits": monthly_limits,
+            "remaining": remaining(counts, limits),
+            "month_remaining": remaining(month_counts, monthly_limits),
+        }
 
 
 SERVICE_BUDGET = ServiceBudget()
+
+
+def budget_subject(*, user_id: str | None = None, session_id: str | None = None) -> str:
+    """사용자 한도 subject. 로그인 계정은 user_id, 게스트는 세션 해시 앞 12자."""
+    if user_id:
+        return str(user_id)
+    if not session_id:
+        return "anonymous"
+    from app.session import token_hash
+
+    return f"guest-{token_hash(session_id)[:12]}"
 
 
 def record_user_usage(
@@ -221,17 +444,43 @@ def _callback_base():
 
 
 class _ServiceBudgetCallback(_callback_base()):  # type: ignore[misc]
-    """모델 호출 직전 호출 수·토큰 한도를 확인하고, 끝나면 실제 사용 토큰을 더한다."""
+    """모델 호출 직전 호출 수·토큰·추정 비용 한도를 확인하고, 끝나면 실제 사용량을 더한다.
+
+    ``subject``를 주면 같은 호출을 사용자별 LLM 하루·월간 한도에도 반영한다.
+    """
 
     raise_error = True  # 콜백 예외를 삼키지 않게 → 호출 자체가 일어나지 않는다
 
+    def __init__(self, subject: str | None = None, settings: Any = None) -> None:
+        super().__init__()
+        self.subject = subject
+        self._settings = settings
+
+    def _settings_obj(self) -> Any:
+        if self._settings is not None:
+            return self._settings
+        from app.config import get_settings
+
+        return get_settings()
+
+    def _before(self) -> None:
+        settings = self._settings_obj()
+        SERVICE_BUDGET.check(COST_KIND, settings=settings)
+        SERVICE_BUDGET.check("llm_tokens", settings=settings)
+        if self.subject:
+            SERVICE_BUDGET.user_check(self.subject, COST_KIND, settings=settings)
+            SERVICE_BUDGET.user_check(self.subject, "llm_tokens", settings=settings)
+            # 호출 수는 charge가 used+1 > limit을 막으므로 미리 used >= limit를 확인한다
+            SERVICE_BUDGET.user_check(self.subject, "llm_calls", settings=settings)
+        SERVICE_BUDGET.charge("llm_calls", settings=settings)
+        if self.subject:
+            SERVICE_BUDGET.user_charge(self.subject, "llm_calls", settings=settings)
+
     def on_chat_model_start(self, serialized, messages, **kwargs):
-        SERVICE_BUDGET.check("llm_tokens")
-        SERVICE_BUDGET.charge("llm_calls")
+        self._before()
 
     def on_llm_start(self, serialized, prompts, **kwargs):
-        SERVICE_BUDGET.check("llm_tokens")
-        SERVICE_BUDGET.charge("llm_calls")
+        self._before()
 
     def on_llm_end(self, response, **kwargs):
         usage = (getattr(response, "llm_output", None) or {}).get("token_usage") or {}
@@ -242,9 +491,21 @@ class _ServiceBudgetCallback(_callback_base()):  # type: ignore[misc]
                 for g in gens:
                     meta = getattr(getattr(g, "message", None), "usage_metadata", None) or {}
                     total += int(meta.get("total_tokens", 0) or 0)
-        SERVICE_BUDGET.add("llm_tokens", int(total or 0))
+        total = max(0, int(total or 0))
+        if total:
+            SERVICE_BUDGET.add("llm_tokens", total)
+            cost = estimate_llm_cost_micros(total, settings=self._settings_obj())
+            if cost:
+                SERVICE_BUDGET.add(COST_KIND, cost)
+            if self.subject:
+                SERVICE_BUDGET.user_add(self.subject, "llm_tokens", total)
+                if cost:
+                    SERVICE_BUDGET.user_add(self.subject, COST_KIND, cost)
 
 
-def service_callbacks() -> list:
-    """실제 모델(ChatOpenAI·init_chat_model)에 붙이는 콜백 목록."""
-    return [_ServiceBudgetCallback()]
+def service_callbacks(subject: str | None = None, *, settings: Any = None) -> list:
+    """실제 모델(ChatOpenAI·init_chat_model)에 붙이는 콜백 목록.
+
+    ``subject``를 주면 서비스 전체 한도와 함께 사용자별 LLM 한도도 확인·기록한다.
+    """
+    return [_ServiceBudgetCallback(subject=subject, settings=settings)]

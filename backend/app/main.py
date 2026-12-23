@@ -72,7 +72,11 @@ if settings.langsmith_tracing and settings.langsmith_api_key:
     os.environ.setdefault("LANGSMITH_TRACING", "true")
     os.environ.setdefault("LANGSMITH_API_KEY", settings.langsmith_api_key)
     os.environ.setdefault("LANGSMITH_PROJECT", settings.langsmith_project)
-from app.usage.service_budget import ServiceBudgetExceeded  # noqa: E402
+from app.usage.service_budget import (  # noqa: E402
+    SERVICE_BUDGET,
+    PgBudgetStore,
+    ServiceBudgetExceeded,
+)
 
 app = FastAPI(title="langsmith-kch")
 
@@ -119,6 +123,9 @@ app.state.guest_check_cache = GuestCheckCache(ttl_s=int(settings.guest_check_ttl
 # 비회원 점검(/api/check/analyze) 남용 방지 레이트리밋 — 세션/IP당 분당·시간당 결정형.
 # DATABASE_URL이 있으면 PostgreSQL 공유 테이블로 다중 워커 한도를 일관되게 센다
 app.state.check_analyze_limiter = CheckAnalyzeRateLimiter(pool=_pool)
+# 서비스·사용자별 LLM 사용 한도: DATABASE_URL이 있으면 Postgres 공유 테이블, 없으면 메모리 유지
+if _pool is not None:
+    SERVICE_BUDGET.bind_store(PgBudgetStore(_pool))
 # UI-06 차용 상대방 공유 링크 · UI-12 장기 업무 이벤트 로그 저장소(같은 pool 사용)
 app.state.share_registry = LoanShareRegistry(_pool)
 app.state.event_log_registry = EventLogRegistry(_pool)
