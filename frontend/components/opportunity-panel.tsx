@@ -18,7 +18,7 @@ export function OpportunityPanel({ reloadKey = 0 }: { reloadKey?: number }) {
   }, [reloadKey]);
   if (!data || data.count === 0) return null;
   return <section className="mt-16" aria-label="먼저 찾은 기회">
-    <SecHead num="02" title="먼저 찾은 기회" right={opportunityHeadline(data.counts)} />
+    <SecHead title="먼저 찾은 기회" right={opportunityHeadline(data.counts)} />
     <div className="stack">
       {data.items.map((it) => <RowLink key={it.opportunity_id} href={it.href} chip={it.label} tone={opportunityTone(it.kind)}
         title={it.title} sub={it.message} end={opportunityAmount(it) || undefined} />)}

@@ -44,16 +44,15 @@ export function ListingPostClient({ id }: { id: string }) {
         return (
           <>
             <header className="v2-pagehead">
-              <span className="v2-eyebrow">장터 · 넘겨요</span>
               <h1 className="v2-h1">{listingTitle(l)}</h1>
-              <p className="v2-lead">{l.industry} · {listingWhere(l) || "지역 미기재"}</p>
+              <p className="v2-lead">{l.industry} · {listingWhere(l) || "지역 모름"}</p>
             </header>
 
             <div className="v2-row" style={{ marginBottom: 4 }}>
               <Sticker tone="lime">서로 OK해야 넘어가요</Sticker>
             </div>
 
-            <section aria-label="가격 비교" style={{ marginTop: 14 }}>
+            <section aria-label="가격 비교" style={{ marginTop: 24 }}>
               <h2 className="v2-h3">가격을 나눠서 봐요</h2>
               <PriceLayers listing={l} />
             </section>
@@ -92,10 +91,16 @@ export function ListingPostClient({ id }: { id: string }) {
             )}
 
             <div className="v2-form__actions v41-stack">
-              <Link className="v2-btn v2-btn--block" href={`/market/listings/${encodeURIComponent(l.listing_id)}/detail`}>매물 상세·신청 보기</Link>
-              <Link className="v2-btn v2-btn--outline v2-btn--block" href="/market">장터로 돌아가기</Link>
+              {l.is_mine ? (
+                <Link className="v2-btn v2-btn--block" href="/market/deals">내 매물 관리하기</Link>
+              ) : l.is_public ? (
+                <Link className="v2-btn v2-btn--block" href={`/market/listings/${encodeURIComponent(l.listing_id)}/apply`}>신청하기</Link>
+              ) : (
+                <p className="v2-p">지금은 신청을 받지 않는 매물이에요.</p>
+              )}
+              <Link className="v2-btn v2-btn--outline v2-btn--block" href={`/market/listings/${encodeURIComponent(l.listing_id)}/detail`}>찜·신고·자세히 보기</Link>
             </div>
-            <p className="v2-micro v2-mt12">희망가는 판매자가 적은 금액이라 실거래 가격이 아니에요. {l.price_per_session ? `회당 ${formatKrw(l.price_per_session)}은 남은 횟수로 나눈 값이에요.` : ""}</p>
+            <p className="v2-micro v2-mt12">희망가는 판매자가 적은 금액이에요. 실제 거래 가격과 다를 수 있어요. {l.price_per_session ? `회당 ${formatKrw(l.price_per_session)}은 남은 횟수로 나눈 값이에요.` : ""}</p>
           </>
         );
       })()}

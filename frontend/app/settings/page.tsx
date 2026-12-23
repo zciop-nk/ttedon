@@ -127,7 +127,7 @@ export default function Settings() {
     </section>
 
     <section aria-labelledby="link"><h2 className="grp" id="link">연결</h2>
-      <RowLink href="/settings/automation" title="자동 수집" sub="iOS 단축어 · Android 알림으로 온 돈 얘기를 사람별로 쌓아 둬요" />
+      <RowLink href="/settings/automation" title="자동 수집" sub="문자로 온 돈 얘기를 사람별로 정리해요" />
       <PushSettings />
       <div className="tgl"><span className="t"><b>Google 계정</b>
         <span>{data.conn == null ? "연결 상태를 불러오지 못했어요." : google?.connected ? google.needs_reauth ? "연결이 만료됐어요. 다시 연결해 주세요" : "연결됨 · 공지 메일과 일정을 읽기만 해요" : stub ? "지금 서버에는 Google이 연결되어 있지 않아요" : "연결 안 함"}</span></span>
@@ -137,8 +137,8 @@ export default function Settings() {
     </section>
 
     <section aria-labelledby="g-priv"><h2 className="grp" id="g-priv">개인정보</h2>
-      <RowLink href="/memory" title="기억하는 것" sub="내가 확인한 기억만 판단에 써요" />
-      <RowLink href="/settings/phone-consents" title="전화 업무 동의" sub="전화 업무 동의·요약 기록과 철회 · 실제 발신 없음" />
+      <RowLink href="/memory" title="기억하는 것" sub="내가 확인한 것만 참고해요" />
+      <RowLink href="/settings/phone-consents" title="전화 업무 동의" sub="동의를 보고 철회할 수 있어요 · 실제로 전화하지 않아요" />
       <RowLink href="/privacy" title="개인정보처리방침" sub="어떤 정보를 어떻게 다루고 지우는지" />
       <RowLink href="/terms" title="서비스 이용약관" sub="서비스 범위와 하지 않는 일" />
     </section>

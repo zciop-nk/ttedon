@@ -40,7 +40,7 @@ export function LeaveSheet({ kind, me, onClose }: { kind: Leave; me: Me | null; 
     {account ? <>
       <p><strong>{me?.user?.email ?? "로그인한 계정"}</strong>과 연결된 서버 기록을 모두 지워요. 지운 뒤에는 되돌릴 수 없어요.</p>
       <ul className="product-reset">{ACCOUNT_WIPE.map((x) => <li key={x}>{x}</li>)}</ul>
-      <p>저장된 Google 연결이 있으면 권한 철회를 먼저 시도한 뒤 지워요. 이 기기의 로그인 쿠키와 대화 기록도 함께 지워져요.</p>
+      <p>Google 연결도 끊고 지워요. 이 기기의 로그인 정보와 대화 기록도 함께 지워져요.</p>
     </> : wipe ? <>
       <p>{kind === "reset" ? "아래 기록을 모두 지워요." : "로그인하지 않고 쓴 기록은 나가면 다시 볼 수 없어요."} 지운 뒤에는 되돌릴 수 없어요.</p>
       <ul className="product-reset">{WIPE.map((x) => <li key={x}>{x}</li>)}</ul>

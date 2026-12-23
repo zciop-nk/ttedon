@@ -30,8 +30,10 @@ type Rec = "idle" | "asking" | "recording" | "transcribing";
 // 서버가 실제로 답하는 질문만 권해요.
 const SUGGEST = ["새 알림 있어?", "빌려준 돈은?"];
 
-type Props = { current: string; title?: string; intro: ReactNode; passId?: string; about?: string; first?: string; suggest?: string[] };
-export function AgentChat({ current, title, intro, passId, about, first, suggest = SUGGEST }: Props) {
+type Props = { current: string; title?: string; intro: ReactNode; passId?: string; about?: string; first?: string; suggest?: string[];
+  /** 첫 화면처럼 읽을 것이 먼저인 곳에서는 입력칸을 누르거나 대화를 시작할 때만 추천 줄을 펼쳐요. */ quiet?: boolean };
+export function AgentChat({ current, title, intro, passId, about, first, suggest = SUGGEST, quiet = false }: Props) {
+  const [touched, setTouched] = useState(false);
   const [turns, setTurns] = useState<Turn[]>([]);
   const [restored, setRestored] = useState(0); // 이 탭에서 앞서 나눈 대화 수
   const [text, setText] = useState("");
@@ -148,7 +150,7 @@ export function AgentChat({ current, title, intro, passId, about, first, suggest
     const blocker = recordingBlocker({ secure: window.isSecureContext, hasMedia: !!navigator.mediaDevices?.getUserMedia,
       hasRecorder: typeof MediaRecorder !== "undefined" });
     const fmt: RecordingFormat | null = blocker ? null : pickRecordingFormat((m) => MediaRecorder.isTypeSupported(m));
-    if (blocker || !fmt) { setRecNote({ text: blocker ?? "이 브라우저의 녹음 형식은 아직 못 읽어요. 글로 입력해 주세요.", tone: "warn" }); return; }
+    if (blocker || !fmt) { setRecNote({ text: blocker ?? "이 브라우저에서는 녹음을 읽을 수 없어요. 글로 적어 주세요.", tone: "warn" }); return; }
     stopAll();
     setRec("asking");
     try {
@@ -213,7 +215,7 @@ export function AgentChat({ current, title, intro, passId, about, first, suggest
         <div className="botrow"><span className="av"><Face k={t.speech ? turnFace({ speech: t.speech }) : MOOD[moodOf(t.reply, t.error)]} /></span><div className="msg bot">
           {!t.reply && !t.error && <span role="status" className="thinking">내 약속을 살펴보고 있어요</span>}
           {/(양도|양수|넘겨받|명의\s*변경|회원권.*넘기)/.test(t.me) && !/(영업|사업|운영자)/.test(t.me) &&
-            <RowLink href="/transfers" title="이용권 양도·양수 조건 확인하기" sub="어느 쪽인지부터 하나씩 물어볼게요" />}
+            <RowLink href="/transfers" title="이용권 양도 조건 확인하기" sub="어느 쪽인지부터 하나씩 물어볼게요" />}
           {t.error && <span role="alert">{t.error}</span>}
           {t.reply && <><div className="answer">{friendlyDates(t.reply.reply).split("\n").map((line, i) =>
               <div key={i} className={/^(근거|출처|다음 행동|기한|금액)\s*[:：]/.test(line) ? "fact" : undefined}>
@@ -254,7 +256,7 @@ export function AgentChat({ current, title, intro, passId, about, first, suggest
     <div className="composer" ref={composer}>
       {talk && <VoiceConversation onClose={() => setTalk(false)} onTurn={(me, reply) => { stopAll(); const id = ++seq.current; setTurns((t) => [...t, { id, me, voice: true, reply }]); }} />}
       {about && <p className="about"><TdIcon name="ticket" />{about} 이야기를 하고 있어요</p>}
-      {!talk && <div className="sugg"><button type="button" className="talk" disabled={busy || rec !== "idle"} onClick={() => { stopAll(); setTalk(true); }}><TdIcon name="mic" />말로 대화하기</button>
+      {!talk && (!quiet || touched || turns.length > 0) && <div className="sugg"><button type="button" className="talk" disabled={busy || rec !== "idle"} onClick={() => { stopAll(); setTalk(true); }}><TdIcon name="mic" />말로 대화하기</button>
         <Link className="clip-link" href="/agent/attach"><TdIcon name="clip" />사진·계약서</Link>
         {(turns.length ? nextAsks(turns.at(-1)?.reply?.intent) : suggest).map((q) => <button key={q} type="button" disabled={busy} onClick={() => ask(q)}>{q}</button>)}</div>}
       {(rec !== "idle" || recNote || busy) && <p className="cap" role={recNote?.tone === "error" ? "alert" : "status"} aria-live="polite"
@@ -269,7 +271,7 @@ export function AgentChat({ current, title, intro, passId, about, first, suggest
         <button type="button" className="send" aria-label="다 말했어요" onClick={() => stopRec()}><TdIcon name="check" /></button>
       </div> : <form className="box say" onSubmit={(e) => { e.preventDefault(); ask(text, fromVoice); }}>
         <span className="pal" aria-hidden="true"><Face k={MOOD[busy ? "think" : text ? "listen" : "wait"]} /></span>
-        <input ref={inputRef} placeholder="떼돈에게 편하게 말해 주세요" maxLength={2000} value={text} disabled={busy || rec !== "idle"} aria-label="메시지"
+        <input ref={inputRef} placeholder="떼돈에게 편하게 말해 주세요" maxLength={2000} value={text} disabled={busy || rec !== "idle"} aria-label="메시지" onFocus={() => setTouched(true)}
           onChange={(e) => { setText(e.target.value); if (!e.target.value) setFromVoice(false); }} />
         <button type="button" className="ib" aria-label="음성으로 말하기" disabled={busy || rec !== "idle" || talk} onClick={startRec}
           ><TdIcon name="mic" /></button>

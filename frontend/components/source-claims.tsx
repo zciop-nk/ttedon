@@ -20,9 +20,9 @@ export function SourceClaims({ passId }: { passId: string }) {
   const live = x.claims.filter((c) => !c.superseded);
   return <Fold title="출처별 소식" sub={x.conflicts.length ? "서로 엇갈리는 내용이 있어요" : `${live.length}건`} open={x.conflicts.length > 0}>
     <ul className="cap" style={{ paddingLeft: 18 }}>
-      {live.map((c) => <li key={c.case_id}>{TRUST[c.source_trust ?? ""] ?? "출처 미상"} · {c.claim ? (CLAIM[c.claim] ?? c.claim) : "분류 전 보류(출처 확인 필요)"}</li>)}
+      {live.map((c) => <li key={c.case_id}>{TRUST[c.source_trust ?? ""] ?? "출처 미상"} · {c.claim ? (CLAIM[c.claim] ?? c.claim) : "출처를 확인하고 있어요"}</li>)}
     </ul>
     {x.conflicts.length ? x.conflicts.map((k) => <p key={k.kind} className="cap mt-8" role="note"><b>주장이 엇갈려요</b> · {k.action}</p>)
-      : <p className="cap mt-8">출처끼리 엇갈리는 주장은 없어요. 미검증 소식은 판단 근거로 쓰지 않아요.</p>}
+      : <p className="cap mt-8">서로 다른 말을 하는 소식은 없어요. 확인되지 않은 소식은 참고하지 않아요.</p>}
   </Fold>;
 }

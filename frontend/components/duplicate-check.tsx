@@ -4,6 +4,7 @@
 import { useState } from "react";
 import { Fold } from "@/components/td/flow";
 import { Chip } from "@/components/td/ui";
+import { Select } from "@/components/ui/select";
 import { request } from "@/lib/api";
 import { DUPLICATE_INDUSTRIES, duplicateLevelLabel, duplicateTone, type DuplicateCheckResult } from "@/lib/duplicate-purchase";
 import { errorMessage } from "@/lib/api";
@@ -35,11 +36,10 @@ export function DuplicateCheck({ businessName, startOn, expiresOn }: { businessN
   }
 
   return <Fold title="이미 가진 이용권과 겹치는지 확인" sub="사기 전에 같은 업종·기간·남은 횟수를 봐요">
-    <p className="sub">업종을 고르고 확인을 누르면, 지금 가진 이용권에 남은 횟수가 있는데 기간이 겹치는지 먼저 알려 드려요. 저장하거나 결제를 막지 않아요.</p>
+    <p className="sub">비슷한 이용권이 이미 있는지 먼저 확인해 드려요.</p>
     <div className="field mt-12"><label htmlFor="dup-industry">새 이용권의 업종</label>
-      <select id="dup-industry" className="inp" value={industry} disabled={busy} onChange={(e) => setIndustry(e.target.value)}>
-        {DUPLICATE_INDUSTRIES.map((x) => <option key={x}>{x}</option>)}
-      </select></div>
+      <Select id="dup-industry" label="새 이용권의 업종" value={industry} disabled={busy} onChange={setIndustry}
+        options={DUPLICATE_INDUSTRIES} /></div>
     <button type="button" className="btn sec mt-12" disabled={busy} onClick={check}>{busy ? "확인하는 중…" : "겹치는 이용권 확인"}</button>
     {error && <div className="td-err mt-12" role="alert">{error}</div>}
     {result && <div className="mt-12">

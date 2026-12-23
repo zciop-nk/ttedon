@@ -88,7 +88,7 @@ export default function NewLoan() {
     <ChatImport text={chat} onText={setChat} onDone={fromChat} />
     <section className="loan-part"><h2 className="lbl-s">상대와 금액</h2>
     <div className="field mt-16"><label htmlFor="who">누구에게 빌려줬나요?</label><input id="who" className="inp" maxLength={40} placeholder="예: 친구 B" value={who} onChange={(e) => setWho(e.target.value)} />
-      <p className="help">실명·연락처 대신 알아볼 수 있는 별칭만 적어 주세요.</p></div>
+      <p className="help">진짜 이름 대신 나만 아는 별명으로 적어 주세요.</p></div>
     <div className="field mt-12"><label id="rel-q">어떤 사이인가요? (선택)</label><div className="opts" role="group" aria-labelledby="rel-q">
       {REL.filter((r) => r.value !== "unknown").map((r) => <button key={r.value} type="button" className="opt" aria-pressed={relation === r.value} onClick={() => setRelation(relation === r.value ? "" : r.value)}>{r.label}</button>)}</div>
       {!relation && <RelationHint text={`${who}\n${chat}`} disabled={busy} onPick={setRelation} />}</div>
@@ -104,24 +104,24 @@ export default function NewLoan() {
       <input id="rate" className="inp num" inputMode="decimal" value={rate} maxLength={5} placeholder="예: 5"
         onChange={(e) => { setRate(e.target.value.replace(/[^\d.]/g, "")); resetPreview(); }} />
       <p className="help">연 20%까지 적을 수 있어요. 분할하면 회차마다 남은 원금 × 연이율 ÷ 12로 이자를 계산해요.</p></div>}
-    {interest !== "unknown" && <div className="field mt-12"><label htmlFor="basis">{interest === "agreed" ? "이자 약속의 근거" : "무이자로 정한 근거"}</label>
+    {interest !== "unknown" && <div className="field mt-12"><label htmlFor="basis">{interest === "agreed" ? "이자는 어떻게 정했나요?" : "무이자로 정한 걸 어디서 볼 수 있나요?"}</label>
       <input id="basis" className="inp" maxLength={200} placeholder={interest === "agreed" ? "예: 12월 20일 카톡으로 연 5% 약속" : "예: 차용증, 12월 14일 카톡"} value={basis} onChange={(e) => { setBasis(e.target.value); resetPreview(); }} /></div>}
     </section>
     <section className="loan-part"><h2 className="lbl-s">분할 상환 (선택)</h2>
     <div className="field mt-12"><label htmlFor="count">나눠 갚을 회차</label>
       <input id="count" className="inp num" inputMode="numeric" value={count} maxLength={3} placeholder="비우면 한 번에 갚기"
         onChange={(e) => { setCount(e.target.value.replace(/\D/g, "")); resetPreview(); }} />
-      <p className="help">2~120회. 정하면 회차별 날짜·원금·이자를 나눠 보여 드려요.</p></div>
+      <p className="help">2~120회까지 돼요. 언제 얼마씩 갚는지 보여 드려요.</p></div>
     {countNum != null && <button type="button" className="btn sec mt-12" disabled={!ok || previewing} onClick={showPreview}>{previewing ? "계산하는 중…" : "분할 금액 미리 보기"}</button>}
     {previewErr && <div className="td-err mt-12" role="alert">{previewErr}</div>}
     {preview && <div className="mt-12">
       <p className="sub">{preview.interest_kind === "agreed"
-        ? `이자 합계 ${preview.total_interest == null ? "미확인" : won(preview.total_interest)} · 총 ${preview.total_amount == null ? "미확인" : won(preview.total_amount)}`
+        ? `이자 합계 ${preview.total_interest == null ? "아직 몰라요" : won(preview.total_interest)} · 총 ${preview.total_amount == null ? "모름" : won(preview.total_amount)}`
         : preview.note}</p>
       <ul>{preview.rows.map((row) => <li key={row.installment_no} className="kv">
         <span className="k">{row.installment_no}회차 · {row.due_on}</span>
-        <span className="v num">{row.total == null ? `${won(row.principal)} + 이자 미확인` : won(row.total)}</span></li>)}</ul>
-      <p className="cap mt-8">저장 전에 보여 드리는 계산이에요. 실제 저장하면 이 조건으로 약속을 만든어요.</p>
+        <span className="v num">{row.total == null ? `${won(row.principal)} + 이자 모름` : won(row.total)}</span></li>)}</ul>
+      <p className="cap mt-8">미리 계산해 봤어요. 저장하면 이 조건으로 약속을 만들어요.</p>
     </div>}
     </section>
   </ProductShell>;

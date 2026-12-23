@@ -23,6 +23,10 @@ import { activeCasesWithFailures } from "@/lib/inbox";
 import { nextCheck, todayItems, type Priority } from "@/lib/today";
 import type { Case, Pass } from "@/lib/types";
 
+const won = (n?: number) => n ? `${n.toLocaleString("ko-KR")}원` : undefined;
+// 이만큼은 접지 않고 바로 보여 줘요. 한두 개를 접어 두면 한 번 더 눌러야만 알 수 있어요.
+const OPEN_ROWS = 2;
+
 type Data = { active: Case[]; all: Case[]; passes: Pass[]; loans: LoanView[]; refunds: RefundCheck[]; goals: Goal[]; priorities: Priority[];
   name: string | null; today: string; label: string; week: WeeklyBriefing | null; partial: boolean };
 
@@ -60,6 +64,7 @@ export default function Home() {
       if (signal.aborted) return;
       // 이용권과 빌려준 돈을 둘 다 못 불러왔으면 보여 줄 게 없어서 전체 오류로 알려요.
       if (passes === null && loans === null) { setError(errorMessage(failures[0])); return; }
+      setError("");  // 탭을 오가도 화면 상태가 남아 있어서, 다시 불러왔으면 지난 오류를 지워요.
       const now = new Date();
       setData({ active: active.cases, all, passes: passes ?? [], loans: loans ?? [], refunds, goals, priorities, name: profile.display_name, week,
         partial: failures.length > 0 || active.failed > 0,
@@ -72,7 +77,7 @@ export default function Home() {
 
   if (error) return <ProductShell current="/"><State face={SCENE.check} title="약속을 불러오지 못했어요" alert
     action={<button type="button" className="btn pri" onClick={() => window.location.reload()}>다시 불러오기</button>}>{error}</State></ProductShell>;
-  if (!data) return <ProductShell current="/"><p className="sub mt-8" role="status">약속을 살펴보고 있어요.</p></ProductShell>;
+  if (!data) return <ProductShell current="/"><div className="home-wait" role="status"><span className="skel-line w40" aria-hidden /><div className="hero" aria-hidden><span className="skel-line w40" /><span className="skel-line w60" /><span className="skel-line w90" /></div><p className="sub">약속을 살펴보고 있어요.</p></div></ProductShell>;
 
   const empty = !data.passes.length && !data.loans.length;
   if (!met && !data.partial) return <OnboardingChat onDone={(name, first) => { setData({ ...data, name: name ?? data.name }); setAsk(first); setMet(true); window.scrollTo(0, 0); }} />;
@@ -83,32 +88,34 @@ export default function Home() {
   const items = todayItems(data), [first, ...rest] = items;
   const goals = data.goals.filter(g => g.status !== "completed" && g.status !== "cancelled");
   const next = nextCheck({ loans, refunds: data.refunds, week: data.week?.deadlines ?? [], today: data.today, passes: data.passes });
+  // 홈 한 줄에는 짧게만 적고, 누구 이용권인지는 눌러서 여는 이번 주 일정에서 보여 줘요.
+  const nextShort = nextCheck({ loans, refunds: data.refunds, week: data.week?.deadlines ?? [], today: data.today });
   const promises = data.passes.length + loans.length;
   const days = data.week?.deadlines ?? [];
 
   const call = data.name ? `${data.name}님, ` : "";
   const doing = goals.length === 1 ? `/goals/${encodeURIComponent(goals[0].goal_id)}` : "/goals";
 
-  return <><AgentChat current="/" first={ask} intro={<div className="brief-today">
-    <p className="day">{data.label}{data.name ? ` · ${data.name} 님` : ""}</p>
+  return <><AgentChat current="/" first={ask} quiet intro={<div className="brief-today">
+    <p className="day">{data.label}</p>
     {data.partial && <div className="td-note" role="status">
       <span>일부 소식을 불러오지 못했어요. 보이는 내용은 그대로 확인할 수 있어요.</span>
       <button type="button" className="btn xs ghost" onClick={() => window.location.reload()}>다시 불러오기</button></div>}
 
     {first ? <>
-      <h2 className="h-xl">{items.length === 1 ? <>{call}오늘은<br />이것만 봐 주세요.</> : <>{call}오늘 챙길 일이<br /><span className="cr">{items.length}개<CrayonLine tone="red" /></span> 있어요.</>}</h2>
-      <TodayAction tone={first.tone} chip={first.chip} title={first.title} reason={first.reason} face={first.face} sticker="오늘은 이것만">
+      <h2 className="home-lead">{items.length === 1 ? <>{call}오늘은 이것만 봐 주세요.</> : <>{call}오늘 챙길 일이 <span className="cr">{items.length}개<CrayonLine tone="red" /></span> 있어요.</>}</h2>
+      <TodayAction tone={first.tone} chip={first.chip} title={first.title} amount={won(first.amount)} reason={first.reason} face={first.face}>
         <Link className="btn pri" href={first.href}>{first.action}</Link>
       </TodayAction>
-      <div className="hero-note"><TdIcon name="lock" /><span>지금은 보내기 전 초안으로만 보관해요. 승인한 뒤에만 보내요.</span></div>
       {rest.length > 0 && <section className="mt-12" aria-label="다른 할 일">
-        <button type="button" className="rowlink more" aria-expanded={more} onClick={() => setMore(!more)}><span className="t"><b>다른 할 일 {rest.length}개</b></span><span className="e">{more ? "접기" : "펼치기"}</span></button>
-        {more && rest.map(x => <RowLink key={x.key} href={x.href} chip={x.chip} tone={x.tone} title={x.title} end={x.meta} />)}
+        {(more ? rest : rest.slice(0, OPEN_ROWS)).map(x => <RowLink key={x.key} href={x.href} chip={x.chip} tone={x.tone} title={x.title} sub={x.amount ? x.meta : undefined} end={won(x.amount) ?? x.meta} />)}
+        {rest.length > OPEN_ROWS && <button type="button" className="rowlink more" aria-expanded={more} onClick={() => setMore(!more)}><span className="t"><b>{more ? "접기" : `${rest.length - OPEN_ROWS}개 더 보기`}</b></span></button>}
       </section>}
     </> : <div className="calm">
       <div><h2 className="h-xl">{data.partial ? "일부 약속을 확인하지 못했어요." : empty ? <>{call}아직<br />챙길 약속이 없어요.</> : <>{call}오늘은<br /><span className="cr">별일 없어요.<CrayonLine /></span></>}</h2>
         <p className="p dim">{data.partial ? "빠진 일정이 있을 수 있어요. 다시 불러와 주세요." : empty ? "이용권이나 빌려준 돈을 하나만 알려 주세요." : "돈 걱정은 잠시 떼어 두세요. 새 소식이 오면 먼저 말할게요."}</p></div>
       <Face k={data.partial ? SCENE.check : empty ? SCENE.empty : SCENE.calm} />
+      {empty && !data.partial && <Link className="btn pri" href="/register">첫 약속 등록하기</Link>}
     </div>}
 
     <div className="quick" role="group" aria-label="바로 하기">
@@ -116,10 +123,19 @@ export default function Home() {
       <Link href="/notices/new"><TdIcon name="paste" />소식 넣기</Link>
       <button type="button" onClick={() => setWeek(true)}><TdIcon name="cal" />이번 주</button>
     </div>
-    {!empty && <section className="watch" aria-label="챙기는 중"><SecHead num="01" title="챙기는 중" right={promises ? `약속 ${promises}건` : undefined} />
+    {empty && !data.partial && <section className="how" aria-labelledby="how-title">
+      <h3 id="how-title">떼돈은 이렇게 챙겨요</h3>
+      <ol>
+        <li><span><b>약속을 알려 주세요</b>계약서 사진이나 말 한마디면 돼요.</span></li>
+        <li><span><b>날짜와 소식을 살펴봐요</b>만료일, 갚을 날, 문 닫는 소식을 봐요.</span></li>
+        <li><span><b>할 일이 생기면 먼저 말해요</b>승인 전에는 아무것도 보내지 않아요.</span></li>
+      </ol>
+      <Link className="link" href="/guide">사용 방법 더 보기</Link>
+    </section>}
+    {!empty && <section className="watch" aria-label="챙기는 중"><SecHead title="챙기는 중" />
       <RowLink href="/passes" title="내 약속" end={`${promises}건`} />
       {goals.length > 0 && <RowLink href={doing} title="떼돈이 맡은 일" end={`${goals.length}건${goals.length === 1 ? ` · ${goalStatus(goals[0].status).label}` : ""}`} />}
-      {next && <RowLink onClick={() => setWeek(true)} title="다음 확인" sub={next.what} end={formatDate(next.date)} />}
+      {next && <RowLink onClick={() => setWeek(true)} title="다음 확인" sub={nextShort?.what} end={formatDate(next.date)} />}
       {silent > 0 && <RowLink href="/records?f=SILENT" title="조용히 지나간 소식" sub="왜 알리지 않았는지 볼 수 있어요" end={`${silent}건`} />}
     </section>}
     <OpportunityPanel />

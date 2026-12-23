@@ -152,7 +152,7 @@ export function PauseClient({ id }: { id: string }) {
   if (!current) {
     return shell(
       <State face="E14" title="만료일이 적혀 있지 않아요" action={<Link className="btn pri" href={`/passes/${encodeURIComponent(id)}/edit`}>이용권 정보 고치기</Link>}>
-        휴회·연장을 기록하려면 먼저 이용권 정보에서 만료일을 적어 주세요. 날짜를 지어내지 않았어요.
+        먼저 이용권 정보에서 만료일을 적어 주세요.
       </State>,
     );
   }
@@ -190,11 +190,11 @@ export function PauseClient({ id }: { id: string }) {
           </div>
           <div className="v41-doc-foot">
             <p className="v41-doc-fine">
-              저장하면 기록과 함께 이용권 만료일이 바뀌어요. 결제 금액·횟수·계약 조항은 그대로예요.
+              저장하면 만료일이 바뀌어요. 결제 금액과 횟수는 그대로예요.
             </p>
           </div>
         </div>
-        <DocNote face="E04">업체에 휴회·연장을 신청했는지 먼저 확인해 주세요. 실제 승인 여부와 기간은 센터 약관에 따라요.</DocNote>
+        <DocNote face="E04">센터에 먼저 신청해 주세요. 되는지, 며칠까지 되는지는 센터가 정해요.</DocNote>
       </section>
 
       {changed.length > 0 && (
@@ -206,7 +206,7 @@ export function PauseClient({ id }: { id: string }) {
                 <span className="tx">
                   <b>{d.label}</b>
                   <span>
-                    {d.before_date ? formatDate(d.before_date) : "미기재"} → {d.after_date ? formatDate(d.after_date) : "미기재"}
+                    {d.before_date ? formatDate(d.before_date) : "모름"} → {d.after_date ? formatDate(d.after_date) : "모름"}
                   </span>
                 </span>
               </div>
@@ -231,7 +231,7 @@ export function PauseClient({ id }: { id: string }) {
             value={startOn}
             onChange={setStartOn}
             disabled={busy}
-            help="시작일부터 고른 날수만큼(양끝 포함) 기간이 멈춰요."
+            help="시작일을 포함해 고른 날수만큼 쉬어요."
           />
         )}
       </section>
@@ -301,7 +301,7 @@ export function PauseClient({ id }: { id: string }) {
         )}
       </section>
 
-      <p className="cap mt-16">{state?.rule ?? "휴회 기간에는 이용 기간이 흐르지 않아요."} 업체가 거절할 수 있으니 신청 결과를 꼭 확인해 주세요.</p>
+      <p className="cap mt-16">{state?.rule ?? "휴회 기간에는 이용 기간이 흐르지 않아요."} 센터가 거절할 수도 있으니 결과를 꼭 확인해 주세요.</p>
     </>,
     <>
       <Link className="btn sec" href={`/passes/${encodeURIComponent(id)}`}>돌아가기</Link>

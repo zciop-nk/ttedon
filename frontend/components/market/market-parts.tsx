@@ -138,7 +138,7 @@ export function useSavedListings() {
 export function DealSteps({ now }: { now: 1 | 2 | 3 | 4 }) {
   return (
     <ol className="v41-steps" aria-label="거래 단계">
-      {["신청", "양측 동의", "인계"].map((label, i) => (
+      {["신청", "금액 합의", "넘기기"].map((label, i) => (
         <li key={label} className={`v41-step${i + 1 < now ? " done" : i + 1 === now ? " now" : ""}`} aria-current={i + 1 === now ? "step" : undefined}>
           <span className="v41-step__n">{i + 1}</span><span>{label}</span>
         </li>
@@ -191,7 +191,7 @@ export function PriceLayers({ listing }: { listing: MarketListing }) {
       </div>
       <div className="v41-price-item">
         <span className="k">원래 결제가</span>
-        <span className="v">{listing.original_price === null || listing.original_price === undefined ? <span className="none">미기재</span> : formatKrw(listing.original_price)}<small>처음 낸 금액이에요</small></span>
+        <span className="v">{listing.original_price === null || listing.original_price === undefined ? <span className="none">모름</span> : formatKrw(listing.original_price)}<small>처음 낸 금액이에요</small></span>
       </div>
     </div>
   );
@@ -203,11 +203,11 @@ export function CenterTerms({ listing }: { listing: MarketListing }) {
   const summary = (listing.check?.summary ?? {}) as Record<string, unknown>;
   const entries = Object.entries(summary).filter(([, v]) => typeof v === "string" || typeof v === "number" || typeof v === "boolean");
   if (!attached) {
-    return <p className="v2-p">아직 센터 양도 조건을 점검하지 않은 매물이에요. 점검한 적이 없으면 조건을 지어내지 않아요.</p>;
+    return <p className="v2-p">아직 센터 양도 조건을 확인하지 않은 매물이에요. 센터에 먼저 물어보세요.</p>;
   }
   return (
     <>
-      <p className="v2-p">판매자가 점검한 조건이에요. 실제 양도 가능 여부·수수료·명의 변경은 센터의 최신 약관과 확인에 따라요.</p>
+      <p className="v2-p">판매자가 점검한 조건이에요. 양도할 수 있는지, 수수료가 있는지는 센터에 꼭 확인해 주세요.</p>
       {entries.length > 0 && (
         <div className="v41-doc-ledger">
           {entries.map(([k, v]) => <div className="v41-doc-row" key={k}><span className="k">{k}</span><span className="v">{String(v)}</span></div>)}

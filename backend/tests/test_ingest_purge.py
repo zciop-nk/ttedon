@@ -247,7 +247,7 @@ def test_token_limit_answers_with_reason(ingest_env):
         assert c.post("/api/ingest/tokens", json={}).status_code == 201
     r = c.post("/api/ingest/tokens", json={})
     assert r.status_code == 409 and r.json()["error"] == "too_many_tokens"
-    assert "폐기" in r.json()["detail"]
+    assert "연결을 끊고" in r.json()["detail"]
 
 
 def test_daily_events_are_capped_across_tokens(ingest_env, monkeypatch):

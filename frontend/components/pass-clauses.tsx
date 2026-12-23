@@ -19,8 +19,8 @@ export function PassClauses({ passId }: { passId: string }) {
   }, [passId]);
   if (!rows.length) return null;
   return <Fold title={`계약 조항 ${rows.length}개`} sub="원문과 위치">
-    <p className="cap">{pageCount ? `${pageCount}쪽 문서 · ` : ""}{source === "none" ? "쪽 정보 없음(원문만 보존)" : `쪽 구분 ${source}`} · 저장한 원문과 맞는지 확인한 결과를 같이 보여요</p>
+    <p className="cap">{pageCount ? `${pageCount}쪽 문서 · ` : ""}{source === "none" ? "쪽 정보 없음(원문만 보존)" : `쪽 구분 ${source}`} · 원문과 같은지도 확인했어요</p>
     {rows.map((c) => <EvidenceCard key={c.clause_id} source={c.title} quote={c.text}
-      where={`${c.page_known && c.page != null ? `${c.page}쪽` : "쪽 미상"} · ${c.quote_verified === true ? "원문 일치" : c.quote_verified === false ? "원문과 다름" : "대조할 원문 없음"}`} />)}
+      where={`${c.page_known && c.page != null ? `${c.page}쪽` : "쪽 미상"} · ${c.quote_verified === true ? "원문 일치" : c.quote_verified === false ? "원문과 다름" : "비교할 원문 없음"}`} />)}
   </Fold>;
 }

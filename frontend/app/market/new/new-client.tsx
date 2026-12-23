@@ -8,6 +8,8 @@ import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
 import { V2Shell } from "@/components/v2";
 import { ErrorNotice, useMarketAction } from "@/components/market/market-parts";
+import { Select } from "@/components/ui/select";
+import { DateInput } from "@/components/ui/fields";
 import { EMPTY_LISTING, coarseSpot, listingInput, type ListingForm } from "@/lib/listing-form";
 import { geoErrorMessage } from "@/lib/market-geo";
 import { v2Api } from "@/lib/v2-api";
@@ -71,7 +73,6 @@ export function ListingNewClient() {
   return (
     <V2Shell tab current="/market" back="/market" width="mid" title="매물 올리기">
       <header className="v2-pagehead">
-        <span className="v2-eyebrow">장터 · 매물 올리기</span>
         <h1 className="v2-h1">넘길 이용권을 알려 주세요</h1>
         <p className="v2-lead">모르는 칸은 비워 두세요. 비운 칸에는 장터에서 ‘확인 필요’ 표시가 붙어요.</p>
       </header>
@@ -80,11 +81,8 @@ export function ListingNewClient() {
         <div className="v2-grid2">
           <div className="v2-field">
             <label className="v2-label" htmlFor="new-industry">업종</label>
-            <select id="new-industry" className="v2-select" value={form.industry} disabled={busy} onChange={(e) => set("industry", e.target.value)}>
-              <option value="">업종 선택</option>
-              <option value="헬스">헬스</option>
-              <option value="필라테스">필라테스</option>
-            </select>
+            <Select id="new-industry" label="업종" value={form.industry} disabled={busy} onChange={(v) => set("industry", v)}
+              options={[{ value: "", label: "업종 선택" }, "헬스", "필라테스"]} />
           </div>
           {input("region", "지역 (시·구)", { placeholder: "예: 서울 금천구" })}
         </div>
@@ -101,7 +99,7 @@ export function ListingNewClient() {
               <button type="button" className="v2-btn v2-btn--outline v2-btn--sm" disabled={busy || locating} onClick={addSpot}>지금 시설에 있어요</button>
             )}
           </div>
-          <p className="v2-help">시설에 있을 때만 눌러 주세요. 집에서 누르면 집 근처가 공개돼요. 약 1km 단위의 대략 위치만 저장하고 매물에 함께 보여요.</p>
+          <p className="v2-help">센터에 있을 때만 눌러 주세요. 집에서 누르면 집 근처가 공개돼요. 정확한 위치 대신 1km 단위로 보여요.</p>
           {spotNote && <p className="v2-help" role="status">{spotNote}</p>}
         </div>
         <div className="v2-grid2">
@@ -115,21 +113,21 @@ export function ListingNewClient() {
         <div className="v2-grid2">
           <div className="v2-field">
             <label className="v2-label" htmlFor="new-expires">만료일 (선택)</label>
-            <input id="new-expires" type="date" className="v2-input" value={form.expires} disabled={busy} onChange={(e) => set("expires", e.target.value)} />
+            <DateInput id="new-expires" value={form.expires} disabled={busy} optional onChange={(v) => set("expires", v)} clearLabel="만료일 지우기" dialogLabel="만료일 고르기" />
           </div>
           {input("fee", "양도 수수료 (선택)", { number: true, help: "센터에 확인한 금액만 적어요. 없으면 0, 모르면 비워요." })}
         </div>
         <div className="v2-field">
           <label className="v2-label" htmlFor="new-description">판매자 한마디 (선택)</label>
           <textarea id="new-description" className="v2-textarea v2-textarea--short" value={form.description} maxLength={1000} disabled={busy} onChange={(e) => set("description", e.target.value)} />
-          <p className="v2-help">이름·전화번호·메신저 아이디는 적지 마세요. 연락은 신청을 수락한 뒤 거래 대화에서 해요.</p>
+          <p className="v2-help">이름·전화번호·메신저 아이디는 적지 마세요. 신청을 수락하면 거래 대화에서 이야기할 수 있어요.</p>
         </div>
 
         <label className="v2-check">
           <input type="checkbox" checked={form.publish} disabled={busy} onChange={(e) => setForm((cur) => ({ ...cur, publish: e.target.checked }))} />
           <span>적은 내용을 장터에 공개하고, 조건이 맞는 구매자와 이어 주는 데 동의해요</span>
         </label>
-        <p className="v2-help">동의하지 않으면 나만 보는 초안으로 저장돼요. 공개는 ‘내 거래’에서 언제든 멈출 수 있어요. 로그인하지 않으면 이 브라우저의 이용 기간이 끝날 때 매물도 함께 내려가요.</p>
+        <p className="v2-help">동의하지 않으면 나만 볼 수 있어요. ‘내 거래’에서 언제든 숨길 수 있어요. 로그인하지 않으면 마지막으로 쓴 지 24시간 뒤 매물이 내려가요.</p>
 
         {invalid && <p className="v2-help v2-errtext" role="alert">{invalid}</p>}
         <ErrorNotice error={error} />

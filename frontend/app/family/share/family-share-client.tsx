@@ -81,9 +81,9 @@ export function FamilyShareClient() {
   if (!group || others.length === 0) {
     return shell(<>
       <State face={SCENE.greet} title="먼저 가족을 초대해 주세요" action={<Link className="btn pri" href="/family/alias">가족 별칭·초대 관리</Link>}>
-        가족 그룹에 다른 구성원이 있어야 공유할 수 있어요. 초대 링크를 만들어 보내면 그 사람이 수락한 뒤 공유를 시작할 수 있어요.
+        아직 가족이 없어요. 초대 링크를 보내고, 가족이 수락하면 공유할 수 있어요.
       </State>
-      <p className="cap mt-12">공유는 동의한 항목만 보여요. 결제 금액·카드·계좌는 공유하지 않아요.</p>
+      <p className="cap mt-12">고른 항목만 보여요. 결제 금액·카드·계좌는 공유하지 않아요.</p>
     </>);
   }
 
@@ -125,7 +125,7 @@ export function FamilyShareClient() {
     try {
       const out = await v2Api.revokeFamilyShare(shareId);
       setState((cur) => cur.kind === "ready" ? { ...cur, overview: { ...cur.overview, groups: cur.overview.groups.map((g) => (g.family_id === group.family_id ? { ...g, shares: g.shares.map((s) => (s.share_id === shareId ? { ...s, ...out, status: "revoked" } : s)) } : g)) } } : cur);
-      setMsg("공유를 바로 철회했어요. 철회한 공유는 다음 요청부터 바로 막혀요.");
+      setMsg("공유를 끊었어요. 이제 가족에게 보이지 않아요.");
       setRevoking(null);
     } catch (err) {
       const info = describeV2Error(err);
@@ -147,11 +147,11 @@ export function FamilyShareClient() {
         ))}
       </div>
       <div className="v41-doc-foot">
-        <p className="v41-doc-fine">결제 금액·카드·계좌·증빙·차용 기록·요청서는 고를 수 없어요. 철회하면 바로 차단돼요.</p>
+        <p className="v41-doc-fine">결제 금액·카드·계좌·증빙·빌리고 빌려준 돈 기록·요청서는 공유되지 않아요.</p>
         <span className="v41-doc-stamp"><Seal small="동의 확인">공유 범위</Seal></span>
       </div>
     </section>
-    <DocNote face="E04">스위치를 켠 항목만 가족에게 보여요. 결제 금액과 계좌는 처음부터 꺼져 있고 켤 수 없어요.</DocNote>
+    <DocNote face="E04">켠 항목만 가족에게 보여요. 결제 금액과 계좌는 켤 수 없어요.</DocNote>
 
     <section aria-labelledby="share-pick" className="v41-sec">
       <h2 className="grp" id="share-pick">누구에게 무엇을 공유할까요?</h2>
@@ -171,7 +171,7 @@ export function FamilyShareClient() {
         passes.map((p) => (
           <label key={p.pass_id} className="v41-check-row">
             <input type="radio" name="share-pass" checked={passId === p.pass_id} disabled={busy} onChange={() => { setPassId(p.pass_id); setGuardianOk(false); setMsg(""); }} />
-            <span className="t"><b>{passName(p)}</b><span>{p.contract.expires_on ? `만료 ${p.contract.expires_on}` : "만료일 미기재"}</span></span>
+            <span className="t"><b>{passName(p)}</b><span>{p.contract.expires_on ? `만료 ${p.contract.expires_on}` : "만료일 모름"}</span></span>
           </label>
         ))
       )}
@@ -203,7 +203,7 @@ export function FamilyShareClient() {
         ? <div className="td-err mt-16" role="alert">미성년 가족에게는 보호자만 공유할 수 있어요.</div>
         : <label className="v41-check-row mt-16">
           <input type="checkbox" checked={guardianOk} disabled={busy} onChange={(e) => setGuardianOk(e.target.checked)} />
-          <span className="t"><b>보호자로서 이 공유에 동의해요</b><span>위에서 고른 이용권과 항목만, 읽기 전용으로 보여 줘요</span></span>
+          <span className="t"><b>보호자로서 이 공유에 동의해요</b><span>고른 항목을 보기만 할 수 있어요</span></span>
         </label>)}
       <button type="button" className="btn pri mt-16" disabled={busy || !selectedMember || !selectedPass || !canShare(scopes) || minorBlocked || (minor && !guardianOk)} onClick={createShare}>
         {busy ? "공유하는 중…" : selectedMember && selectedPass ? `${nameOf(selectedMember)}님에게 공유하기` : "받는 사람과 이용권을 골라 주세요"}
@@ -230,19 +230,19 @@ export function FamilyShareClient() {
                 {revoking === s.share_id ? (
                   <span className="btn-row" style={{ flex: "none", width: "auto" }}>
                     <button type="button" className="btn sec xs" disabled={busy} onClick={() => setRevoking(null)}>닫기</button>
-                    <button type="button" className="btn pri xs" disabled={busy} onClick={() => revoke(s.share_id)}>{busy ? "철회 중…" : "철회하기"}</button>
+                    <button type="button" className="btn pri xs" disabled={busy} onClick={() => revoke(s.share_id)}>{busy ? "끊는 중…" : "끊기"}</button>
                   </span>
                 ) : (
-                  <button type="button" className="btn sec xs" style={{ flex: "none", width: "auto" }} disabled={busy} onClick={() => setRevoking(s.share_id)}>공유 철회</button>
+                  <button type="button" className="btn sec xs" style={{ flex: "none", width: "auto" }} disabled={busy} onClick={() => setRevoking(s.share_id)}>공유 끊기</button>
                 )}
               </div>
               <p className="cap mt-8">공유 항목: {s.scopes.length ? s.scopes.map(scopeLabel).join(" · ") : "없음"}</p>
-              {revoking === s.share_id && <p className="cap mt-8" role="status">철회하면 {target ? nameOf(target) : "상대"}는 바로 이 이용권을 볼 수 없어요.</p>}
+              {revoking === s.share_id && <p className="cap mt-8" role="status">끊으면 {target ? nameOf(target) : "상대"}는 바로 이 이용권을 볼 수 없어요.</p>}
             </article>
           );
         })
       )}
-      <p className="cap mt-8">공유의 바뀐 범위는 다음 요청부터 바로 적용돼요. 철회는 되돌릴 수 없고, 다시 공유하면 새로 만들어요.</p>
+      <p className="cap mt-8">바꾸면 바로 적용돼요. 끊은 공유는 되돌릴 수 없지만 다시 공유할 수 있어요.</p>
     </section>
   </>);
 }

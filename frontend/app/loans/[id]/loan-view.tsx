@@ -158,7 +158,7 @@ export function LoanDetail({ id }: { id: string }) {
         {!agreed && form.installmentNo != null && <p className="cap mt-8">{form.installmentNo}회차로 기록해요.</p>}
         <DateField id="rcvon" className="mt-8" label={lent ? "받은 날" : "갚은 날"} value={form.on} max={today} onChange={(d) => setForm({ ...form, on: d })} />
         <div className="field mt-16"><label htmlFor="ev">증빙 위치</label><input id="ev" className="inp" value={form.evidence} placeholder="예: 은행 앱 이체 내역 1/10" maxLength={200} onChange={(e) => setForm({ ...form, evidence: e.target.value })} />
-          {sameEvidence ? <p className="td-err mt-4" role="alert">같은 이름의 증빙이 이미 있어요. 날짜를 붙여 구분해 주세요.</p> : <p className="help">어디서 확인할 수 있는지만 적어 주세요. 계좌번호는 적지 않아도 돼요.</p>}</div></>}
+          {sameEvidence ? <p className="td-err mt-4" role="alert">같은 이름의 증빙이 이미 있어요. 날짜를 붙여 구분해 주세요.</p> : <p className="help">어디서 볼 수 있는지만 적어 주세요. 계좌번호는 필요 없어요.</p>}</div></>}
         {err}</div>
     </Sheet>
     <Sheet open={sheet === "revoke"} title="이 기록을 취소할까요?" onClose={() => { if (!busy) setSheet(null); }}

@@ -4,7 +4,7 @@
 import { useEffect, useState } from "react";
 import { p0b, type RecoveryComparison } from "@/lib/api";
 
-const man = (n: number | null | undefined) => n == null ? "미확인" : `${n.toLocaleString("ko-KR")}원`;
+const man = (n: number | null | undefined) => n == null ? "모름" : `${n.toLocaleString("ko-KR")}원`;
 
 export function RecoveryCompare({ caseId }: { caseId: string }) {
   const [d, setD] = useState<RecoveryComparison | null>(null);
@@ -23,7 +23,7 @@ export function RecoveryCompare({ caseId }: { caseId: string }) {
       {d.routes.map((r) => <div key={r.route} className="ev">
         <div className="row between" style={{ gap: 8 }}>
           <b style={{ fontSize: 15 }}>{r.label}</b>
-          <span className="num" style={{ fontWeight: 700 }}>{r.value_kind === "sessions" && r.remaining_sessions != null ? `남은 ${r.remaining_sessions}회` : r.known ? man(r.amount) : "미확인"}</span>
+          <span className="num" style={{ fontWeight: 700 }}>{r.value_kind === "sessions" && r.remaining_sessions != null ? `남은 ${r.remaining_sessions}회` : r.known ? man(r.amount) : "모름"}</span>
         </div>
         <p className="cap mt-8">{r.in_case ? "요청서를 준비했어요" : "따로 이용할 수 있어요"} · 예상 {r.time_cost.minutes}분</p>
         {r.reason && <p className="cap mt-4">{r.reason}</p>}

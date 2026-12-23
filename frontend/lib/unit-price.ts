@@ -42,14 +42,14 @@ const won = (n: number) => `${n.toLocaleString("ko-KR")}원`;
 /** 비교 한 줄. 표본 3건 미만이면 중앙값만 참고로 말하고 비율·순위는 단정하지 않는다. */
 export function unitCompareText(c: UnitComparison): string {
   if (c.status === "not_computed" || c.own == null) return "계산할 수 없어요";
-  if (c.status === "insufficient_data" || c.market_median == null) return "비교할 표본이 아직 없어요";
+  if (c.status === "insufficient_data" || c.market_median == null) return "아직 비교할 가격이 없어요";
   if (c.status === "sample_too_small") {
-    return `참고 중앙값 ${won(c.market_median)} · 표본 ${c.sample_count}건(3건부터 비율 비교)`;
+    return `보통 ${won(c.market_median)} · 모인 가격 ${c.sample_count}건(3건부터 비교해요)`;
   }
   const pct = c.diff_from_median_pct ?? 0;
   if (c.position === "below_median") return `시세 ${won(c.market_median)}보다 ${Math.abs(pct)}% 싸요`;
   if (c.position === "above_median") return `시세 ${won(c.market_median)}보다 ${Math.abs(pct)}% 비싸요`;
-  return `시세 중앙값 ${won(c.market_median)}과 같아요`;
+  return `시세 ${won(c.market_median)}과 같아요`;
 }
 
 /** 입력한 가격·기간을 단위 가격 비교 주소로 만든다. 비어 있는 선택 값은 넣지 않는다. */

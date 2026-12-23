@@ -86,7 +86,7 @@ export function PaymentSuccessClient({ checkId }: { checkId: string }) {
             paymentId,
             error: describeCheckoutError({
               code: "payment_pending",
-              detail: "결제는 확인됐지만 잠금 해제가 아직 확인되지 않았어요. 다시 확인해 주세요.",
+              detail: "결제는 됐는데 아직 열리지 않았어요. 다시 확인해 주세요.",
             }),
           });
           return;
@@ -142,7 +142,7 @@ export function PaymentSuccessClient({ checkId }: { checkId: string }) {
             <span className="v2-eyebrow">결제 완료 · 잠금 해제</span>
             <h1 className="v2-h1">결제가 확인되어 잠긴 항목이 모두 열렸어요</h1>
             <p className="v2-lead">
-              계약서 사전 점검 결과 전체를 이제 확인할 수 있어요. 필요하면 공유 점검서를 만들거나 PDF로 저장할 수 있어요.
+              이제 점검 결과를 모두 볼 수 있어요. PDF로 저장하거나 링크로 공유해 보세요.
               리포트나 PDF를 열거나, 공유한 링크가 열리면 그 뒤에는 환불할 수 없어요.
             </p>
           </header>
@@ -166,7 +166,7 @@ export function PaymentSuccessClient({ checkId }: { checkId: string }) {
             </div>
             <div className="v2-kv">
               <span className="v2-kv__k">점검 기준일</span>
-              <span className="v2-kv__v">{formatDateKo(phase.view.as_of) || "미확인"}</span>
+              <span className="v2-kv__v">{formatDateKo(phase.view.as_of) || "모름"}</span>
             </div>
 
             <div className="v2-row v2-mt12">

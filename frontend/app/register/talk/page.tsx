@@ -9,7 +9,7 @@ import { Face, SCENE } from "@/components/td/ui";
 import { handTalk, readTalk } from "@/lib/talk";
 import { MAX_RECORD_S, clock } from "@/lib/voice";
 
-const EX = ["하린한테 100만 원 1월 25일까지 빌려줬어", "필라테스 30회권 150만 원에 어제 끊었어"];
+const EX = ["친구 B한테 100만 원 1월 25일까지 빌려줬어", "필라테스 30회권 150만 원에 어제 끊었어"];
 export default function Talk() {
   const router = useRouter();
   const [text, setText] = useState("");
@@ -17,8 +17,8 @@ export default function Talk() {
   const [error, setError] = useState("");
   function next() {
     const r = readTalk(text, new Date().toLocaleDateString("sv-SE", { timeZone: "Asia/Seoul" }));
-    if (r.kind === "unknown") { setError("이용권인지 빌려준 돈인지 알아듣지 못했어요. 무엇을 등록할지 조금만 더 말해 주세요."); return; }
-    if (!handTalk(r)) { setError("이 브라우저에서는 값을 옮기지 못해요. 직접 입력해 주세요."); return; }
+    if (r.kind === "unknown") { setError("이용권인지 빌려준 돈인지 알아듣지 못했어요. 조금만 더 말해 주세요."); return; }
+    if (!handTalk(r)) { setError("이 브라우저에서는 자동으로 채울 수 없어요. 직접 입력해 주세요."); return; }
     router.push(r.kind === "loan" ? "/loans/new" : "/register/pass");
   }
   const title = mic.s === "listening" ? "듣고 있어요." : mic.s === "thinking" ? "들은 말을 옮기고 있어요." : mic.s === "asking" ? "마이크를 켜도 될까요?" : text ? "이렇게 들었어요." : "말만 해요. 제가 챙길게요.";

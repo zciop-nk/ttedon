@@ -20,13 +20,13 @@ button.day:hover { background: var(--mint-100); }
 .n b { position: relative; font-weight: 600; }
 .today b { font-weight: 800; color: var(--ink); }
 .n svg { position: absolute; inset: -7px -8px; width: 46px; height: 42px; }
-.tag { display: block; padding: 0 2px 0 3px; border-radius: 4px; font-size: 12px; line-height: 17px; font-weight: 700; letter-spacing: -.07em; word-spacing: -1.5px; text-align: left; white-space: nowrap; overflow: hidden; }
+.tag { display: block; padding: 0 2px 0 3px; border-radius: 4px; font-size: 12px; line-height: 17px; font-weight: 700; letter-spacing: -.02em; text-align: left; word-break: keep-all; overflow: hidden; }
 .refund { background: var(--brand); color: var(--on-brand); }
 .loan { background: var(--lime-100); color: var(--lime-ink); }
 .bill { background: var(--coral-100); color: var(--due); }
 .expire { background: var(--bg-2); color: var(--ink-2); }
 .over { opacity: .5; text-decoration: line-through; }
-.more { font-size: 12px; line-height: 16px; font-weight: 700; letter-spacing: -.05em; color: var(--ink-3); white-space: nowrap; }
+.more { font-size: 12px; line-height: 16px; font-weight: 700; letter-spacing: -.02em; color: var(--ink-3); white-space: nowrap; }
 
 .agenda { display: grid; grid-template-columns: 40px minmax(0, 1fr); gap: 8px; padding: 6px 0; }
 .date { padding-top: 12px; text-align: center; color: var(--ink-3); }
@@ -38,7 +38,7 @@ button.day:hover { background: var(--mint-100); }
 .item > i { flex: none; width: 10px; height: 10px; border-radius: 3px; }
 .item svg { flex: none; width: 16px; height: 16px; color: var(--ink-4); }
 .tx { flex: 1; min-width: 0; }
-.tx b { display: block; font-size: 15px; font-weight: 700; line-height: 1.4; }
+.tx b { display: block; font-size: 15px; font-weight: 700; line-height: 1.5; }
 .tx span { display: block; font-size: 13px; line-height: 1.5; color: var(--ink-3); }
 .won { flex: none; font-size: 15px; font-weight: 800; }
 .when { display: flex; flex-direction: column; align-items: center; gap: 2px; margin: -4px 0 16px; text-align: center; font-size: 14px; color: var(--ink-3); }

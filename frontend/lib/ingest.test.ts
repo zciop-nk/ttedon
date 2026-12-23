@@ -22,7 +22,7 @@ const loan = (over: Partial<NonNullable<IngestTimeline["loan"]>> = {}) => ({
 
 test("금액·시각 표시는 한국 시간·원 표기로 고정된다", () => {
   assert.equal(formatWon(500_000), "500,000원");
-  assert.equal(formatWon(null), "금액 미확인");
+  assert.equal(formatWon(null), "금액 모름");
   assert.equal(formatWhen("2026-12-23T00:00:00+00:00"), "12월 23일 09:00");
   assert.equal(formatWhen("2026-12-23T09:00:00+09:00"), "12월 23일 09:00");
   assert.equal(formatWhen("not-a-date"), "not-a-date");
@@ -44,7 +44,7 @@ test("차용 잔액·진행률 계산", () => {
   assert.equal(loanProgress(loan({ repaid: 300_000, balance: 200_000, status: "active" })), 0.6);
   assert.equal(loanProgress(loan({ principal: 0 })), 0);
   assert.equal(loanLine(loan({ repaid: 300_000, balance: 200_000, due_on: "2027-01-15", status: "active" })), "잔액 200,000원 · 갚은 돈 300,000원 · 기한 2027-01-15");
-  assert.equal(loanLine(loan({ principal: null, balance: null, status: "active" })), "원금 미확인");
+  assert.equal(loanLine(loan({ principal: null, balance: null, status: "active" })), "원금 모름");
   assert.equal(loanLine(null), null);
 });
 

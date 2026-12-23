@@ -50,18 +50,18 @@ export function AvailabilityEditor() {
       if (out.changed) {
         setBadge({ tone: "amber", text: label ? `${label}이 바뀌어 다시 계산했어요` : "조건이 바뀌어 다시 계산했어요" });
       } else {
-        setBadge({ tone: "forest", text: "가용 시간을 저장했어요. 바뀐 조건은 없어요." });
+        setBadge({ tone: "forest", text: "저장했어요. 달라진 건 없어요." });
       }
     } catch (e) { setFail(errorMessage(e)); } finally { setBusy(false); }
   }
 
   const any = slots.some((n) => n > 0);
-  return <section className="mt-12" aria-label="주간 가용 시간과 재계획">
+  return <section className="mt-12" aria-label="일주일에 몇 번 갈 수 있나요?">
     <div className="row between" style={{ gap: 8, flexWrap: "wrap" }}>
       <h3 className="lbl-s" style={{ margin: 0 }}>일주일에 몇 번 쓸 수 있나요?</h3>
-      {badge ? <Chip tone={badge.tone} sm>{badge.text}</Chip> : analysis?.calendar.availability_confirmed ? <Chip tone="forest" sm>가용 시간으로 계산됨</Chip> : null}
+      {badge ? <Chip tone={badge.tone} sm>{badge.text}</Chip> : analysis?.calendar.availability_confirmed ? <Chip tone="forest" sm>적은 요일로 계산했어요</Chip> : null}
     </div>
-    <p className="sub mt-4">요일별로 쓸 수 있는 횟수를 넣으면 만료일까지 남은 횟수를 다 쓸 수 있는지 계산해요. 0이면 그날은 못 쓴다고 봐요.</p>
+    <p className="sub mt-4">요일마다 몇 번 갈 수 있는지 적으면, 만료일까지 다 쓸 수 있는지 알려 드려요.</p>
     <div className="mt-8">
       {WEEKDAYS.map((label, i) => <div key={label} style={{ display: "grid", gridTemplateColumns: "28px 1fr", alignItems: "center", gap: 8, marginTop: 6 }}>
         <b style={{ fontSize: 15 }}>{label}</b>
@@ -73,11 +73,11 @@ export function AvailabilityEditor() {
       </div>)}
     </div>
     {fail && <div className="td-err mt-12" role="alert">{fail}</div>}
-    <button type="button" className="btn sec sm mt-12" disabled={busy} onClick={save}>{busy ? "다시 계산하고 있어요…" : "가용 시간 저장하고 다시 계산"}</button>
-    {!any && <p className="cap mt-8">아직 넣은 가용 시간이 없어요. 1회 이상 넣고 저장하면 만료 전 소진 가능성을 계산해요.</p>}
+    <button type="button" className="btn sec sm mt-12" disabled={busy} onClick={save}>{busy ? "다시 계산하고 있어요…" : "저장하고 계산하기"}</button>
+    {!any && <p className="cap mt-8">아직 적은 요일이 없어요. 하루라도 적어 주세요.</p>}
 
     {analysis?.items?.length ? <div className="mt-12">
-      <h3 className="lbl-s">가용 시간으로 본 소진 가능성</h3>
+      <h3 className="lbl-s">만료 전에 다 쓸 수 있을까요?</h3>
       {analysis.items.map((it) => <div className="ev" key={it.pass_id}>
         <b>{it.business_name}</b>
         <p className="sub mt-4">{feasibilitySummary(it.feasibility)}</p>
@@ -85,7 +85,7 @@ export function AvailabilityEditor() {
         {it.feasibility.busy_days && it.feasibility.busy_days.length > 0 && <p className="cap mt-4">개인 일정과 겹친 날 · {it.feasibility.busy_days.map((d) => formatDate(d)).join(", ")}</p>}
         {it.schedule_conflicts.map((c, i) => <p key={i} className="guard amber mt-8">{formatDate(c.date)} {c.deadline} 마감일에 다른 일정이 있어요{c.event_title ? ` (${c.event_title})` : ""}</p>)}
       </div>)}
-      <p className="cap mt-8">{analysis.calendar.note ?? "외부 Calendar에 일정을 만들지 않아요 (읽기만)"}</p>
+      <p className="cap mt-8">{analysis.calendar.note ?? "다른 달력에 일정을 만들지 않아요"}</p>
     </div> : null}
   </section>;
 }

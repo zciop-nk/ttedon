@@ -30,7 +30,7 @@ html { scroll-padding-block: 80px 160px; }
   text-wrap: pretty;
 }
 .td, .sj { font-variant-numeric: tabular-nums; }
-.td .body :is(.h-xl,.lead h2,.hdr h2) { font-size: 24px; letter-spacing: -.035em; line-height: 1.36; color: var(--ink); }
+.td .body :is(.h-xl,.lead h2,.hdr h2) { font-size: 24px; letter-spacing: -.02em; line-height: 1.36; color: var(--ink); }
 .td .body :is(h2.lbl-s,h2.grp,.tt h2,.band-h > span:first-child,.secT) {
   font-size: 18px; line-height: 1.45; color: var(--ink); letter-spacing: -.02em;
 }
@@ -53,7 +53,7 @@ html { scroll-padding-block: 80px 160px; }
 .td .login .lg-hero { padding-inline: 0; }
 .td .today { border: 0; border-radius: 8px; background: var(--surface-2); padding: 20px; }
 .td .today .hd > .fc { width: 64px; }
-.td .today h3 { font-size: 20px; letter-spacing: -.025em; }
+.td .today h3 { font-size: 20px; letter-spacing: -.02em; }
 .td .today .btn { margin-top: 20px; }
 .td .body :is(.mint-soft,.brief,.rcard,.diff,.pair,.quote,.mem,.td-note) {
   background: var(--surface-2); box-shadow: none; border-radius: 8px;

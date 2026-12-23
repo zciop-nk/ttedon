@@ -52,7 +52,7 @@ export const sourceBadge = (kind?: string | null) => (kind && SOURCE_BADGE[kind]
 
 const labels: Record<Log["kind"], string> = {
   notice_received: "소식을 받았어요", approved: "요청서를 승인했어요", rejected: "요청서를 거절했어요",
-  edited: "새 버전으로 저장했어요", invalidated: "이전 요청서는 더 이상 사용할 수 없어요",
+  edited: "새 버전으로 저장했어요", invalidated: "이전 요청서는 이제 쓸 수 없어요",
   draft_ready: "요청서를 준비했어요", mock_sent: "모의 보낸 편지함에 저장했어요", decided: "확인을 마쳤어요",
 };
 // 서버가 남긴 판단 기록 중 개발용 표현(모델 키, 검색 상위 8, Personal 등)을 사용자 말로 바꿔요.

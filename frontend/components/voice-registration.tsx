@@ -102,7 +102,7 @@ export function VoiceRegistrationSettings() {
         <label htmlFor="voice-sample">내 목소리 녹음 파일 (wav·mp3·m4a·webm·ogg, 10MB까지)</label>
         <input id="voice-sample" type="file" accept={VOICE_SAMPLE_ACCEPT} disabled={!!busy || full} onChange={pick} />
         {file && <p className="help">{file.name} · {formatBytes(file.size)}</p>}
-        <p className="help">원본 파일은 서버에 저장하지 않고 형식·길이·해시만 확인해요.</p>
+        <p className="help">원본 파일은 저장하지 않아요. 형식과 길이, 파일 구분값만 남겨요.</p>
       </div>
 
       <label className="tgl mt-8" style={{ alignItems: "flex-start", gap: 8 }}>

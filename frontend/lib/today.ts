@@ -4,11 +4,13 @@ import type { Goal, LoanView, RefundCheck } from "./api.ts";
 import type { Case, Pass } from "./types.ts";
 
 export type TodayItem = { key: string; bucket: 0 | 1 | 2 | 3; rank: number; due: string | null;
-  tone: "coral" | "amber" | "forest"; chip: string; title: string; reason: string; href: string; action: string; meta: string; face: string };
+  tone: "coral" | "amber" | "forest"; chip: string; title: string; reason: string; href: string; action: string; meta: string; face: string;
+  /** 이 일에 걸린 돈(원). 서버가 준 값만 쓰고, 모르면 비워요. */ amount?: number };
 export type Priority = { kind: "pass_goal" | "loan_goal" | "case"; id: string; rank: number; why: string[]; title?: string; href?: string; action_label?: string };
 
 const short = (iso: string | null | undefined) => { if (!iso) return ""; const [, m, d] = iso.slice(0, 10).split("-").map(Number); return `${m}월 ${d}일`; };
 const enc = encodeURIComponent;
+const money = (n: number | null | undefined) => typeof n === "number" && n > 0 ? { amount: n } : {};
 export const placeOf = (p?: Pass) => p ? [p.business.name, p.business.branch].filter(Boolean).join(" ") : "이용권";
 
 const PAY: Record<string, string> = { card_lump_sum: "카드 일시불", bank_transfer: "계좌이체", cash: "현금" };
@@ -44,7 +46,7 @@ export function todayItems(x: { active: Case[]; passes: Pass[]; loans: LoanView[
     return hit ? hit.rank : 999;
   };
   const allPasses = [...pass.values()];
-  const tagOf = (id: string) => { const p = pass.get(id), t = p ? passTag(p, allPasses) : ""; return t ? `${t} · ` : ""; };
+  const tagOf = (id: string) => { const p = pass.get(id), t = p ? passTag(p, allPasses) : ""; return t ? `${t} 이용권이에요. ` : ""; };
   const out: TodayItem[] = [];
   for (const r of x.refunds) {
     const gap = dayGap(r.expected_refund_on, x.today);
@@ -54,7 +56,7 @@ export function todayItems(x: { active: Case[]; passes: Pass[]; loans: LoanView[
     const name = placeOf(pass.get(r.pass_id)), tag = tagOf(r.pass_id);
     out.push({ key: `refund-${r.case_id}`, bucket: 0, rank: rankOf(r.case_id), due: r.expected_refund_on, tone: "coral", chip: "예정일 지남",
       title: "환불 예정일이 지났어요.", reason: `${tag}${josa(name, "이", "가")} 약속한 ${short(r.expected_refund_on)}이 지났어요. 들어온 돈이 있었나요?`,
-      href: `/cases/${enc(r.case_id)}/refund`, action: "받은 돈 확인하기", meta: short(r.expected_refund_on), face: "E14" });
+      href: `/cases/${enc(r.case_id)}/refund`, action: "받은 돈 확인하기", meta: short(r.expected_refund_on), face: "E14", ...money(r.remaining_amount ?? r.expected_refund_amount) });
   }
   for (const v of x.loans) {
     const L = v.loan, gap = dayGap(L.due_on, x.today), href = `/loans/${enc(L.loan_id)}`;
@@ -64,16 +66,16 @@ export function todayItems(x: { active: Case[]; passes: Pass[]; loans: LoanView[
     const lent = L.role === "lender";
     out.push(gap < 0
       ? { key: href, bucket: 0, rank: 999, due: L.due_on, tone: "coral", chip: "예정일 지남", title: `${L.counterparty_ref} 상환일이 지났어요.`,
-          reason: lent ? `갚기로 한 날은 ${short(L.due_on)}이었어요. 받으셨는지 확인해 주세요.` : `갚기로 한 날은 ${short(L.due_on)}이었어요.`, href, action: lent ? "받은 돈 확인하기" : "약속 확인하기", meta: short(L.due_on), face: "E14" }
+          reason: lent ? `갚기로 한 날은 ${short(L.due_on)}이었어요. 받으셨는지 확인해 주세요.` : `갚기로 한 날은 ${short(L.due_on)}이었어요.`, href, action: lent ? "받은 돈 확인하기" : "약속 확인하기", meta: short(L.due_on), face: "E14", ...money(v.balance) }
       : { key: href, bucket: 3, rank: 999, due: L.due_on, tone: "forest", chip: gap === 0 ? "오늘" : `D-${gap}`, title: `${L.counterparty_ref} 상환일이 다가와요.`,
-          reason: gap === 0 ? "오늘이 갚기로 한 날이에요." : `상환 예정일까지 ${gap}일 남았어요.`, href, action: "약속 내용 보기", meta: short(L.due_on), face: "E04" });
+          reason: gap === 0 ? "오늘이 갚기로 한 날이에요." : `상환 예정일까지 ${gap}일 남았어요.`, href, action: "약속 내용 보기", meta: short(L.due_on), face: "E04", ...money(v.balance) });
   }
   for (const c of x.active) {
     const hold = c.decision === "HOLD", closed = c.classification?.notice_type === "closure", name = placeOf(pass.get(c.pass_id)), tag = tagOf(c.pass_id);
     out.push({ key: `case-${c.case_id}`, bucket: hold ? 2 : 1, rank: rankOf(c.case_id), due: null, tone: hold ? "amber" : "coral",
       chip: hold ? "아직 확인 중" : closed ? "운영 종료" : "승인 필요",
       title: hold ? `${name} 소식을 더 확인해야 해요.` : closed ? `${josa(name, "이", "가")} 문을 닫아요.` : c.summary,
-      reason: tag + (hold ? c.summary : "요청서를 준비했어요. 승인 전에는 아무것도 보내지 않아요."),
+      reason: tag + (hold ? c.summary : "요청서를 준비했어요. 승인하기 전에는 보내지 않아요."),
       href: `/cases/${enc(c.case_id)}`, action: hold ? "필요한 자료 보기" : "요청서 검토하기", meta: hold ? "자료 필요" : "승인 필요", face: hold ? "E12" : "E13" });
   }
   return out.sort((a, b) => a.bucket - b.bucket || a.rank - b.rank || (a.due ?? "9999").localeCompare(b.due ?? "9999") || a.key.localeCompare(b.key));

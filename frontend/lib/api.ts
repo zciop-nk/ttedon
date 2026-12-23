@@ -194,7 +194,7 @@ export function errorMessage(error: unknown): string {
     invalid_message: "메시지를 1~2,000자로 적어 주세요.",
     request_budget_exceeded: "이번 시간에 대화를 많이 했어요. 잠시 쉬었다가 다시 물어봐 주세요.",
     token_budget_exceeded: "이번 시간에 대화를 많이 했어요. 잠시 쉬었다가 다시 물어봐 주세요.",
-    tts_failed: "음성을 만들지 못했어요. 글로 된 브리핑을 먼저 읽어 주세요.", audio_disabled: "지금은 음성을 만들 수 없어요.",
+    tts_failed: "음성을 만들지 못했어요. 글로 먼저 읽어 주세요.", audio_disabled: "지금은 음성을 만들 수 없어요.",
     stt_failed: "음성을 글자로 바꾸지 못했어요. 다시 말하거나 글로 입력해 주세요.",
     voice_not_configured: "음성 기능이 아직 설정되지 않았어요. 글로 입력해 주세요.",
     voice_budget_exceeded: "음성은 한 시간에 정해진 횟수까지만 쓸 수 있어요. 잠시 뒤 다시 해 주세요.",
@@ -202,7 +202,7 @@ export function errorMessage(error: unknown): string {
     not_connected: "연결 안 된 서비스예요.", unknown_provider: "모르는 연결 서비스예요.",
     // v15 핵심 기능 UI 연결 (증빙·예방·답변 확인)
     untrusted_source: "출처가 확인되지 않은 답변은 계획에 반영할 수 없어요. 공식 메일이거나 내가 직접 받은 답장인지 확인해 주세요.",
-    needs_manual_check: "답변만으로 확정할 수 없어요. 금액·날짜를 직접 확인해 주세요.",
+    needs_manual_check: "답변만으로는 알 수 없어요. 금액과 날짜를 직접 확인해 주세요.",
     date_required: "새 기한 날짜가 답변에서 확인되지 않았어요. 새 날짜를 정해 주세요.",
     no_candidate: "연결할 이용권 후보가 없어요. 이 이용권이 맞는지 확인해 주세요.",
     empty_evidence: "증빙 내용을 한 가지 이상 적어 주세요.",

@@ -130,7 +130,7 @@ export function RefundRequestClient({ paymentId }: { paymentId: string }) {
             <b>유료 결과 열람</b>
             <span>
               {e.content.viewed
-                ? `열람함 · ${view.viewedAtLabel ?? e.content.viewed_at ?? "시각 미확인"} (${e.content.views ?? 0}회)`
+                ? `열람함 · ${view.viewedAtLabel ?? e.content.viewed_at ?? "시각 모름"} (${e.content.views ?? 0}회)`
                 : "아직 열람하지 않았어요"}
             </span>
           </span>
@@ -146,7 +146,7 @@ export function RefundRequestClient({ paymentId }: { paymentId: string }) {
         <ul className="p" style={{ paddingLeft: 18, lineHeight: 1.6 }}>
           {REFUND_POLICY_LINES.map((line) => <li key={line}>{line}</li>)}
         </ul>
-        <p className="cap mt-8">약관·법무 검토 전 가설이며, 서버가 이 규칙을 코드로 확인해요(정책 버전 {e.policy_version ?? "미확인"}).</p>
+        <p className="cap mt-8">약관·법무 검토 전 가설이며, 서버가 이 규칙을 코드로 확인해요(정책 버전 {e.policy_version ?? "모름"}).</p>
       </section>
 
       <div className="mt-16">

@@ -86,7 +86,7 @@ export function ProductShell({ current, children, title, back, cta, action }: Pr
         <span style={{ flex: 1 }} />
         {action}
         <Link className="ib" href="/notifications" aria-label={`알림함${unread ? `, 새 알림 ${unread}개` : ""}`}><TdIcon name="bell" />{unread > 0 && <span className="badge" />}</Link>
-        <Link className="ib avatar" href="/me" aria-label={who ? `내 정보, ${who} 님` : "내 정보"}><span aria-hidden="true">{who || "내"}</span></Link>
+        <Link className={who ? "ib avatar" : "ib"} href="/me" aria-label={who ? `내 정보, ${who} 님` : "내 정보"}>{who ? <span aria-hidden="true">{who}</span> : <TdIcon name="user" />}</Link>
       </header>}
       {!online && <p className="offline" role="status">인터넷 연결이 끊겼어요. 적은 내용은 그대로 있어요.</p>}
       <main id="main-content" tabIndex={-1} className={`body ${tab ? "has-tab" : ""} ${cta ? "has-cta" : ""}`}>

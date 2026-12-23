@@ -14,7 +14,7 @@ export function daysUntil(iso?: string | null) {
   today.setHours(0, 0, 0, 0);
   return Math.round((new Date(`${iso}T00:00:00`).getTime() - today.getTime()) / 86400000);
 }
-export const dLabel = (d: number | null) => d == null ? "기한 미확인" : d > 0 ? `D-${d}` : d === 0 ? "오늘" : `${-d}일 지남`;
+export const dLabel = (d: number | null) => d == null ? "기한 모름" : d > 0 ? `D-${d}` : d === 0 ? "오늘" : `${-d}일 지남`;
 /** 원 단위 금액. */
 export const won = (n?: number | null) => n == null ? "확인 필요" : `${n.toLocaleString("ko-KR")}원`;
 

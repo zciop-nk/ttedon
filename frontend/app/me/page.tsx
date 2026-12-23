@@ -34,7 +34,7 @@ export default function MyPage() {
 
     <h2 className="lbl-s">떼돈이 나를 챙기는 방식</h2>
     <RowLink href="/settings" title="부를 이름" end={data.p.display_name ?? "정하기"} />
-    <RowLink href="/memory" title="기억하는 것" sub="직접 확인한 기억만 판단에 써요" end={active.length || pending.length ? `${active.length}개${pending.length ? ` · 확인 전 ${pending.length}` : ""}` : "없음"} />
+    <RowLink href="/memory" title="기억하는 것" sub="직접 확인한 것만 참고해요" end={active.length || pending.length ? `${active.length}개${pending.length ? ` · 확인 전 ${pending.length}` : ""}` : "없음"} />
     <RowLink href="/settings#notify" title="알림" sub={data.eff ? `조용한 시간 ${quietLabel(data.eff.effective.quiet_hours)}` : undefined} end={data.eff ? limitLabel(data.eff.effective.daily_notification_limit) : undefined} />
     <RowLink href="/settings#voice" title="떼돈 목소리" sub="들어 보기를 누를 때만 소리가 나요" end={voice} />
     <RowLink href="/settings#link" title="연결한 서비스" sub="메일과 일정은 읽기만 해요" end={linked ? `${linked}개` : "없음"} />

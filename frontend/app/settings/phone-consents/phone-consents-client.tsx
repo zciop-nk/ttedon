@@ -9,6 +9,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import { ProductShell } from "@/components/product-shell";
 import { Failed, Loading } from "@/components/td/state";
 import { Chip } from "@/components/td/ui";
+import { ConfirmSheet } from "@/components/ui/select";
 import {
   EMPTY_PHONE_CONSENT_FORM,
   PHONE_CONSENT_MAX,
@@ -38,6 +39,7 @@ export function PhoneConsentsClient() {
   const [busy, setBusy] = useState<string | null>(null);
   const [message, setMessage] = useState("");
   const [fail, setFail] = useState("");
+  const [asking, setAsking] = useState<PhoneConsent | null>(null);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -73,7 +75,7 @@ export function PhoneConsentsClient() {
   }
 
   async function revoke(consent: PhoneConsent) {
-    if (typeof window !== "undefined" && !window.confirm(revokeConfirmText(consent))) return;
+    setAsking(null);
     setMessage(""); setFail("");
     if (busy) return;
     setBusy(consent.consent_id);
@@ -99,9 +101,9 @@ export function PhoneConsentsClient() {
   const rows = list.consents.slice().reverse();
 
   return shell(<>
+    <ConfirmSheet text={asking && revokeConfirmText(asking)} confirmLabel="동의 철회하기" onConfirm={() => asking && void revoke(asking)} onClose={() => setAsking(null)} />
     <div className="guard" role="note">
-      지금은 <b>동의와 요약만 기록</b>해요. 실제 전화 발신 기능은 아직 없어요 (법무·통신 승인 전).
-      어떤 전화도 걸리지 않아요.
+      <span>지금은 <b>동의와 요약만 기록</b>해요. 아직 실제로 전화를 걸지 않아요.</span>
     </div>
 
     {message && <div className="guard mt-12" role="status">{message}</div>}
@@ -114,10 +116,10 @@ export function PhoneConsentsClient() {
           <b>동의 {summary.active}건 · 철회 {summary.revoked}건</b>
           <span>전체 {summary.total}건 · {summary.chainLabel}</span>
         </span>
-        <Chip tone={summary.chainValid ? "forest" : "coral"} sm>{summary.chainValid ? "체인 정상" : "체인 확인"}</Chip>
+        <Chip tone={summary.chainValid ? "forest" : "coral"} sm>{summary.chainValid ? "기록 정상" : "확인 필요"}</Chip>
       </div>
       {rows.length === 0 ? (
-        <p className="sub mt-8">아직 기록한 전화 업무 동의가 없어요. 아래에서 동의와 요약을 남겨 보세요.</p>
+        <p className="sub mt-8">아직 남긴 동의가 없어요.</p>
       ) : (
         <div className="set mt-8">
           {rows.map((c) => {
@@ -140,7 +142,7 @@ export function PhoneConsentsClient() {
                       className="btn xs sec"
                       style={{ display: "block", marginTop: 6 }}
                       disabled={busy === c.consent_id}
-                      onClick={() => void revoke(c)}
+                      onClick={() => setAsking(c)}
                     >
                       {busy === c.consent_id ? "철회 중…" : "동의 철회"}
                     </button>

@@ -41,7 +41,7 @@ export function PaymentsClient() {
   if (d.count === 0) {
     return shell(<>
       <State face={SCENE.empty} title="아직 결제 내역이 없어요" action={<Link className="btn pri" href="/settings/subscription">구독 요금제 보기</Link>}>
-        결제를 하면 이 화면에 기록돼요. 지금은 보여 드릴 결제 기록이 없어요.
+        결제하면 여기에 기록돼요.
       </State>
       <p className="cap mt-12">결제가 연결되기 전에는 어떤 금액도 청구되지 않아요.</p>
     </>);
@@ -73,7 +73,7 @@ export function PaymentsClient() {
           <div className="sr2" key={p.payment_id}>
             <span className="tx">
               <b>{p.plan_name ?? p.plan_id}{p.test_mode ? " · 테스트" : ""}</b>
-              <span>{p.paid_at || p.created_at ? formatDate(p.paid_at ?? p.created_at ?? "") : "날짜 미기재"}{p.refunded_krw ? ` · 환불 ${formatKrw(p.refunded_krw)}` : ""}</span>
+              <span>{p.paid_at || p.created_at ? formatDate(p.paid_at ?? p.created_at ?? "") : "날짜 모름"}{p.refunded_krw ? ` · 환불 ${formatKrw(p.refunded_krw)}` : ""}</span>
             </span>
             <span style={{ textAlign: "right", flex: "none" }}>
               <b className="num" style={{ display: "block", fontSize: 16, fontWeight: 800 }}>{formatKrw(p.amount_krw)}</b>
@@ -93,7 +93,7 @@ export function PaymentsClient() {
       </div>
       {d.note && <p className="cap mt-8">{d.note}</p>}
       {d.payments.some((p) => p.note) && <p className="cap mt-8">{d.payments.find((p) => p.note)?.note}</p>}
-      {!d.real_pg_connected && <p className="cap mt-8">실제 결제(PG)는 아직 연결되지 않았어요. 테스트 결제는 실제 카드 승인·청구가 일어나지 않아요.</p>}
+      {!d.real_pg_connected && <p className="cap mt-8">아직 실제 결제는 받지 않아요. 테스트 결제는 돈이 나가지 않아요.</p>}
     </section>
 
     <div className="mt-16">

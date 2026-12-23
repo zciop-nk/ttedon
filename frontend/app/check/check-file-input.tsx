@@ -78,7 +78,7 @@ export function CheckFileInput({
         </div>
       ) : (
         <p className="v2-help v2-mt12">
-          {reader?.parser === "rule" ? "지금은 글자가 들어 있는 PDF만 읽을 수 있어요. 사진이나 스캔본은 내용을 글로 붙여넣어 주세요. " : ""}
+          {reader?.parser === "rule" ? "지금은 글자를 복사할 수 있는 PDF만 읽어요. 사진이라면 내용을 글로 붙여넣어 주세요. " : ""}
           원본 파일은 저장하지 않아요.
         </p>
       )}

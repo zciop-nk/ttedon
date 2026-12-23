@@ -8,6 +8,7 @@ import Link from "next/link";
 import { useState, type FormEvent } from "react";
 import { V2Shell } from "@/components/v2";
 import { ErrorNotice, useMarketAction } from "@/components/market/market-parts";
+import { Select } from "@/components/ui/select";
 import { v2Api, type AdminInbox, type AdminInboxItem } from "@/lib/v2-api";
 import { ADMIN_ACTIONS, ADMIN_STATUS, CATEGORY_LABEL, TARGET_LABEL, formatDateTimeKo, isOverdue } from "@/lib/admin-support";
 
@@ -150,9 +151,8 @@ function InboxCard({ item, adminKey, onSaved }: { item: AdminInboxItem; adminKey
           <form className="v2-form v2-mt12" onSubmit={submit} noValidate>
             <div className="v2-field">
               <label className="v2-label" htmlFor={`st-${item.id}`}>처리 상태</label>
-              <select id={`st-${item.id}`} className="v2-select" value={status} onChange={(e) => setStatus(e.target.value)}>
-                {actions.map((a) => <option key={a.status} value={a.status}>{a.label}</option>)}
-              </select>
+              <Select id={`st-${item.id}`} label="처리 상태" value={status} onChange={setStatus}
+                options={actions.map((a) => ({ value: a.status, label: a.label }))} />
             </div>
             <div className="v2-field">
               <label className="v2-label" htmlFor={`tx-${item.id}`}>{isTicket ? "답변" : "처리 결과"}{picked.needsText ? "" : " (선택)"}</label>

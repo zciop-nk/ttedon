@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useState } from "react";
 import { ProductShell } from "@/components/product-shell";
 import { Failed, Loading, useServer } from "@/components/td/state";
+import { ConfirmSheet } from "@/components/ui/select";
 import { ApiError, request } from "@/lib/api";
 import {
   connectableFamilySubscriptions,
@@ -70,7 +71,7 @@ type MySubscriptions = { subscriptions: FamilySubscriptionLite[] };
 type FamilyData = { views: FamilyView[]; subscriptions: FamilySubscriptionLite[] }; 
 
 function daysLabel(p: SharedPass): string {
-  if (p.days_left === null) return "만료일 미확인";
+  if (p.days_left === null) return "만료일 모름";
   if (p.days_left < 0) return `${Math.abs(p.days_left)}일 전 만료`;
   return `${p.days_left}일 남음`;
 }
@@ -172,7 +173,7 @@ function FamilyBillingView({ billing, subscriptions, familyId, onChanged }: { bi
 
 function dissolveConfirmText(name: string | null): string {
   return [
-    `'${name || "우리 가족"}' 가족 그룹을 해체할까요?`,
+    `'${name || "우리 가족"}' 가족 그룹을 없앨까요?`,
     "",
     "· 공유 중인 이용권은 모두 바로 끊겨요",
     "· 아직 남은 초대 링크는 닫혀요",
@@ -201,17 +202,18 @@ export function FamilyClient() {
 
   const [dissolving, setDissolving] = useState<string | null>(null);
   const [dissolveMessage, setDissolveMessage] = useState("");
+  const [asking, setAsking] = useState<{ id: string; name: string | null } | null>(null);
 
-  async function dissolveGroup(familyId: string, name: string | null) {
-    if (typeof window !== "undefined" && !window.confirm(dissolveConfirmText(name))) return;
+  async function dissolveGroup(familyId: string) {
+    setAsking(null);
     setDissolving(familyId);
     setDissolveMessage("");
     try {
       await request(`/api/family/groups/${encodeURIComponent(familyId)}`, { method: "DELETE" });
-      setDissolveMessage("가족 그룹을 해체했어요. 계정은 그대로 남아 있어요.");
+      setDissolveMessage("가족 그룹을 없앴어요. 계정은 그대로 있어요.");
       reload();
     } catch {
-      setDissolveMessage("가족 그룹을 해체하지 못했어요. 잠시 뒤 다시 시도해 주세요.");
+      setDissolveMessage("가족 그룹을 없애지 못했어요. 잠시 뒤 다시 시도해 주세요.");
     } finally {
       setDissolving(null);
     }
@@ -293,9 +295,9 @@ export function FamilyClient() {
                   type="button"
                   className="btn sec sm"
                   disabled={dissolving === family.family_id}
-                  onClick={() => dissolveGroup(family.family_id, family.name)}
+                  onClick={() => setAsking({ id: family.family_id, name: family.name })}
                 >
-                  {dissolving === family.family_id ? "해체하는 중…" : "가족 그룹 해체"}
+                  {dissolving === family.family_id ? "없애는 중…" : "가족 그룹 없애기"}
                 </button>
                 <p className="sub">
                   계정을 지우지 않고 가족 그룹만 없앨 수 있어요. 공유와 초대 링크는 바로 닫혀요.
@@ -310,6 +312,8 @@ export function FamilyClient() {
           {dissolveMessage}
         </p>
       )}
+      <ConfirmSheet text={asking && dissolveConfirmText(asking.name)} confirmLabel="없애기"
+        onConfirm={() => asking && void dissolveGroup(asking.id)} onClose={() => setAsking(null)} />
     </ProductShell>
   );
 }

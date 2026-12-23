@@ -34,7 +34,7 @@ export function bizSourceNote(s: PassBizStatus): string {
   if (!s.checked) return "사업자등록번호를 적으면 영업 상태를 확인할 수 있어요";
   const when = s.as_of ? ` · ${s.as_of} 기준` : "";
   if (!s.lookup_ok) return `상태를 확인하지 못했어요${when}`;
-  if (!s.live_lookup) return `연습용 명부 조회예요. 실제 영업 여부는 국세청에서 확인해 주세요${when}`;
+  if (!s.live_lookup) return `연습용 자료로 확인했어요. 실제 영업 여부는 국세청에서 봐 주세요${when}`;
   const number = s.biz_reg_no_masked ? ` (${s.biz_reg_no_masked})` : "";
   return `국세청 사업자등록 상태조회${number}${when}`;
 }

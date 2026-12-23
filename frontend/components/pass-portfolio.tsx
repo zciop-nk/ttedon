@@ -37,7 +37,7 @@ export function PassPortfolio({ passes = [] }: { passes?: Pass[] }) {
       <p className="sub mt-4">{p.remaining_sessions == null ? "남은 횟수 확인 필요" : `${p.remaining_sessions}회 남음`} · {p.expires_on ? `${formatDate(p.expires_on)}까지` : "만료일 확인 필요"}</p>
       {p.conflicts.filter((c) => c.type !== "expiry_collision").map((c, i) => <p key={i} className="sub mt-4" style={{ color: "var(--red)" }}>{easyDates(c.message)}</p>)}
       <details className="rec-detail"><summary>다 못 쓸 것 같다면</summary><ul className="plain">{p.alternatives.map((a) => <li key={a.kind}><b>{a.label}</b> · {a.contract_clause_found ? "계약서에 있어요" : "계약서에 없어서 가게에 물어봐야 해요"}
-        {a.estimated_value != null && <span className="cap"> · 남은 횟수 값 {wonKrw(a.estimated_value)}(단순 환산, 실제 환불액 아님)</span>}</li>)}</ul></details></li>)}</ol>
+        {a.estimated_value != null && <span className="cap"> · 남은 횟수 값 {wonKrw(a.estimated_value)}(실제 환불액과 다를 수 있어요)</span>}</li>)}</ul></details></li>)}</ol>
     {d.conflicts.filter((c) => c.type === "expiry_collision").map((c, i) => <p key={i} className="guard amber mt-12">{easyDates(c.message)}</p>)}
     <p className="cap mt-12">{CAL[d.calendar.source] ?? d.calendar.note}</p>
     <AvailabilityEditor />

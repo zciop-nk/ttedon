@@ -37,7 +37,7 @@ export function PassOptions({ p, left }: { p: Pass; left: number }) {
       <input type="radio" name="pass-option" checked={pick === o.key} disabled={busy} onChange={() => setPick(o.key)} style={{ width: 20, height: 20 }} />
       <span className="t"><b>{o.label}</b><span style={o.missing ? { color: "var(--amber-ink)" } : undefined}>{o.basis}</span></span></label>)}</div>
     <button type="button" className="btn sec mt-12" disabled={!pick || busy} onClick={save}>{busy ? "기억하는 중…" : "이 선택 기억하기"}</button>
-    <p className="help mt-8">고른 것만 확인한 선호로 기억해요. 센터에 대신 연락하거나 신청하지 않아요.</p>
+    <p className="help mt-8">고른 것만 기억해요. 센터에 대신 신청하지는 않아요.</p>
     {msg && <p className="sub mt-8" role="status">{msg}</p>}{fail && <div className="td-err mt-8" role="alert">{fail}</div>}
   </Fold>;
 }

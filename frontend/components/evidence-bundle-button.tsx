@@ -40,8 +40,8 @@ export function EvidenceBundleButton({
       await downloadFile(passTools.bundleDownloadPath(b.bundle_id), safeDownloadName(b.filename));
       setMsg(
         b.item_count > 0
-          ? `증빙 ${b.item_count}개를 ZIP으로 묶어 내려받았어요. 원본 파일은 저장되지 않고 마스킹 원문·요약만 담겨요.`
-          : "증빙이 아직 없어 요약만 담긴 ZIP을 내려받았어요.",
+          ? `증빙 ${b.item_count}개를 내려받았어요. 개인정보를 가린 글과 요약이 들어 있어요.`
+          : "아직 증빙이 없어 요약만 담았어요.",
       );
     } catch (e) {
       setFail(errorMessage(e));

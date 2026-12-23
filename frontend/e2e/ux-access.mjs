@@ -60,7 +60,7 @@ try {
       check(`${w} 본문 수정 중 취소·입력 유지`, (await t.inputValue()) === v);
     });
     await step(`${w} 서버가 끊겨도 적은 내용 유지`, async () => {
-      await go("/notices/new"); const t = page.locator("textarea").first(); await t.fill("센터에서 이번 달까지만 한다고 해요."); await page.route(/\/api\/notices$/, (r) => r.abort()); await page.getByLabel("어디서 받은 공지인가요?").click(); await page.getByRole("option", { name: /공식/ }).first().click(); await page.getByRole("button", { name: "내 이용권과 대조하기" }).click(); await page.waitForTimeout(500);
+      await go("/notices/new"); const t = page.locator("textarea").first(); await t.fill("센터에서 이번 달까지만 한다고 해요."); await page.route(/\/api\/notices$/, (r) => r.abort()); await page.getByLabel("어디서 받은 공지인가요?").click(); await page.getByRole("option", { name: /공식/ }).first().click(); await page.getByRole("button", { name: "내 이용권과 맞춰 보기" }).click(); await page.waitForTimeout(500);
       const alert = await page.getByRole("alert").filter({ hasText: /\S/ }).count(); check(`${w} 서버가 끊겨도 적은 내용 유지`, (await t.inputValue()).includes("이번 달까지만") && alert > 0, `안내 ${alert}`); await page.unroute(/\/api\/notices$/);
     });
     await step(`${w} 움직임 줄이기`, async () => {

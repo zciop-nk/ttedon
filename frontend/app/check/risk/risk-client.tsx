@@ -39,7 +39,7 @@ export function RiskClient() {
       <header className="v2-pagehead">
         <span className="v2-eyebrow">떼돈 체크 · 손실 예측</span>
         <h1 className="v2-h1">그대로 받으면 얼마나 나갈 수 있을까요?</h1>
-        <p className="v2-lead">점검에서 찾은 주의 건수를 먼저 보고, 양도 전에 꼭 확인할 조건부터 챙겨요.</p>
+        <p className="v2-lead">양도하기 전에 꼭 확인할 조건부터 보여 드려요.</p>
       </header>
 
       {state.kind === "idle" && (
@@ -50,7 +50,7 @@ export function RiskClient() {
             </svg>
           </span>
           <h2>먼저 점검할 매물이 있어요</h2>
-          <p>손실 예측은 점검을 한 뒤에 열려요. 판매글이나 계약서를 먼저 점검해 주세요.</p>
+          <p>먼저 판매글이나 계약서를 점검해 주세요.</p>
           <div className="v2-row" style={{ justifyContent: "center", marginTop: 16 }}>
             <Link className="v2-btn" href="/check/listing">매물 점검하기</Link>
             <Link className="v2-btn v2-btn--outline" href="/check">계약서 점검하기</Link>
@@ -81,10 +81,10 @@ export function RiskClient() {
             <div className="v2-summaryrow__main">
               <div className="v2-row">
                 <SignalBadge level={view.summary.overall} />
-                <span className="v2-cap">기준일 {formatDateKo(view.as_of) || "미확인"}</span>
+                <span className="v2-cap">기준일 {formatDateKo(view.as_of) || "모름"}</span>
               </div>
               <h2 className="v2-h2 v2-mt8">{view.summary.headline}</h2>
-              <p className="v2-p v2-mt8">예상 손실 금액은 결제 금액·남은 횟수가 확인돼야 계산해요. 여기서는 찾은 주의 건수와 조건만 보여 드려요.</p>
+              <p className="v2-p v2-mt8">얼마를 잃을 수 있는지는 결제 금액과 남은 횟수를 알아야 계산할 수 있어요.</p>
             </div>
             <div className="v2-stat">
               <span className="v2-stat__num" data-tone={view.summary.caution_count > 0 ? "due" : undefined}>{view.summary.caution_count}</span>
@@ -107,12 +107,12 @@ export function RiskClient() {
             {view.locked_count > 0 && (
               <div className="v2-notice v2-notice--amber v2-mt12" role="note">
                 <b>주의할 조항 {view.locked_count}건은 전체 보기에서</b>
-                <span>잠긴 상세는 무료 미리보기 범위 밖이라 문구를 지어내지 않고 잠가 두었어요.</span>
+                <span>자세한 내용은 전체 보기에서 볼 수 있어요.</span>
               </div>
             )}
             {(view.summary.red_count + view.summary.amber_count) > checks.length && (
               <p className="v2-micro v2-mt8">
-                주의 항목 중 {checks.length}건만 먼저 공개했어요. 나머지는 전체 보기에서 이어서 확인해요.
+                주의 항목 중 {checks.length}건을 먼저 보여 드렸어요. 나머지는 전체 보기에 있어요.
               </p>
             )}
           </section>

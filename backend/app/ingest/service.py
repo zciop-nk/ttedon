@@ -120,16 +120,15 @@ def issue_token(
         raise IngestError(
             409,
             "too_many_tokens",
-            f"수신 토큰은 {MAX_ACTIVE_TOKENS}개까지 쓸 수 있어요. "
-            "쓰지 않는 토큰을 폐기하고 다시 만들어 주세요",
+            f"연결 키는 {MAX_ACTIVE_TOKENS}개까지 쓸 수 있어요. "
+            "쓰지 않는 키의 연결을 끊고 다시 만들어 주세요",
             limit=MAX_ACTIVE_TOKENS,
         )
     if sum(1 for t in mine if str(t.get("created_at"))[:10] == today) >= MAX_TOKENS_PER_DAY:
         raise IngestError(
             429,
             "token_daily_limit",
-            f"수신 토큰은 하루에 {MAX_TOKENS_PER_DAY}개까지 만들 수 있어요. "
-            "내일 다시 만들어 주세요",
+            f"연결 키는 하루에 {MAX_TOKENS_PER_DAY}개까지 만들 수 있어요. 내일 다시 만들어 주세요",
             limit=MAX_TOKENS_PER_DAY,
             retry_after_s=_retry_after_s(at),
         )
@@ -362,7 +361,7 @@ def ingest_event(
         raise IngestError(
             429,
             "owner_daily_limit_exceeded",
-            f"토큰을 모두 합쳐 하루 {MAX_OWNER_DAILY_EVENTS}번까지 받을 수 있어요",
+            f"연결 키를 모두 합쳐 하루 {MAX_OWNER_DAILY_EVENTS}번까지 받을 수 있어요",
             limit=MAX_OWNER_DAILY_EVENTS,
             used=MAX_OWNER_DAILY_EVENTS,
             retry_after_s=_retry_after_s(at),

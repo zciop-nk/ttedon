@@ -67,7 +67,7 @@ export function PassDetail({ id }: { id: string }) {
     {msg && <p className="guard mt-16" role="status">{msg}</p>}
     <div className="mt-20">
       <Kv k="마지막 이용" v={p.usage.last_used_on ? formatDate(p.usage.last_used_on) : "기록 없음"} />
-      <Kv k="미사용 가치" v={left != null && unit != null ? won(Math.round(left * unit)) : "확인 필요"} small="단순 환산 · 실제 환불액 아님" />
+      <Kv k="남은 횟수만큼의 금액" v={left != null && unit != null ? won(Math.round(left * unit)) : "확인 필요"} small="실제 환불액과 다를 수 있어요" />
       {inst && <Kv k="남은 할부" v={instLeft ? `${instLeft}회 · ${won(Math.round(p.payment.amount / inst.months * instLeft))}` : "모두 냈어요"} small={instLeft && inst.next_billing_on ? `다음 청구 ${formatDate(inst.next_billing_on)}` : undefined} />}
       <Kv k="결제" v={won(p.payment.amount)} small={inst ? `카드 ${inst.months}개월 할부` : "일시 납부"} />
       <Kv k="확정 환불액" v="아직 없음" small="가게가 답해야 정해져요" />
@@ -93,7 +93,7 @@ export function PassDetail({ id }: { id: string }) {
       </Fold>
     </div>
     <div className="mt-16">
-      <RowLink href={`/notices/new?pass=${encodeURIComponent(p.pass_id)}`} title="받은 소식 전달하기" sub="가게가 보낸 문자나 공지를 이 이용권과 대조해요" />
+      <RowLink href={`/notices/new?pass=${encodeURIComponent(p.pass_id)}`} title="받은 소식 전달하기" sub="가게가 보낸 문자나 공지를 이 이용권과 맞춰 봐요" />
       <RowLink href={`/agent?pass=${encodeURIComponent(p.pass_id)}`} title="떼돈에게 물어보기" sub="이 이용권 이야기를 바로 이어서 해요" />
       <RowLink href={`/passes/${encodeURIComponent(p.pass_id)}/edit`} title="이용권 정보 고치기" />
       <RowLink href={`/passes/${encodeURIComponent(p.pass_id)}/pause`} title="휴회·연장 기록하기" sub="휴회한 기간만큼 만료일을 미뤄요" />

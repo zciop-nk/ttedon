@@ -2,8 +2,8 @@
 /**
  * /market — 떼돈 장터: 매물 보기 / 양수 희망 등록 / 매칭 / 지역 시세 (UI05-01·03·12, Phase 2).
  * 백엔드 app/api/market.py · app/market/service.py 의 실제 응답 모양과 1:1.
- * - 표본 0건이면 "데이터 수집 중"을 정직하게 표기하고, 없는 매물·시세를 지어내지 않는다.
- * - 시세 표본이 5건 미만이면 "표본이 적어 시세로 단정하지 않아요"를 함께 보여 준다.
+ * - 표본 0건이면 "모으는 중"을 정직하게 표기하고, 없는 매물·시세를 지어내지 않는다.
+ * - 시세 표본이 5건 미만이면 "매물이 적어서 정확하지 않을 수 있어요"를 함께 보여 준다.
  * - 매물·양수 희망 금액은 모두 희망가(실거래 통계 아님)다.
  * - API 미연결·오류면 성공처럼 보이지 않고 오류 상태와 다시 불러오기만 보여 준다.
  */
@@ -11,6 +11,11 @@ import { useEffect, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { SignalBadge, V2Shell } from "@/components/v2";
 import { Sticker } from "@/components/td/v41";
+import { TdIcon } from "@/components/td/icon";
+import { RowLink } from "@/components/td/flow";
+import { Button } from "@/components/ui/basics";
+import { Sheet } from "@/components/ui/interactive";
+import { Select } from "@/components/ui/select";
 import {
   describeV2Error,
   v2Api,
@@ -41,6 +46,9 @@ const TABS: { key: TabKey; label: string }[] = [
   { key: "matches", label: "이야기" },
 ];
 
+type Conditions = { region: string; industry: string; geo: GeoRadius | null };
+const NO_CONDITIONS: Conditions = { region: "", industry: "", geo: null };
+
 type LoadState =
   | { kind: "idle" }
   | { kind: "loading"; tab: TabKey }
@@ -67,14 +75,15 @@ function rangeText(min: number, max: number): string {
 
 export function MarketClient() {
   const [tab, setTab] = useState<TabKey>("listings");
-  const [regionDraft, setRegionDraft] = useState("");
   const [region, setRegion] = useState("");
   const [industry, setIndustry] = useState("");
   const [state, setState] = useState<LoadState>({ kind: "idle" });
   const [reloadTick, setReloadTick] = useState(0);
   // 내 위치 반경 검색(F06-03) — 위치는 이 요청에만 쓰고 저장하지 않는다
   const [geo, setGeo] = useState<GeoRadius | null>(null);
-  const [radiusKm, setRadiusKm] = useState<number>(DEFAULT_RADIUS_KM);
+  // 찾는 조건 시트 — 고치는 동안에는 초안에만 두고, '이 조건으로 보기'를 눌러야 목록에 반영한다
+  const [sheetOpen, setSheetOpen] = useState(false);
+  const [draft, setDraft] = useState<Conditions>(NO_CONDITIONS);
   const [geoMessage, setGeoMessage] = useState("");
   const geoQuery = tab === "listings" ? toGeoQuery(geo) : null;
   const geoLat = geoQuery?.lat ?? null;
@@ -122,20 +131,19 @@ export function MarketClient() {
     setReloadTick((n) => n + 1);
   }
 
-  function changeIndustry(next: string) {
-    setState({ kind: "loading", tab });
-    setIndustry(next);
+  function openConditions() {
+    setDraft({ region, industry, geo });
+    setGeoMessage("");
+    setSheetOpen(true);
   }
 
-  function applyRegion(e?: FormEvent) {
-    e?.preventDefault();
-    const next = regionDraft.trim();
-    if (next === region) {
-      reload();
-      return;
-    }
+  function applyConditions(next: Conditions) {
     setState({ kind: "loading", tab });
-    setRegion(next);
+    setRegion(next.region.trim());
+    setIndustry(next.industry);
+    setGeo(next.geo);
+    setReloadTick((n) => n + 1);
+    setSheetOpen(false);
   }
 
   function findNearby() {
@@ -146,29 +154,24 @@ export function MarketClient() {
     setGeoMessage("내 위치를 확인하고 있어요…");
     navigator.geolocation.getCurrentPosition(
       (pos) => {
-        setState({ kind: "loading", tab });
-        setGeo({ lat: pos.coords.latitude, lng: pos.coords.longitude, radiusKm });
-        setGeoMessage(`내 위치 반경 ${radiusKm}km 안의 매물만 가까운 순으로 보여 드려요.`);
+        setDraft((d) => ({
+          ...d,
+          geo: { lat: pos.coords.latitude, lng: pos.coords.longitude, radiusKm: d.geo?.radiusKm ?? DEFAULT_RADIUS_KM },
+        }));
+        setGeoMessage("내 위치를 찾았어요. 반경을 고르면 가까운 순으로 보여 드려요.");
       },
       (err) => setGeoMessage(geoErrorMessage(err.code)),
       { enableHighAccuracy: false, timeout: 10000, maximumAge: 300000 },
     );
   }
 
-  function changeRadius(next: number) {
-    setRadiusKm(next);
-    if (geo) {
-      setState({ kind: "loading", tab });
-      setGeo({ ...geo, radiusKm: next });
-      setGeoMessage(`내 위치 반경 ${next}km 안의 매물만 가까운 순으로 보여 드려요.`);
-    }
-  }
-
-  function clearNearby() {
-    setState({ kind: "loading", tab });
-    setGeo(null);
-    setGeoMessage("");
-  }
+  const nearby = tab === "listings" && geo !== null;
+  const summary = [
+    region || (nearby ? "" : "모든 지역"),
+    nearby ? `내 위치 ${geo.radiusKm}km` : "",
+    industry || "모든 업종",
+  ].filter(Boolean).join(" · ");
+  const filtered = Boolean(region || industry || nearby);
 
   const readyData = state.kind === "ready" && state.tab === tab ? state.data : null;
   const tabError = state.kind === "error" && state.tab === tab ? state.error : null;
@@ -190,84 +193,18 @@ export function MarketClient() {
         ))}
       </div>
 
-      <div className="v41-market-lead">
-        <Sticker tone="lime">서로 OK해야 넘어가요</Sticker>
-        <p className="v2-micro">금액은 모두 판매자가 적은 희망가라 실제 거래 가격이 아니에요. 연락처는 보여 주지 않고, 신청이 수락되면 거래 대화로 이야기해요.</p>
-      </div>
-
-      <div className="v2-row" style={{ marginBottom: 20, flexWrap: "wrap" }}>
-        <Link className="v2-btn v2-btn--sm" href="/market/new">매물 올리기</Link>
-        <Link className="v2-btn v2-btn--outline v2-btn--sm" href="/market/deals">내 거래</Link>
-        <Link className="v2-btn v2-btn--outline v2-btn--sm" href="/market/saved">찜한 매물</Link>
-        <Link className="v2-btn v2-btn--outline v2-btn--sm" href="/check/listing">양도받기 전 점검</Link>
-        <Link className="v2-btn v2-btn--outline v2-btn--sm" href="/market/partners">제휴 혜택</Link>
-      </div>
-
       {tab !== "matches" ? (
-        <>
-          <form className="v2-filters v2-filters--2" onSubmit={applyRegion} aria-label="지역·업종 거르기">
-            <div className="v2-field">
-              <label className="v2-label" htmlFor="mk-region">지역 (구·동)</label>
-              <input
-                id="mk-region"
-                className="v2-input"
-                value={regionDraft}
-                onChange={(e) => setRegionDraft(e.target.value)}
-                placeholder="예: 금천구"
-                maxLength={40}
-                enterKeyHint="search"
-              />
-            </div>
-            <div className="v2-field">
-              <label className="v2-label" htmlFor="mk-industry">업종</label>
-              <select id="mk-industry" className="v2-select" value={industry} onChange={(e) => changeIndustry(e.target.value)}>
-                <option value="">전체</option>
-                {CATEGORY_OPTIONS.map((c) => (
-                  <option key={c} value={c}>{c}</option>
-                ))}
-              </select>
-            </div>
-          </form>
-          <div className="v2-row v2-mt12">
-            <button type="button" className="v2-btn v2-btn--outline v2-btn--sm" onClick={() => applyRegion()}>
-              지역 적용
-            </button>
-            <button type="button" className="v2-btn v2-btn--outline v2-btn--sm" onClick={reload}>
-              새로 불러오기
-            </button>
-            <span className="v2-micro">위치는 구·동까지만 적어 주세요. 집 주소는 받지 않아요.</span>
-          </div>
-          {tab === "listings" && (
-            <div className="v2-row v2-mt12" style={{ flexWrap: "wrap" }} role="group" aria-label="내 위치 반경 검색">
-              <label className="v2-label" htmlFor="mk-radius">반경</label>
-              <select
-                id="mk-radius"
-                className="v2-select"
-                value={radiusKm}
-                onChange={(e) => changeRadius(Number(e.target.value))}
-              >
-                {RADIUS_OPTIONS_KM.map((km) => (
-                  <option key={km} value={km}>{km}km</option>
-                ))}
-              </select>
-              <button type="button" className="v2-btn v2-btn--outline v2-btn--sm" onClick={findNearby}>
-                내 위치로 찾기
-              </button>
-              {geo && (
-                <button type="button" className="v2-btn v2-btn--outline v2-btn--sm" onClick={clearNearby}>
-                  위치 해제
-                </button>
-              )}
-              <span className="v2-micro" role="status" aria-live="polite">
-                {geoMessage || "내 위치는 이 검색에만 쓰고 저장하지 않아요. 매물 위치는 약 1km 격자의 대략 위치예요."}
-              </span>
-            </div>
-          )}
-        </>
+        <div className="mk-bar">
+          <button type="button" className="mk-cond" aria-haspopup="dialog" aria-label={`찾는 조건 바꾸기. 지금은 ${summary}`} onClick={openConditions}>
+            <TdIcon name="search" />
+            <span>{summary}</span>
+            <TdIcon name="down" />
+          </button>
+          {tab === "listings" && <Link className="v2-btn" href="/market/new">매물 올리기</Link>}
+        </div>
       ) : (
         <p className="v2-micro">
-          넘길 이용권과 구하는 조건을 업종·지역·남은 횟수·예산·만료일로 비교해 잘 맞는 순서로 이어 드려요.
-          <button type="button" className="v2-linkbtn v2-ml8" onClick={reload}>새로 불러오기</button>
+          파는 이용권과 구하는 조건이 잘 맞는 순서로 보여 드려요.
         </p>
       )}
 
@@ -282,7 +219,7 @@ export function MarketClient() {
           <div className="v2-notice" role="alert">
             <b>{tabError.title}</b>
             <span>{tabError.detail}</span>
-            <p className="v2-micro">불러오지 못했어요. 없는 매물이나 숫자를 지어내지 않았어요.</p>
+            <p className="v2-micro">불러오지 못했어요. 다시 시도해 주세요.</p>
             <div className="v2-row v2-mt8">
               <button type="button" className="v2-btn v2-btn--outline v2-btn--sm" onClick={reload}>
                 다시 불러오기
@@ -292,11 +229,19 @@ export function MarketClient() {
         )}
 
         {readyData !== null && tab === "listings" && (
-          <ListingsView data={readyData as MarketList<MarketListing>} nearbyKm={geoRadius} onShowAll={clearNearby} />
+          <ListingsView
+            data={readyData as MarketList<MarketListing>}
+            nearbyKm={geoRadius}
+            filtered={filtered}
+            onReload={reload}
+            onShowAll={() => applyConditions({ region, industry, geo: null })}
+            onClear={() => applyConditions(NO_CONDITIONS)}
+            onGoWanted={() => changeTab("wanted")}
+          />
         )}
-        {readyData !== null && tab === "prices" && <PricesView data={readyData as MarketPrices} />}
+        {readyData !== null && tab === "prices" && <PricesView data={readyData as MarketPrices} onReload={reload} />}
         {readyData !== null && tab === "matches" && (
-          <MatchesView data={readyData as { items: MarketMatch[]; count: number; as_of?: string | null; max_score?: number; method?: string | null }} />
+          <MatchesView data={readyData as { items: MarketMatch[]; count: number; as_of?: string | null; max_score?: number; method?: string | null }} onReload={reload} />
         )}
         {tab === "wanted" && (
           <WantedTab
@@ -311,20 +256,110 @@ export function MarketClient() {
           />
         )}
       </div>
+
+      <nav className="mk-more" aria-label="장터 더 보기">
+        <RowLink href="/market/deals" title="내 거래" sub="올린 매물과 주고받은 신청" />
+        <RowLink href="/market/saved" title="찜한 매물" />
+        <RowLink href="/check/listing" title="양도받기 전 점검" sub="판매글을 붙여넣으면 위험한 조건을 찾아요" />
+        <RowLink href="/market/partners" title="제휴 혜택" />
+      </nav>
+      <div className="v41-market-lead mk-foot">
+        <Sticker tone="lime">서로 OK해야 넘어가요</Sticker>
+        <p className="v2-micro">연락처는 보여 주지 않아요. 신청이 수락되면 거래 대화로 이야기해요.</p>
+      </div>
+
+      <Sheet
+        open={sheetOpen}
+        onClose={() => setSheetOpen(false)}
+        title="어떤 이용권을 찾으세요?"
+        footer={<>
+          <Button variant="outline" onClick={() => { setDraft(NO_CONDITIONS); setGeoMessage(""); }}>조건 지우기</Button>
+          <Button onClick={() => applyConditions(draft)}>이 조건으로 보기</Button>
+        </>}
+      >
+        <form className="v2 mk-sheet" onSubmit={(e) => { e.preventDefault(); applyConditions(draft); }}>
+          <Choices label="업종" value={draft.industry} onChange={(industry) => setDraft((d) => ({ ...d, industry }))}
+            options={[{ value: "", label: "전체" }, ...CATEGORY_OPTIONS.map((c) => ({ value: c, label: c }))]} />
+          <div className="v2-field">
+            <label className="v2-label" htmlFor="mk-region">지역</label>
+            <input
+              id="mk-region"
+              className="v2-input"
+              value={draft.region}
+              onChange={(e) => { const region = e.target.value; setDraft((d) => ({ ...d, region })); }}
+              placeholder="예: 금천구"
+              maxLength={40}
+              enterKeyHint="search"
+            />
+            <span className="v2-micro">구·동까지만 적어 주세요. 집 주소는 받지 않아요.</span>
+          </div>
+          {tab === "listings" && (
+            <div className="v2-field">
+              {draft.geo ? (
+                <>
+                  <Choices label="내 위치에서" value={String(draft.geo.radiusKm)}
+                    onChange={(km) => setDraft((d) => (d.geo ? { ...d, geo: { ...d.geo, radiusKm: Number(km) } } : d))}
+                    options={RADIUS_OPTIONS_KM.map((km) => ({ value: String(km), label: `${km}km` }))} />
+                  <button type="button" className="v2-linkbtn mk-clear" onClick={() => { setDraft((d) => ({ ...d, geo: null })); setGeoMessage(""); }}>위치 해제</button>
+                </>
+              ) : (
+                <button type="button" className="v2-btn v2-btn--outline" onClick={findNearby}>내 위치로 찾기</button>
+              )}
+              <span className="v2-micro" role="status" aria-live="polite">
+                {geoMessage || "내 위치는 저장하지 않아요. 매물 위치는 1km 정도 차이가 날 수 있어요."}
+              </span>
+            </div>
+          )}
+        </form>
+      </Sheet>
     </V2Shell>
+  );
+}
+
+/** 고를 게 몇 개뿐일 때 쓰는 한 줄 선택. 펼치지 않고 바로 눌러요. */
+function Choices({ label, value, options, onChange }: {
+  label: string; value: string; options: { value: string; label: string }[]; onChange: (v: string) => void;
+}) {
+  return (
+    <div className="v2-field" role="group" aria-label={label}>
+      <span className="v2-label" aria-hidden="true">{label}</span>
+      <div className="v2-tabs mk-choices">
+        {options.map((o) => (
+          <button key={o.value} type="button" className="v2-tab" aria-pressed={o.value === value} onClick={() => onChange(o.value)}>{o.label}</button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function AsOf({ date, onReload }: { date?: string | null; onReload: () => void }) {
+  return (
+    <span className="mk-asof">
+      {date && <span className="v2-cap">기준일 {formatDateKo(date)}</span>}
+      <button type="button" className="mk-reload" aria-label="새로 불러오기" onClick={onReload}><TdIcon name="refresh" /></button>
+    </span>
   );
 }
 
 /* ───────────────────────── 매물 보기 ───────────────────────── */
 
-function ListingsView({ data, nearbyKm, onShowAll }: { data: MarketList<MarketListing>; nearbyKm: number | null; onShowAll: () => void }) {
+function ListingsView({ data, nearbyKm, filtered, onReload, onShowAll, onClear, onGoWanted }: {
+  data: MarketList<MarketListing>;
+  nearbyKm: number | null;
+  /** 지역·업종·내 위치 중 하나라도 걸려 있으면 true */
+  filtered: boolean;
+  onReload: () => void;
+  onShowAll: () => void;
+  onClear: () => void;
+  onGoWanted: () => void;
+}) {
   const hidden = nearbyKm !== null ? data.without_location_count ?? 0 : 0;
   const empty = data.count === 0 || data.items.length === 0;
   return (
     <section aria-label="넘겨요">
       <div className="v2-row">
-        <SignalBadge level={empty ? "neutral" : "green"} label={empty ? "데이터 수집 중" : `넘겨요 ${data.count}건`} />
-        {data.as_of && <span className="v2-cap">기준일 {formatDateKo(data.as_of)}</span>}
+        <SignalBadge level={empty ? "neutral" : "green"} label={empty ? "모으는 중" : `넘겨요 ${data.count}건`} />
+        <AsOf date={data.as_of} onReload={onReload} />
       </div>
       {hidden > 0 && (
         <p className="v2-p v2-mt8">
@@ -336,16 +371,19 @@ function ListingsView({ data, nearbyKm, onShowAll }: { data: MarketList<MarketLi
         <div className="v2-state">
           <h2>{nearbyKm}km 안에서 찾은 매물이 없어요</h2>
           <p>반경을 넓히거나 지역 이름으로 찾아 보세요.</p>
+          <button type="button" className="v2-btn v2-btn--outline v2-btn--sm" onClick={onClear}>조건 지우고 모두 보기</button>
         </div>
       ) : empty ? (
         <div className="v2-state">
-          <h2>이 동네에는 아직 넘길 이용권이 없어요</h2>
-          <p>모인 매물이 0건이에요. 데이터 수집 중이라 없는 매물을 채워 보여 드리지 않아요. 구하는 조건을 남겨 두면 조건이 맞을 때 알려 드려요.</p>
+          <h2>{filtered ? "이 조건에 맞는 이용권이 없어요" : "아직 넘길 이용권이 없어요"}</h2>
+          <p>{filtered ? "찾은 매물이 0건이에요." : "모인 매물이 0건이에요."} 구하는 조건을 남겨 두면 맞는 매물이 올라올 때 알려 드려요.</p>
+          <button type="button" className="v2-btn v2-btn--outline v2-btn--sm" onClick={onGoWanted}>구하는 조건 남기기</button>
+          {filtered && <button type="button" className="v2-linkbtn mk-clear" onClick={onClear}>조건 지우고 모두 보기</button>}
         </div>
       ) : (
         <div className="v2-mt8">
           {data.items.map((item) => (
-            <article key={item.listing_id} className="v2-listing">
+            <article key={item.listing_id} className="v2-listing mk-card">
               <div className="v2-listing__top">
                 <div className="v2-listing__main">
                   <h3 className="v2-listing__name">
@@ -403,17 +441,12 @@ function ListingsView({ data, nearbyKm, onShowAll }: { data: MarketList<MarketLi
                 )}
               </div>
               {item.description && <p className="v2-micro v2-mt8">{item.description}</p>}
-              <div className="v2-row v2-mt12" style={{ flexWrap: "wrap" }}>
-                <Link className="v2-btn v2-btn--outline v2-btn--sm" href={`/market/listings/${encodeURIComponent(item.listing_id)}`}>판매글 보기</Link>
-                <Link className="v2-btn v2-btn--sec v2-btn--sm" href={`/market/listings/${encodeURIComponent(item.listing_id)}/detail`}>매물 상세</Link>
-              </div>
             </article>
           ))}
         </div>
       )}
       <p className="v2-micro v2-mt8">
-        매물의 희망가는 판매자가 적은 금액이라 실거래 가격이 아니에요. 실제 양도 가능 여부·수수료·명의 변경은 센터의 최신 약관과 확인에
-        따릅니다.
+        희망가는 판매자가 적은 금액이에요. 양도할 수 있는지, 수수료가 있는지는 센터에 꼭 확인해 주세요.
       </p>
     </section>
   );
@@ -421,7 +454,7 @@ function ListingsView({ data, nearbyKm, onShowAll }: { data: MarketList<MarketLi
 
 /* ───────────────────────── 지역 시세 ───────────────────────── */
 
-function PricesView({ data }: { data: MarketPrices }) {
+function PricesView({ data, onReload }: { data: MarketPrices; onReload: () => void }) {
   const empty = data.status === "insufficient_data" || data.sample_count === 0 || data.groups.length === 0;
   return (
     <section aria-label="시세">
@@ -433,26 +466,26 @@ function PricesView({ data }: { data: MarketPrices }) {
           level={empty ? "neutral" : data.sample_count < 5 ? "amber" : "green"}
           label={
             empty
-              ? "데이터 수집 중"
+              ? "모으는 중"
               : data.sample_count < 5
-                ? `표본 ${data.sample_count}건 · 적음`
-                : `표본 ${data.sample_count}건`
+                ? `매물 ${data.sample_count}건 · 아직 적어요`
+                : `매물 ${data.sample_count}건`
           }
         />
-        {data.as_of && <span className="v2-cap">기준일 {formatDateKo(data.as_of)}</span>}
+        <AsOf date={data.as_of} onReload={onReload} />
       </div>
 
       {empty ? (
         <div className="v2-state">
-          <h2>아직 시세 표본이 없어요</h2>
-          <p>{data.note || "표본 0건이에요. 데이터 수집 중이라 숫자를 지어내지 않아요."}</p>
+          <h2>아직 시세를 낼 매물이 없어요</h2>
+          <p>{data.note || "매물이 모이면 시세를 보여 드릴게요."}</p>
         </div>
       ) : (
         <>
           {data.sample_count < 5 && (
             <div className="v2-notice v2-notice--amber v2-mt12" role="note">
-              <b>표본이 적어 시세로 단정하지 않아요</b>
-              <span>지금은 표본 {data.sample_count}건이에요. 참고로만 봐 주세요.</span>
+              <b>매물이 적어서 정확하지 않을 수 있어요</b>
+              <span>지금은 {data.sample_count}건뿐이에요. 참고로만 봐 주세요.</span>
             </div>
           )}
           {data.groups.map((g) => (
@@ -461,12 +494,12 @@ function PricesView({ data }: { data: MarketPrices }) {
                 <h3 className="v2-h3">
                   {g.region} · {g.industry}
                 </h3>
-                <span className="v2-cap">표본 {g.sample_count}건</span>
+                <span className="v2-cap">매물 {g.sample_count}건</span>
                 <SignalBadge level="neutral" label="희망가 기준" />
               </div>
               <div className="v2-mt8">
                 <table className="v2-table v2-table--stack">
-                  <caption>활성 양도 매물의 희망가로 계산한 참고 시세예요. 실거래 가격이 아니에요.</caption>
+                  <caption>지금 올라온 매물의 희망가로 계산했어요. 실제 거래 가격이 아니에요.</caption>
                   <thead>
                     <tr>
                       <th scope="col">구분</th>
@@ -479,7 +512,7 @@ function PricesView({ data }: { data: MarketPrices }) {
                       <tr key={label}>
                         <td className="v2-table__head">
                           <span className="v2-cellmain">{label}</span>
-                          <span className="v2-cellsub">표본 {stats.sample_count}건</span>
+                          <span className="v2-cellsub">{stats.sample_count}건</span>
                         </td>
                         <td className="v2-num" data-label={`중앙값 (${unit})`}>
                           <span className="v2-num">{formatKrw(stats.median)}</span>
@@ -491,7 +524,7 @@ function PricesView({ data }: { data: MarketPrices }) {
                     <tr>
                       <td className="v2-table__head">
                         <span className="v2-cellmain">희망가 총액</span>
-                        <span className="v2-cellsub">표본 {g.asking_price.sample_count}건</span>
+                        <span className="v2-cellsub">{g.asking_price.sample_count}건</span>
                       </td>
                       <td className="v2-num" data-label="중앙값 (총액)">
                         <span className="v2-num">{formatKrw(g.asking_price.median)}</span>
@@ -507,7 +540,7 @@ function PricesView({ data }: { data: MarketPrices }) {
         </>
       )}
       {!empty && data.note && <p className="v2-micro v2-mt8">{data.note}</p>}
-      <p className="v2-micro v2-mt8">시세는 등록된 매물의 희망가를 모은 참고 자료예요. 실제 거래 가격이 아닐 수 있어요.</p>
+      <p className="v2-micro v2-mt8">희망가를 모은 참고 자료예요. 실제 거래 가격과 다를 수 있어요.</p>
     </section>
   );
 }
@@ -516,20 +549,22 @@ function PricesView({ data }: { data: MarketPrices }) {
 
 function MatchesView({
   data,
+  onReload,
 }: {
   data: { items: MarketMatch[]; count: number; as_of?: string | null; max_score?: number; method?: string | null };
+  onReload: () => void;
 }) {
   const empty = data.count === 0 || data.items.length === 0;
   return (
     <section aria-label="이야기">
       <div className="v2-row">
-        <SignalBadge level={empty ? "neutral" : "green"} label={empty ? "데이터 수집 중" : `잘 맞는 짝 ${data.count}건`} />
-        {data.as_of && <span className="v2-cap">기준일 {formatDateKo(data.as_of)}</span>}
+        <SignalBadge level={empty ? "neutral" : "green"} label={empty ? "모으는 중" : `잘 맞는 짝 ${data.count}건`} />
+        <AsOf date={data.as_of} onReload={onReload} />
       </div>
       {empty ? (
         <div className="v2-state">
           <h2>조건이 맞는 짝이 아직 없어요</h2>
-          <p>모인 짝이 0건이에요. 데이터 수집 중이며, 양쪽이 동의하면 그때만 서로에게 알려 드려요.</p>
+          <p>아직 맞는 짝이 없어요. 두 분 모두 동의했을 때만 서로 알려 드려요.</p>
         </div>
       ) : (
         <div className="v2-mt8">
@@ -542,7 +577,7 @@ function MatchesView({
                     <span>{m.listing.industry}</span>
                     <span>{[m.listing.region, m.listing.district].filter(Boolean).join(" ")}</span>
                     {m.wanted.district && m.wanted.district !== m.listing.district && (
-                      <span>양수 희망 {m.wanted.district}</span>
+                      <span>구하는 곳 {m.wanted.district}</span>
                     )}
                   </p>
                 </div>
@@ -559,7 +594,7 @@ function MatchesView({
                 </span>
               </div>
               <div className="v2-kv">
-                <span className="v2-kv__k">양수 희망 예산</span>
+                <span className="v2-kv__k">희망 예산</span>
                 <span className="v2-kv__v v2-num">
                   {m.wanted.max_budget !== null && m.wanted.max_budget !== undefined
                     ? formatKrw(m.wanted.max_budget)
@@ -571,7 +606,7 @@ function MatchesView({
                 <span className="v2-kv__v">
                   {m.listing.remaining_sessions !== null && m.listing.remaining_sessions !== undefined
                     ? `${formatCount(m.listing.remaining_sessions)}회`
-                    : "미확인"}
+                    : "모름"}
                   {m.wanted.min_remaining_sessions !== null &&
                   m.wanted.min_remaining_sessions !== undefined
                     ? ` (희망 최소 ${formatCount(m.wanted.min_remaining_sessions)}회)`
@@ -595,8 +630,7 @@ function MatchesView({
         </div>
       )}
       <p className="v2-micro v2-mt8">
-        잘 맞는 정도는 업종·지역·남은 횟수·예산·만료일을 정해진 비율로 비교한 값이에요. 조건이 맞는 후보를 보여 줄 뿐, 거래를 보증하지
-        않아요. 연락처는 보여 주지 않아요.
+        업종·지역·남은 횟수·예산·만료일이 얼마나 맞는지 비교했어요. 거래를 보증하지는 않아요. 연락처는 보여 주지 않아요.
       </p>
       <div className="v2-row v2-mt12">
         <Link className="v2-btn v2-btn--outline v2-btn--sm" href="/market/cases">양도 이야기 모아 보기</Link>
@@ -701,26 +735,15 @@ function WantedTab({
     <section aria-label="구해요">
       <h2 className="v2-h2">구하는 이용권, 조건을 남겨 주세요</h2>
       <p className="v2-p v2-mt4">
-        사고 싶은 이용권의 조건을 남겨 두면 파는 분이 동의한 매물과 조건이 맞을 때 알려 드려요. 적어 주신 예산은 희망가라 실제 거래
-        금액은 아니에요.
+        사고 싶은 이용권의 조건을 남겨 주세요. 맞는 매물이 올라오면 알려 드려요.
       </p>
 
       <form className="v2-form v2-mt12" onSubmit={submit} noValidate>
         <div className="v2-grid2">
           <div className="v2-field">
             <label className="v2-label" htmlFor="wd-industry">업종</label>
-            <select
-              id="wd-industry"
-              className="v2-select"
-              value={industry}
-              onChange={(e) => setIndustry(e.target.value)}
-              disabled={busy}
-            >
-              <option value="">업종 선택</option>
-              {CATEGORY_OPTIONS.map((c) => (
-                <option key={c} value={c}>{c}</option>
-              ))}
-            </select>
+            <Select id="wd-industry" label="업종" value={industry} disabled={busy} onChange={setIndustry}
+              options={[{ value: "", label: "업종 선택" }, ...CATEGORY_OPTIONS]} />
           </div>
           <div className="v2-field">
             <label className="v2-label" htmlFor="wd-region">지역 (시·구)</label>
@@ -774,7 +797,7 @@ function WantedTab({
             placeholder="예) 10"
             disabled={busy}
           />
-          <p className="v2-help">희망 예산은 실거래가가 아니에요. 비워 두면 예산 조건 없이 남겨요.</p>
+          <p className="v2-help">비워 두면 예산과 상관없이 찾아요.</p>
         </div>
         <div className="v2-field">
           <label className="v2-label" htmlFor="wd-description">조건 메모 (선택)</label>
@@ -792,7 +815,7 @@ function WantedTab({
           <input type="checkbox" checked={consent} disabled={busy} onChange={(e) => setConsent(e.target.checked)} />
           <span>이 조건을 장터에 보여 주고, 맞는 매물과 이어 주는 데 동의해요</span>
         </label>
-        <p className="v2-help">동의하지 않으면 나만 볼 수 있고 매칭되지 않아요. 나중에 ‘내 거래’에서 바꿀 수 있어요.</p>
+        <p className="v2-help">동의하지 않으면 나만 볼 수 있어요. ‘내 거래’에서 언제든 바꿀 수 있어요.</p>
         {invalid && (
           <p className="v2-help v2-errtext" role="alert">
             {invalid}
@@ -802,7 +825,7 @@ function WantedTab({
           <div className="v2-notice" role="alert">
             <b>{submitError.title}</b>
             <span>{submitError.detail}</span>
-            <p className="v2-micro">조건이 저장되지 않았어요. 입력한 내용은 이 화면에 그대로 두었어요.</p>
+            <p className="v2-micro">저장하지 못했어요. 적은 내용은 그대로 있어요.</p>
           </div>
         )}
         {done && (
@@ -841,10 +864,10 @@ function WantedTab({
         {!error && list && (
           <>
             <div className="v2-row">
-              <SignalBadge level={empty ? "neutral" : "green"} label={empty ? "데이터 수집 중" : `구해요 ${list.count}건`} />
+              <SignalBadge level={empty ? "neutral" : "green"} label={empty ? "모으는 중" : `구해요 ${list.count}건`} />
             </div>
             {empty ? (
-              <p className="v2-p v2-mt8">아직 등록된 구해요 조건이 없어요. 첫 조건을 남겨 보세요.</p>
+              <p className="v2-p v2-mt8">아직 구하는 분이 없어요. 첫 조건을 남겨 보세요.</p>
             ) : (
               <div className="v2-mt8">
                 {list.items.map((w) => (

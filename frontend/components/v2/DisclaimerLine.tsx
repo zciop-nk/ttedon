@@ -21,7 +21,7 @@ export function DisclaimerLine({
   const body =
     text ??
     (children as string | undefined) ??
-    "확인은 계약서 문구에서 읽은 내용, 추정은 문구가 없어 계산한 값이에요. 법률 자문이나 거래 보증이 아니에요.";
+    "‘확인’은 계약서에서 읽은 내용, ‘추정’은 계산한 값이에요. 법률 자문이나 거래 보증이 아니에요.";
   return (
     <p className="v2-disclaimer" role="note">
       <Icon name="question" size={16} />
