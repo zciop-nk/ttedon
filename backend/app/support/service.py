@@ -449,47 +449,40 @@ def update_report_status(
     return view
 
 
-def anonymize_principal(reg, *, principal: str, session_ids: Iterable[str] = ()) -> dict[str, int]:
-    """계정 삭제(DELETE /api/account) 때 이 사용자가 낸 문의·신고의 식별자와 내용을 지운다.
+# 컬렉션별 (접수 번호 필드, 작성자 필드 접두사, 지울 내용 필드, 이력에서 지울 필드, 요약 이름)
+_OWNED = (
+    (COLLECTION_TICKET, "ticket_id", "owner", ("subject", "body"), "reply", "tickets"),
+    (
+        COLLECTION_REPORT,
+        "report_id",
+        "reporter",
+        ("reason", "details", "target_id", "transaction_id", "listing_id"),
+        "resolution",
+        "reports",
+    ),
+)
+
+
+def anonymize_owner(
+    reg, *, principals: Iterable[str] = (), session_ids: Iterable[str | None] = ()
+) -> dict[str, int]:
+    """계정·세션이 지워질 때 그 사용자가 낸 문의·신고의 식별자와 내용을 지운다.
 
     - 접수 번호·분류·처리 상태·시각만 남긴다. 답변·처리 결과도 원문을 인용할 수 있어 지운다
     - 신고 대상·거래·매물 번호는 사용자가 넣는 자유 입력값이고 당사자를 가리키므로 지운다
-    - ``session_ids``: 이 계정의 데이터 세션. 첫 로그인 전에 게스트로 낸 접수 건은 principal이
-      ``guest:…``이지만 같은 세션에 묶여 있어 함께 정리한다
+    - principal과 데이터 세션 중 하나라도 맞으면 그 사용자의 접수 건으로 본다
     - 다른 사용자가 낸 문의·신고는 건드리지 않는다
     """
     summary = {"tickets_anonymized": 0, "reports_anonymized": 0}
-    if not principal:
+    names, sids = [p for p in principals if p], [s for s in session_ids if s]
+    if not names and not sids:
         return summary
-    sids = {s for s in session_ids if s}
     at = _iso()
     tombstone = f"deleted:{secrets.token_hex(6)}"
-    targets = (
-        (
-            COLLECTION_TICKET,
-            "ticket_id",
-            "owner",
-            ("subject", "body"),
-            "reply",
-            "tickets_anonymized",
-        ),
-        (
-            COLLECTION_REPORT,
-            "report_id",
-            "reporter",
-            ("reason", "details", "target_id", "transaction_id", "listing_id"),
-            "resolution",
-            "reports_anonymized",
-        ),
-    )
     with reg.lock:
-        for collection, id_key, who, content_keys, event_text, counter in targets:
-            for row in reg.list(collection):
-                if (
-                    row.get(f"{who}_principal") != principal
-                    and row.get(f"{who}_session_id") not in sids
-                ):
-                    continue
+        for collection, id_key, who, content_keys, event_text, label in _OWNED:
+            owners = {f"{who}_principal": names, f"{who}_session_id": sids}
+            for row in reg.list_owned(collection, owners):
                 row[f"{who}_principal"] = tombstone
                 row[f"{who}_session_id"] = None
                 for key in content_keys:
@@ -498,8 +491,33 @@ def anonymize_principal(reg, *, principal: str, session_ids: Iterable[str] = ())
                     event[event_text] = None
                 row["anonymized_at"] = at
                 reg.put(collection, row[id_key], row)
-                summary[counter] += 1
+                summary[f"{label}_anonymized"] += 1
     return summary
+
+
+def anonymize_sessions(reg, session_ids: Iterable[str]) -> None:
+    """만료된 게스트 세션 정리용 (``sessions.on_guest_expired``). 묶음마다 한 세션씩 익명화한다.
+
+    한 번에 처리하면 서로 다른 게스트가 같은 tombstone을 받아 한 사람처럼 보인다.
+    """
+    for sid in session_ids:
+        anonymize_owner(reg, session_ids=[sid])
+
+
+def transfer_guest(reg, *, guest_session_id: str, principal: str, session_id: str) -> int:
+    """게스트로 낸 문의·신고를 로그인한 계정으로 옮긴다 (다른 게스트 데이터 승계와 같은 규칙).
+
+    기존 계정에 로그인하면 게스트 세션이 합쳐져 사라지므로, 옮기지 않으면 계정을 삭제해도 남는다.
+    """
+    moved = 0
+    with reg.lock:
+        for collection, id_key, who, *_ in _OWNED:
+            for row in reg.list_owned(collection, {f"{who}_session_id": [guest_session_id]}):
+                row[f"{who}_principal"] = principal
+                row[f"{who}_session_id"] = session_id
+                reg.put(collection, row[id_key], row)
+                moved += 1
+    return moved
 
 
 def admin_token_matches(provided: str | None, configured: str | None) -> bool:
@@ -516,13 +534,15 @@ __all__ = [
     "SupportError",
     "TICKET_STATUSES",
     "admin_token_matches",
-    "anonymize_principal",
+    "anonymize_owner",
+    "anonymize_sessions",
     "create_report",
     "create_ticket",
     "get_report",
     "get_ticket",
     "list_reports",
     "list_tickets",
+    "transfer_guest",
     "update_report_status",
     "update_ticket_status",
 ]
