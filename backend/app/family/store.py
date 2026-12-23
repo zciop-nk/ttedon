@@ -19,7 +19,7 @@ from typing import Any
 
 from psycopg.types.json import Jsonb
 
-COLLECTIONS = ("group", "member", "invite", "share", "audit")
+COLLECTIONS = ("group", "member", "invite", "share", "audit", "billing")
 
 FAMILY_SCHEMA = """
 CREATE TABLE IF NOT EXISTS family_store (

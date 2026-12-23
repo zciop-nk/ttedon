@@ -250,6 +250,7 @@ export function AgentChat({ current, title, intro, passId, about, first, suggest
       {talk && <VoiceConversation onClose={() => setTalk(false)} onTurn={(me, reply) => { stopAll(); const id = ++seq.current; setTurns((t) => [...t, { id, me, voice: true, reply }]); }} />}
       {about && <p className="about"><TdIcon name="ticket" />{about} 이야기를 하고 있어요</p>}
       {!talk && <div className="sugg"><button type="button" className="talk" disabled={busy || rec !== "idle"} onClick={() => { stopAll(); setTalk(true); }}><TdIcon name="mic" />말로 대화하기</button>
+        <Link className="clip-link" href="/agent/attach"><TdIcon name="clip" />사진·계약서</Link>
         {(turns.length ? nextAsks(turns.at(-1)?.reply?.intent) : suggest).map((q) => <button key={q} type="button" disabled={busy} onClick={() => ask(q)}>{q}</button>)}</div>}
       {(rec !== "idle" || recNote || busy) && <p className="cap" role={recNote?.tone === "error" ? "alert" : "status"} aria-live="polite"
         style={{ margin: "0 4px 8px", color: recNote?.tone === "error" && rec === "idle" ? "var(--red)" : undefined }}>

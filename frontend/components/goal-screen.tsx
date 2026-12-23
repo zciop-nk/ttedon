@@ -74,6 +74,7 @@ export function GoalScreen({ id }: { id: string }) {
     <h2 className="lbl-s">더 보기</h2>
     <RowLink href={caseHref} title="어떤 일 때문인지 보기" sub="확인 결과와 근거" />
     {(g.kind === "refund_recovery" || !g.kind) && <RowLink href={`${caseHref}/refund`} title="환불 진행 보기" sub="예정일과 받은 금액" />}
+    <RowLink href={`/goals/${encodeURIComponent(g.goal_id)}/receipt`} title="성과 영수증 보기" sub="끝낸 단계·확인 도구·요청서 기록" />
     <div className="folds">
       {(g.kind === "refund_recovery" || !g.kind) && <ReplyFollowups goalId={g.goal_id} caseId={caseId} />}
       <GoalControls g={g} update={setData} />

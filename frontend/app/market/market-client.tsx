@@ -8,6 +8,7 @@
  * - API 미연결·오류면 성공처럼 보이지 않고 오류 상태와 다시 불러오기만 보여 준다.
  */
 import { useEffect, useState, type FormEvent } from "react";
+import Link from "next/link";
 import { SignalBadge, V2Shell } from "@/components/v2";
 import { Sticker } from "@/components/td/v41";
 import {
@@ -142,6 +143,12 @@ export function MarketClient() {
         <p className="v2-micro">금액은 모두 판매자가 적은 희망가라 실제 거래 가격이 아니에요. 가짜 연락처는 서로 합의하기 전에는 보여 주지 않아요.</p>
       </div>
 
+      <div className="v2-row" style={{ marginBottom: 8, flexWrap: "wrap" }}>
+        <Link className="v2-btn v2-btn--outline v2-btn--sm" href="/market/saved">찜한 매물</Link>
+        <Link className="v2-btn v2-btn--outline v2-btn--sm" href="/market/cases">양도 이야기</Link>
+        <Link className="v2-btn v2-btn--outline v2-btn--sm" href="/check/listing">양도받기 전 점검</Link>
+      </div>
+
       {tab !== "matches" ? (
         <>
           <form className="v2-filters v2-filters--2" onSubmit={applyRegion} aria-label="지역·업종 거르기">
@@ -249,7 +256,9 @@ function ListingsView({ data }: { data: { items: MarketListing[]; count: number;
             <article key={item.listing_id} className="v2-listing">
               <div className="v2-listing__top">
                 <div className="v2-listing__main">
-                  <h3 className="v2-listing__name">{listingTitle(item)}</h3>
+                  <h3 className="v2-listing__name">
+                    <Link href={`/market/listings/${encodeURIComponent(item.listing_id)}`}>{listingTitle(item)}</Link>
+                  </h3>
                   <p className="v2-listing__meta">
                     <span>{item.industry}</span>
                     <span>{[item.region, item.district, item.neighborhood].filter(Boolean).join(" ")}</span>
@@ -299,6 +308,10 @@ function ListingsView({ data }: { data: { items: MarketListing[]; count: number;
                 )}
               </div>
               {item.description && <p className="v2-micro v2-mt4">{item.description}</p>}
+              <div className="v2-row v2-mt8" style={{ flexWrap: "wrap" }}>
+                <Link className="v2-btn v2-btn--outline v2-btn--sm" href={`/market/listings/${encodeURIComponent(item.listing_id)}`}>판매글 보기</Link>
+                <Link className="v2-btn v2-btn--sec v2-btn--sm" href={`/market/listings/${encodeURIComponent(item.listing_id)}/detail`}>매물 상세</Link>
+              </div>
             </article>
           ))}
         </div>
@@ -480,6 +493,9 @@ function MatchesView({
         잘 맞는 정도는 업종·지역·남은 횟수·예산·만료일을 정해진 비율로 비교한 값이에요. 조건이 맞는 후보를 보여 줄 뿐, 거래를 보증하지
         않아요. 연락처는 서로 합의하기 전에는 보이지 않아요.
       </p>
+      <div className="v2-row v2-mt12">
+        <Link className="v2-btn v2-btn--outline v2-btn--sm" href="/market/cases">양도 이야기 모아 보기</Link>
+      </div>
     </section>
   );
 }

@@ -140,6 +140,12 @@ export default function Settings() {
       <RowLink href="/terms" title="서비스 이용약관" sub="서비스 범위와 하지 않는 일" />
     </section>
 
+    <section aria-labelledby="g-plan"><h2 className="grp" id="g-plan">이용권·결제</h2>
+      <RowLink href="/settings/subscription" title="구독" sub={data ? "지금은 무료 · 떼돈 패스 안내" : "구독 요금제와 지금 쓰는 구독"} />
+      <RowLink href="/settings/payments" title="결제 내역" sub="기록된 결제와 환불 상태" />
+      <RowLink href="/settings/support" title="고객 문의" sub="자주 묻는 질문과 문의 남기기" />
+    </section>
+
     <section aria-labelledby="g-out"><h2 className="grp" id="g-out">계정</h2>
       <RowLink onClick={() => setLeave("logout")} title={data.me?.authenticated ? "로그아웃" : "나가기"} sub={data.me?.authenticated ? "기록은 계정에 그대로 남아요" : "지금까지의 기록을 지우고 처음 화면으로 가요"} />
       <RowLink onClick={() => setLeave("reset")} title={<span className="danger">내 데이터 모두 지우기</span>} sub="지우기 전에 한 번 더 여쭤봐요" />
