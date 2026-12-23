@@ -2,5 +2,9 @@
 {$API_HOST} {
 	@internal path /api/internal /api/internal/*
 	respond @internal 404
-	reverse_proxy backend:8000
+	reverse_proxy backend:8000 {
+		# 들어오는 X-Forwarded-* 값은 버리고 실제 연결 주소로 다시 채운다(위조 헤더가 백엔드 레이트리밋에 닿지 않게)
+		header_up X-Forwarded-For {remote_host}
+		header_up X-Forwarded-Proto {scheme}
+	}
 }

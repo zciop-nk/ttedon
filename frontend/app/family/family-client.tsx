@@ -2,6 +2,7 @@
 // 가족 통합 최적화 화면(F08-07) — GET /api/family/groups → GET /api/family/groups/{id}/optimization.
 // 동의한 항목만 서버가 계산해 내려 주고, 가격·결제 정보는 공유 범위가 아니어서 표시하지 않아요.
 import Link from "next/link";
+import { useState } from "react";
 import { ProductShell } from "@/components/product-shell";
 import { Failed, Loading, useServer } from "@/components/td/state";
 import { request } from "@/lib/api";
@@ -9,6 +10,7 @@ import { request } from "@/lib/api";
 type FamilyGroup = {
   family_id: string;
   name: string | null;
+  role?: string;
   member_count: number;
   my_alias: string | null;
 };
@@ -111,6 +113,17 @@ function FamilyBillingView({ billing }: { billing: FamilyBilling }) {
   );
 }
 
+function dissolveConfirmText(name: string | null): string {
+  return [
+    `'${name || "우리 가족"}' 가족 그룹을 해체할까요?`,
+    "",
+    "· 공유 중인 이용권은 모두 바로 끊겨요",
+    "· 아직 남은 초대 링크는 닫혀요",
+    "· 계정과 다른 가족 그룹은 그대로 남아요",
+    "· 이미 본 내용은 되돌릴 수 없어요",
+  ].join("\n");
+}
+
 export function FamilyClient() {
   const { data, error, reload } = useServer<FamilyView[]>(async (signal) => {
     const groups = await request<{ groups: FamilyGroup[] }>("/api/family/groups", { signal });
@@ -126,6 +139,24 @@ export function FamilyClient() {
       }),
     );
   });
+
+  const [dissolving, setDissolving] = useState<string | null>(null);
+  const [dissolveMessage, setDissolveMessage] = useState("");
+
+  async function dissolveGroup(familyId: string, name: string | null) {
+    if (typeof window !== "undefined" && !window.confirm(dissolveConfirmText(name))) return;
+    setDissolving(familyId);
+    setDissolveMessage("");
+    try {
+      await request(`/api/family/groups/${encodeURIComponent(familyId)}`, { method: "DELETE" });
+      setDissolveMessage("가족 그룹을 해체했어요. 계정은 그대로 남아 있어요.");
+      reload();
+    } catch {
+      setDissolveMessage("가족 그룹을 해체하지 못했어요. 잠시 뒤 다시 시도해 주세요.");
+    } finally {
+      setDissolving(null);
+    }
+  }
 
   return (
     <ProductShell current="/family" back="/" title="가족 통합 최적화">
@@ -197,8 +228,28 @@ export function FamilyClient() {
             <FamilyBillingView billing={billing} />
             <p className="sub mt-12">{optimization.excluded_note}</p>
             <p className="sub">{optimization.cost_note}</p>
+            {family.role === "owner" && (
+              <div className="mt-12">
+                <button
+                  type="button"
+                  className="btn sec sm"
+                  disabled={dissolving === family.family_id}
+                  onClick={() => dissolveGroup(family.family_id, family.name)}
+                >
+                  {dissolving === family.family_id ? "해체하는 중…" : "가족 그룹 해체"}
+                </button>
+                <p className="sub">
+                  계정을 지우지 않고 가족 그룹만 없앨 수 있어요. 공유와 초대 링크는 바로 닫혀요.
+                </p>
+              </div>
+            )}
           </section>
         ))
+      )}
+      {dissolveMessage && (
+        <p className="sub mt-12" role="status">
+          {dissolveMessage}
+        </p>
       )}
     </ProductShell>
   );

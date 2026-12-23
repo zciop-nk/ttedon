@@ -488,6 +488,11 @@ export type MarketListing = {
   region: string;
   district?: string | null;
   neighborhood?: string | null;
+  /** 약 1km 격자(소수 둘째 자리)로 반올림한 대략 위치. 반경 검색용이며 정확한 주소가 아니다 */
+  approx_lat?: number | null;
+  approx_lng?: number | null;
+  /** 내 위치 반경 검색으로 찾았을 때만 있는 거리(km, 소수 첫째 자리) */
+  distance_km?: number | null;
   business_name?: string | null;
   branch?: string | null;
   remaining_sessions?: number | null;
@@ -688,6 +693,18 @@ export type MarketPriceGroup = {
 };
 
 /** GET /api/market/prices — 표본이 0건이면 status="insufficient_data" + groups=[] (숫자를 지어내지 않는다) */
+export type MatchAccuracy = {
+  total_matches: number;
+  decided: number;
+  unrated: number;
+  outcomes: { interested: number; not_interested: number; deal_agreed: number };
+  positive_rate: number | null;
+  deal_rate: number | null;
+  sample_sufficient: boolean;
+  min_sample: number;
+  note: string | null;
+};
+
 export type MarketPrices = {
   status: "ok" | "insufficient_data";
   reason?: string | null;
@@ -717,6 +734,11 @@ export type MarketQuery = {
   hasCheck?: boolean;
   /** 기본은 active. "all"이면 내 초안과 내가 당사자인 끝난 매물도 온다 */
   status?: "active" | "draft" | "closed" | "all";
+  /** 내 위치(브라우저가 준 위도·경도). 반경 검색에만 쓰고 서버에 저장하지 않는다 */
+  lat?: number;
+  lng?: number;
+  /** 반경(km). 0보다 크고 50 이하. lat·lng와 함께 보낸다 */
+  radiusKm?: number;
 };
 
 /* ────────────────────────────── 가족 공유 타입 ────────────────────────────── */
@@ -1579,6 +1601,9 @@ function parseListing(v: unknown): MarketListing {
     region: v.region,
     district: optStr(v.district),
     neighborhood: optStr(v.neighborhood),
+    approx_lat: optNum(v.approx_lat),
+    approx_lng: optNum(v.approx_lng),
+    distance_km: optNum(v.distance_km),
     business_name: optStr(v.business_name),
     branch: optStr(v.branch),
     remaining_sessions: optNum(v.remaining_sessions),
@@ -2652,6 +2677,9 @@ export function createV2Api(options: V2ClientOptions = {}) {
             min_remaining_sessions: query.minRemainingSessions,
             status: query.status,
             has_check: query.hasCheck === undefined ? undefined : query.hasCheck ? "true" : "false",
+            lat: query.lat,
+            lng: query.lng,
+            radius_km: query.radiusKm,
           },
           signal: opts.signal,
         },
@@ -2801,6 +2829,52 @@ export function createV2Api(options: V2ClientOptions = {}) {
           };
         },
       ),
+    /** F06-04: 매칭 결과 기록. 내가 당사자인 양쪽 동의 매칭만 서버가 받는다 */
+    recordMatchFeedback: (
+      input: { listingId: string; wantedId: string; outcome: "interested" | "not_interested" | "deal_agreed" },
+      opts: { signal?: AbortSignal } = {},
+    ) =>
+      request<{ match_id: string; listing_id: string; wanted_id: string; score: number; outcome: string; outcome_source: string | null; decided_at: string | null }>(
+        "/api/market/matches/feedback",
+        { method: "POST", session: true, body: { listing_id: input.listingId, wanted_id: input.wantedId, outcome: input.outcome }, signal: opts.signal },
+        (data) => {
+          if (!isObj(data) || typeof data.match_id !== "string" || typeof data.outcome !== "string") invalid("매칭 결과");
+          return {
+            match_id: data.match_id,
+            listing_id: optStr(data.listing_id) ?? input.listingId,
+            wanted_id: optStr(data.wanted_id) ?? input.wantedId,
+            score: optNum(data.score) ?? 0,
+            outcome: data.outcome,
+            outcome_source: optStr(data.outcome_source),
+            decided_at: optStr(data.decided_at),
+          };
+        },
+      ),
+    /** F06-04: 매칭 정확도 집계(개인 식별자 없는 집계 숫자) */
+    getMatchAccuracy: (opts: { signal?: AbortSignal } = {}) =>
+      request<MatchAccuracy>(
+        "/api/market/matches/accuracy",
+        { session: true, signal: opts.signal },
+        (data) => {
+          if (!isObj(data) || typeof data.total_matches !== "number") invalid("매칭 정확도");
+          const o = isObj(data.outcomes) ? data.outcomes : {};
+          return {
+            total_matches: data.total_matches,
+            decided: optNum(data.decided) ?? 0,
+            unrated: optNum(data.unrated) ?? 0,
+            outcomes: {
+              interested: optNum(o.interested) ?? 0,
+              not_interested: optNum(o.not_interested) ?? 0,
+              deal_agreed: optNum(o.deal_agreed) ?? 0,
+            },
+            positive_rate: optNum(data.positive_rate),
+            deal_rate: optNum(data.deal_rate),
+            sample_sufficient: data.sample_sufficient === true,
+            min_sample: optNum(data.min_sample) ?? 5,
+            note: optStr(data.note),
+          };
+        },
+      ),
     listPrices: (query: MarketQuery = {}, opts: { signal?: AbortSignal } = {}) =>
       request<MarketPrices>(
         "/api/market/prices",
@@ -2906,6 +2980,22 @@ export function createV2Api(options: V2ClientOptions = {}) {
         `/api/family/shares/${encodeURIComponent(shareId)}`,
         { method: "DELETE", session: true, signal: opts.signal },
         parseFamilyShare,
+      ),
+    /** 대표가 계정은 유지한 채 가족 그룹만 해체한다 (S-11). 공유·초대는 즉시 닫히고 계정은 남는다 */
+    dissolveFamilyGroup: (familyId: string, opts: { signal?: AbortSignal } = {}) =>
+      request<{ family_id: string; dissolved: boolean; revoked_share_ids: string[]; invites_removed: number; members_removed: number }>(
+        `/api/family/groups/${encodeURIComponent(familyId)}`,
+        { method: "DELETE", session: true, signal: opts.signal },
+        (data) => {
+          if (!isObj(data) || typeof data.family_id !== "string") invalid("가족 그룹 해체");
+          return {
+            family_id: data.family_id,
+            dissolved: data.dissolved === true,
+            revoked_share_ids: Array.isArray(data.revoked_share_ids) ? data.revoked_share_ids.filter((x): x is string => typeof x === "string") : [],
+            invites_removed: optNum(data.invites_removed) ?? 0,
+            members_removed: optNum(data.members_removed) ?? 0,
+          };
+        },
       ),
 
     /* 결제·구독 (읽기 전용 — 결제 요청은 보내지 않는다) */

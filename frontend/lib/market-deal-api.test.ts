@@ -88,3 +88,55 @@ test("연락처 차단 오류는 서버 설명을 그대로 보여 준다", asyn
     return info.title === "연락처가 들어 있어 보내지 않았어요" && /안전하게/.test(info.detail);
   });
 });
+
+test("내 위치 반경 검색: lat·lng·radius_km을 함께 보내고 거리·대략 위치를 읽는다 (F06-03)", async () => {
+  const a = apiWith({
+    items: [{ ...listing, approx_lat: 37.46, approx_lng: 126.9, distance_km: 0.6 }],
+    count: 1,
+    location_filtered: true,
+  });
+  const list = await a.api.listListings({ industry: "헬스", lat: 37.4569, lng: 126.8956, radiusKm: 3 });
+  assert.equal(
+    a.calls[0].path,
+    "/api/market/listings?industry=%ED%97%AC%EC%8A%A4&lat=37.4569&lng=126.8956&radius_km=3",
+  );
+  assert.equal(list.items[0].approx_lat, 37.46);
+  assert.equal(list.items[0].approx_lng, 126.9);
+  assert.equal(list.items[0].distance_km, 0.6);
+});
+
+test("매칭 결과 기록·정확도 요약을 읽고 쓴다 (F06-04)", async () => {
+  const fb = apiWith({ match_id: "lst-1|wnt-1", listing_id: "lst-1", wanted_id: "wnt-1", score: 85, outcome: "interested", outcome_source: "user_feedback", decided_at: "2026-12-23T10:00:00+09:00" });
+  const out = await fb.api.recordMatchFeedback({ listingId: "lst-1", wantedId: "wnt-1", outcome: "interested" });
+  assert.deepEqual(fb.calls[0], {
+    path: "/api/market/matches/feedback",
+    method: "POST",
+    body: { listing_id: "lst-1", wanted_id: "wnt-1", outcome: "interested" },
+  });
+  assert.equal(out.outcome, "interested");
+
+  const acc = apiWith({
+    total_matches: 5,
+    decided: 5,
+    unrated: 0,
+    outcomes: { interested: 2, not_interested: 2, deal_agreed: 1 },
+    positive_rate: 0.6,
+    deal_rate: 0.2,
+    sample_sufficient: true,
+    min_sample: 5,
+    note: "응답이 기록된 매칭만 셉니다.",
+  });
+  const summary = await acc.api.getMatchAccuracy();
+  assert.equal(acc.calls[0].path, "/api/market/matches/accuracy");
+  assert.deepEqual(summary.outcomes, { interested: 2, not_interested: 2, deal_agreed: 1 });
+  assert.equal(summary.positive_rate, 0.6);
+  assert.equal(summary.sample_sufficient, true);
+});
+
+test("가족 그룹 해체는 DELETE /api/family/groups/{id}로 보낸다 (S-11)", async () => {
+  const a = apiWith({ family_id: "fam-1", dissolved: true, revoked_share_ids: ["shr-1"], invites_removed: 1, members_removed: 2 });
+  const out = await a.api.dissolveFamilyGroup("fam 1");
+  assert.deepEqual(a.calls[0], { path: "/api/family/groups/fam%201", method: "DELETE", body: undefined });
+  assert.equal(out.dissolved, true);
+  assert.deepEqual(out.revoked_share_ids, ["shr-1"]);
+});

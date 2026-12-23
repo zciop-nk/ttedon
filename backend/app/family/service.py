@@ -84,6 +84,7 @@ ACTION_SHARE_CREATED = "family_share_created"
 ACTION_SHARE_UPDATED = "family_share_updated"
 ACTION_USAGE_RECORDED = "family_usage_recorded"
 ACTION_ACCESS_REVOKED = "family_access_revoked"
+ACTION_GROUP_DISSOLVED = "family_group_dissolved"
 
 STATUS_ACTIVE = "active"
 STATUS_REMOVED = "removed"
@@ -94,6 +95,9 @@ STATUS_EXPIRED = "expired"
 # 계정 삭제 시 남기는 값. 원래 principal(user:<id>)과 연결을 끊는다.
 ANONYMIZED_PRINCIPAL = "deleted:account"
 REVOKE_REASON_ACCOUNT_DELETED = "account_deleted"
+REVOKE_REASON_GROUP_DISSOLVED = "group_dissolved"
+# 가족 감사 로그 보관 기간(02 초안 §6 제안, 법무 검토 전). 지나면 지운다 (S-10).
+AUDIT_RETENTION_DAYS = 365
 STATUS_REVOKED_INVITE = "revoked"
 
 
@@ -711,6 +715,100 @@ def remove_member(reg, family_id: str, member_id: str, *, principal: str) -> dic
     }
 
 
+def dissolve_group(reg, family_id: str, *, principal: str) -> dict[str, Any]:
+    """가족 대표가 계정은 유지한 채 가족 그룹만 해체한다 (S-11).
+
+    - 대표만 할 수 있다(그 밖은 403). 계정·다른 가족 그룹은 건드리지 않는다.
+    - 진행 중 공유는 모두 즉시 철회하고, 초대 토큰은 지운다.
+    - 구성원 레코드는 제거 상태로 바꾸고 별칭·관계·principal 연결을 지운다.
+    - 감사 로그는 지우지 않고 자유 입력(가족 이름·별칭·관계)과 actor만 익명화한다.
+      보관 기간(AUDIT_RETENTION_DAYS)이 지나면 purge_expired_audits가 지운다.
+    """
+    group, me = _require_member(reg, family_id, principal)
+    if me.get("role") != "owner":
+        raise FamilyError(403, "forbidden", "가족 대표만 가족 그룹을 해체할 수 있어요")
+    at = _iso()
+    revoked_ids: list[str] = []
+    for share in reg.list_where(COLLECTION_SHARE, family_id=family_id):
+        if share.get("status") == STATUS_ACTIVE:
+            _revoke_share_record(reg, share, actor=principal, reason=REVOKE_REASON_GROUP_DISSOLVED)
+            revoked_ids.append(share["share_id"])
+        current = reg.get(COLLECTION_SHARE, share["share_id"]) or share
+        current["owner_principal"] = None
+        current["member_principal"] = None
+        current["owner_session_id"] = None
+        current["anonymized_at"] = at
+        reg.put(COLLECTION_SHARE, current["share_id"], current)
+
+    invites_removed = 0
+    for invite in reg.list_where(COLLECTION_INVITE, family_id=family_id):
+        token = str(invite.get("token") or "")
+        if token and reg.delete(COLLECTION_INVITE, token):
+            invites_removed += 1
+
+    members_removed = 0
+    for member in reg.list_where(COLLECTION_MEMBER, family_id=family_id):
+        if member.get("status") in (STATUS_ACTIVE, None):
+            members_removed += 1
+        member["status"] = STATUS_REMOVED
+        member["removed_at"] = member.get("removed_at") or at
+        member["updated_at"] = at
+        member["principal"] = ANONYMIZED_PRINCIPAL
+        member["alias"] = None
+        member["relationship"] = None
+        member["guardian_consent"] = False
+        member["guardian_consent_at"] = None
+        member["anonymized_at"] = at
+        reg.put(COLLECTION_MEMBER, member["member_id"], member)
+
+    _audit(
+        reg,
+        family_id,
+        actor=principal,
+        action=ACTION_GROUP_DISSOLVED,
+        target_type="family",
+        target_id=family_id,
+        detail={
+            "revoked_share_ids": revoked_ids,
+            "invites_removed": invites_removed,
+            "members_removed": members_removed,
+        },
+    )
+
+    audits_scrubbed = 0
+    for audit in reg.list_where(COLLECTION_AUDIT, family_id=family_id):
+        detail = audit.get("detail") if isinstance(audit.get("detail"), dict) else {}
+        cleaned = _scrub_audit_detail(detail)
+        changed = False
+        if audit.get("actor") != ANONYMIZED_PRINCIPAL:
+            audit["actor"] = ANONYMIZED_PRINCIPAL
+            changed = True
+        if cleaned != detail:
+            audit["detail"] = cleaned
+            changed = True
+        if changed:
+            reg.put(COLLECTION_AUDIT, audit["audit_id"], audit)
+            audits_scrubbed += 1
+
+    dissolved = reg.delete(COLLECTION_GROUP, family_id)
+    return {
+        "family_id": family_id,
+        "name": group.get("name"),
+        "dissolved": bool(dissolved),
+        "dissolved_at": at,
+        "revoked_share_ids": revoked_ids,
+        "invites_removed": invites_removed,
+        "members_removed": members_removed,
+        "audits_scrubbed": audits_scrubbed,
+        "account_deleted": False,
+        "effective": "immediate",
+        "note": (
+            "가족 그룹을 해체했어요. 공유와 초대 링크는 바로 닫혔고, 계정은 그대로 남아요. "
+            "이미 본 내용은 되돌릴 수 없어요."
+        ),
+    }
+
+
 # ---------------------------------------------------------------- 공유
 
 
@@ -1103,6 +1201,43 @@ def _actor_label(reg, family_id: str, principal: str | None) -> tuple[str | None
     return None, "구성원"
 
 
+def purge_expired_audits(
+    reg, *, as_of: datetime | None = None, retention_days: int = AUDIT_RETENTION_DAYS
+) -> dict[str, Any]:
+    """보관 기간이 지난 가족 감사 로그를 지운다 (S-10).
+
+    - 기준 시각에서 ``retention_days``(기본 1년)보다 오래된 ``at`` 기록을 저장소에서 삭제한다.
+    - ``at``을 읽을 수 없는 기록은 지우지 않고 ``undated``로 센다(근거 없이 지우지 않음).
+    """
+    days = int(retention_days)
+    if days < 1:
+        raise ValueError("retention_days는 1 이상이어야 해요")
+    reference = (as_of or now()).astimezone(KST)
+    cutoff = reference - timedelta(days=days)
+    examined = 0
+    purged = 0
+    undated = 0
+    for audit in reg.list(COLLECTION_AUDIT):
+        examined += 1
+        at = _parse_dt(audit.get("at"))
+        if at is None:
+            undated += 1
+            continue
+        if at >= cutoff:
+            continue
+        audit_id = str(audit.get("audit_id") or "")
+        if audit_id and reg.delete(COLLECTION_AUDIT, audit_id):
+            purged += 1
+    return {
+        "examined": examined,
+        "purged": purged,
+        "undated": undated,
+        "retention_days": days,
+        "cutoff": cutoff.isoformat(),
+        "as_of": reference.isoformat(),
+    }
+
+
 def list_audit(reg, family_id: str, *, principal: str, action: str | None = None) -> dict[str, Any]:
     _group, me = _require_member(reg, family_id, principal)
     rows = sorted(
@@ -1317,8 +1452,10 @@ def purge_principal(reg, *, principal: str) -> dict[str, Any]:
 
 __all__ = [
     "ACTION_ACCESS_REVOKED",
+    "ACTION_GROUP_DISSOLVED",
     "ALLOWED_SCOPES",
     "ANONYMIZED_PRINCIPAL",
+    "AUDIT_RETENTION_DAYS",
     "DEFAULT_SCOPES",
     "FamilyError",
     "INVITE_TTL_DAYS",
@@ -1329,6 +1466,7 @@ __all__ = [
     "create_group",
     "create_invite",
     "create_share",
+    "dissolve_group",
     "family_overview",
     "get_shared_pass",
     "group_overview",
@@ -1336,6 +1474,7 @@ __all__ = [
     "list_groups",
     "list_invites",
     "list_shares",
+    "purge_expired_audits",
     "purge_principal",
     "record_usage_via_share",
     "remove_member",

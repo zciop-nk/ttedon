@@ -62,6 +62,21 @@ cd /opt/ttedon-src && sudo git fetch && sudo git checkout <SHA> && sudo ttedon u
 
 `sudo ttedon-keys`만으로는 새 코드가 반영되지 않아요. 새 버전은 위 마지막 줄처럼 올려요.
 
+### 프록시 신뢰 설정 (S-07)
+
+Caddy 뒤에서 세션 생성 한도·비회원 점검 한도를 **이용자 IP마다** 따로 세려면 서버 `/opt/ttedon/.env`에
+아래 값이 있어야 해요. `setup.sh`로 새로 만든 서버에는 이미 들어 있고, 그 전에 만든 서버는 직접 넣어요.
+
+```
+TRUSTED_PROXY_HOPS=1
+TRUSTED_PROXY_CIDRS=["172.30.0.0/24"]
+SESSION_CREATE_LIMIT=10
+```
+
+- `172.30.0.0/24`는 `compose.yml`의 기본 망 대역(`TTEDON_SUBNET`, 기본값 `172.30.0.0/24`)이에요. 대역을 바꾸면 `.env`의 `TRUSTED_PROXY_CIDRS`도 같은 값으로 바꿔요.
+- `Caddyfile`이 들어오는 `X-Forwarded-For`를 버리고 실제 연결 주소로 다시 채워요. 백엔드로 바로 접속하는 경로가 없으므로 다른 대역에서 온 요청은 헤더를 믿지 않아요.
+- 바꾼 뒤 `sudo ttedon up -d`로 다시 띄워요(망 설정이 바뀌어 컨테이너를 다시 만들어요).
+
 **서버를 중지하지 마세요.** 중지했다가 켜면 IP가 바뀌어서 주소와 Vercel 설정을 다시 맞춰야 해요. 재부팅은 괜찮아요.
 DB 자동 백업 스크립트와 런북은 [`BACKUP_RUNBOOK.md`](BACKUP_RUNBOOK.md)에 있어요. 서버에 타이머·cron을 설치하기 전까지는 자동 백업이 없고, 서버를 지우면 데이터도 사라져요.
 

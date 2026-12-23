@@ -54,6 +54,7 @@ from app.auth import make_kakao_provider, make_provider
 from app.award import api as award_api
 from app.billing.store import BillingRegistry
 from app.bizstatus import get_provider as make_status_provider
+from app.check import service as check_service
 from app.check.limiter import CheckAnalyzeRateLimiter
 from app.check.store import CheckRegistry, GuestCheckCache
 from app.config import get_settings
@@ -135,6 +136,10 @@ app.state.check_registry = CheckRegistry(_pool)
 # 비회원 점검 임시 캐시(TTL) — DATABASE_URL이 있으면 PostgreSQL 공유 테이블(다중 워커·재시작 일관),
 # 없으면 프로세스 메모리
 app.state.guest_check_cache = GuestCheckCache(ttl_s=int(settings.guest_check_ttl_s), pool=_pool)
+# 비회원 점검이 만료돼 지워지면 그 점검의 공유 링크도 같이 파기한다 (S-16)
+app.state.guest_check_cache.on_expired = lambda check_ids: check_service.purge_owned_shares(
+    app.state.check_registry, check_ids=check_ids
+)
 # 비회원 점검(/api/check/analyze) 남용 방지 레이트리밋 — 세션/IP당 분당·시간당 결정형.
 # DATABASE_URL이 있으면 PostgreSQL 공유 테이블로 다중 워커 한도를 일관되게 센다
 app.state.check_analyze_limiter = CheckAnalyzeRateLimiter(pool=_pool)
@@ -149,10 +154,13 @@ app.state.family_registry = FamilyRegistry(_pool)
 app.state.billing_registry = BillingRegistry(_pool)
 # 고객 문의·신고 접수(B17) 저장소 — 세션과 별도의 공용 저장소
 app.state.support_registry = SupportRegistry(_pool)
-# 게스트 세션이 만료되면 그 게스트의 문의·신고는 식별자와 내용을, 차용 공유 링크는 통째로 지운다
+# 게스트 세션이 만료되면 문의·신고는 식별자와 내용을, 차용·점검 공유 링크는 통째로 지운다
 app.state.sessions.on_guest_expired = expired_hooks(
     partial(support_service.anonymize_sessions, app.state.support_registry),
     lambda session_ids: app.state.share_registry.delete_owned(session_ids=session_ids),
+    lambda session_ids: check_service.purge_owned_shares(
+        app.state.check_registry, session_ids=session_ids
+    ),
 )
 # 장터 매물·신청·대화·협의·인계 — 두 사용자가 함께 보는 공용 저장소
 app.state.market_registry = MarketRegistry(_pool)
