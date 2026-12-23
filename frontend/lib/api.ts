@@ -115,6 +115,8 @@ export type LoanArtifact = { artifact_id: string; case_id: string; kind: string;
 export type LoanView = { loan: Loan; balance: number | null; repayment_snapshot: { version: number; hash: string };
   preference: { reminder: "d3" | "d0" | "off" | null; tone: string | null; goal?: "deadline_matters" | "flexible" | null; version: number }; cases?: LoanCase[];
   deadline_declined?: boolean; case?: LoanCase;
+  /** 이자 총액과 남은 이자. 아직 정하지 않았으면 null이에요. */
+  interest_total?: number | null; interest_remaining?: number | null;
   repayment_progress?: { principal: number | null; confirmed_received_amount: number; confirmed_principal_paid: number; pending_amount: number; balance: number | null; progress_pct: number | null; next_check_on: string | null } };
 export type Profile = { display_name: string | null; profile_version: number };
 export const v15 = {
@@ -131,6 +133,8 @@ export const v15 = {
   // 분할 상환 미리보기·저장된 계획(F05-03)
   installmentPlanPreview: (body: { principal: number; due_on: string; interest_kind: "none_explicit" | "agreed" | "unknown"; interest_basis?: string; annual_rate_pct?: number | null; installment_count: number }) =>
     request<LoanInstallmentPlan>("/api/loans/installment-plan", { method: "POST", body: JSON.stringify(body) }),
+  setInterestTotal: (id: string, amount: number, expected_terms_version: number) =>
+    request<LoanView>(`/api/loans/${encodeURIComponent(id)}/interest-total`, { method: "PUT", body: JSON.stringify({ amount, expected_terms_version }) }),
   loanInstallmentPlan: (id: string, signal?: AbortSignal) =>
     request<LoanInstallmentPlan>(`/api/loans/${encodeURIComponent(id)}/installment-plan`, { signal }),
   repay: (id: string, body: { amount: number; on: string; evidence_ref: string; principal_applied?: number; interest_applied?: number; installment_no?: number }) =>

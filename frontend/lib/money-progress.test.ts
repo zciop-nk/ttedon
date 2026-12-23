@@ -35,3 +35,8 @@ test("서버가 준 progress_pct를 그대로 쓰고, 없으면 0%로 채우지 
   const none = refundProgress(refund({ progress_pct: null }));
   assert.equal(ratioOf(none), null); assert.match(progressText(none), /아직 받은 기록이 없어요/);
 });
+test("차용: 원금을 다 받아도 이자가 남았거나 모르면 양쪽 확인 단계가 아님", () => {
+  const agreed = (interest_remaining?: number | null) => ({ ...loan({ interest: { kind: "agreed", annual_rate_pct: 5, basis_ref: "차용증" } }, 0), interest_remaining }) as LoanView;
+  for (const left of [undefined, null, 5000]) assert.equal(loanProgress(agreed(left)).state, "partial");
+  assert.equal(loanProgress(agreed(0)).state, "checking");
+});

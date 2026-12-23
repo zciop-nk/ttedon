@@ -54,6 +54,11 @@ class TermsIn(_In):
     funded: bool | None = None
 
 
+class InterestTotalIn(_In):
+    expected_terms_version: int
+    amount: int = Field(ge=0, le=1_000_000_000_000)
+
+
 class InstallmentPlanIn(_In):
     """저장 전 분할 상환 미리보기. 저장은 하지 않는다."""
 
@@ -233,6 +238,12 @@ def create_loan(body: LoanIn, store: Store):
 def preview_installment_plan(body: InstallmentPlanIn):
     """저장 전 분할 상환 계획 미리보기 (F05-03). 이자·원금 배분을 결정형 규칙으로 계산한다."""
     return _run(svc.preview_installment_plan, body.model_dump())
+
+
+@router.put("/loans/{loan_id}/interest-total")
+def set_interest_total(loan_id: str, body: InterestTotalIn, store: Store):
+    """둘이 정한 이자 총액. 한 번에 갚는 약속은 이 값이 있어야 완료할 수 있다 (F05-03)."""
+    return _run(svc.set_interest_total, store, loan_id, body.amount, body.expected_terms_version)
 
 
 @router.get("/loans/{loan_id}/installment-plan")

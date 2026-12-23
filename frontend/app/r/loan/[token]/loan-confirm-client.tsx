@@ -69,7 +69,9 @@ export function LoanConfirmClient({ token }: { token: string }) {
     </header>
     <section className="v2-ledger v2-ledger--plain v2-mt16" aria-label="약속 내용"><div className="v2-ledger__body">
       {row(borrowed ? "빌린 돈" : "빌려준 돈", won(loan.principal))}
-      {row(borrowed ? "아직 갚을 돈" : "아직 받을 돈", won(loan.balance))}
+      {row(`아직 ${borrowed ? "갚을" : "받을"} ${loan.interest_kind === "agreed" ? "원금" : "돈"}`, won(loan.balance))}
+      {loan.interest_kind === "agreed" && row("이자 모두", loan.interest_total == null ? "아직 안 정함" : won(loan.interest_total))}
+      {loan.interest_kind === "agreed" && loan.interest_remaining != null && row("남은 이자", won(loan.interest_remaining))}
       {row("갚기로 한 날", loan.due_on ? formatDateKo(loan.due_on) : "확인 필요")}</div>
     </section>
 

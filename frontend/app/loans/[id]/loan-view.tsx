@@ -8,6 +8,7 @@ import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { LoanGoal } from "@/components/loan-goal";
 import { LoanInstallment } from "@/components/loan-installment";
+import { LoanInterestTotal } from "@/components/loan-interest-total";
 import { LoanRelation } from "@/components/loan-relation";
 import { LoanShare } from "@/components/loan-share";
 import { LoanTalk } from "@/components/loan-talk";
@@ -26,7 +27,7 @@ import { TONES } from "@/lib/settings";
 import { josa } from "@/lib/today";
 
 const REMIND = { d3: "3일 전", d0: "당일", off: "끔" } as const;
-const INTEREST: Record<string, string> = { none_explicit: "무이자로 약속", agreed: "이자 약속 있음", unknown: "확인 필요" };
+const INTEREST: Record<string, string> = { none_explicit: "무이자로 약속", unknown: "확인 필요" };
 const kst = () => new Date().toLocaleDateString("sv-SE", { timeZone: "Asia/Seoul" });
 type FormState = { amount: string; on: string; evidence: string; principalPart: string; interestPart: string; installmentNo: number | null };
 const emptyForm = (on: string): FormState => ({ amount: "", on, evidence: "", principalPart: "", interestPart: "", installmentNo: null });
@@ -90,10 +91,13 @@ export function LoanDetail({ id }: { id: string }) {
   const split = agreed || form.installmentNo != null;
   const principalReduction = split ? pAmt : L.interest.kind === "none_explicit" ? amount : 0;
   const problem = agreed
-    ? !form.principalPart ? (form.interestPart ? "원금을 적어 주세요." : "") : form.interestPart === "" ? "이자를 적어 주세요. 없으면 0을 넓어 주세요." : amount <= 0 ? "금액을 적어 주세요." : v.balance != null && pAmt > v.balance ? `남은 원금 ${won(v.balance)}보다 많아요.` : ""
+    ? !form.principalPart ? (form.interestPart ? "원금을 적어 주세요." : "") : form.interestPart === "" ? "이자를 적어 주세요. 없으면 0을 넣어 주세요." : amount <= 0 ? "금액을 적어 주세요." : v.balance != null && pAmt > v.balance ? `남은 원금 ${won(v.balance)}보다 많아요.` : ""
     : !form.amount ? "" : !amount ? "금액을 적어 주세요." : v.balance != null && amount > v.balance ? `남은 금액 ${won(v.balance)}보다 많아요.` : "";
-  const valid = amount > 0 && !problem && !!form.evidence.trim() && !!form.on && form.on <= today;
+  const interestOver = agreed && v.interest_remaining != null && iAmt > v.interest_remaining ? `남은 이자 ${won(v.interest_remaining)}보다 많아요. 이자 총액이 달라졌으면 먼저 고쳐 주세요.` : "";
   const live = L.repayments.filter((r) => r.status !== "reversed"), reversed = L.repayments.length - live.length;
+  // 증빙 이름이 똑같은 기록이 둘이면 서버가 같은 입금인지 가릴 수 없어 완료를 막아요. 적을 때 미리 알려요.
+  const sameEvidence = live.some((r) => r.evidence_ref === form.evidence.trim());
+  const valid = amount > 0 && !problem && !interestOver && !!form.evidence.trim() && !sameEvidence && !!form.on && form.on <= today;
   const wait = p.state === "checking";
   // 내 확인과 상대가 링크로 한 확인을 나눠 봐요. 링크 답을 아직 모르면 누구 차례인지 정하지 않아요.
   const who = whoConfirmed(v.cases, shares ?? [], v.repayment_snapshot.version);
@@ -142,19 +146,19 @@ export function LoanDetail({ id }: { id: string }) {
         : <Button className="sj-btn--block" disabled={!valid} onClick={() => { setError(""); setSheet("review"); }}>검토하고 저장</Button>}>
       <div className="td">{sheet === "review" ? <>
         <Kv k={lent ? "받은 금액" : "갚은 금액"} v={won(amount)} />{split && <><Kv k="원금" v={won(pAmt)} /><Kv k="이자" v={won(iAmt)} /></>}{form.installmentNo != null && <Kv k="회차" v={`${form.installmentNo}회차`} />}<Kv k={lent ? "받은 날" : "갚은 날"} v={form.on && formatDate(form.on)} /><Kv k="증빙 위치" v={form.evidence} />
-        <Kv k="저장하면 남는 돈" v={v.balance != null ? won(Math.max(v.balance - principalReduction, 0)) : "확인 필요"} /></> : <>
+        <Kv k={agreed ? "저장하면 남는 원금" : "저장하면 남는 돈"} v={v.balance != null ? won(Math.max(v.balance - principalReduction, 0)) : "확인 필요"} small={agreed ? (v.interest_remaining == null ? "이자 총액은 아직 안 정했어요" : `남는 이자 ${won(v.interest_remaining - iAmt)}`) : undefined} /></> : <>
         {agreed ? <>
           <AmountField id="rcv-p" label="원금" value={form.principalPart} onChange={(a) => setForm({ ...form, principalPart: a })} error={problem || undefined}
             help={<>남은 원금 {won(v.balance)} {!!v.balance && <button type="button" className="link" onClick={() => setForm({ ...form, principalPart: v.balance!.toLocaleString("ko-KR") })}>전부 넣기</button>}</>} />
-          <AmountField id="rcv-i" className="mt-8" label="이자" value={form.interestPart} onChange={(a) => setForm({ ...form, interestPart: a })}
-            help={<>이자를 따로 정하지 않았으면 0을 넣어 주세요. 합계 <b>{won(amount)}</b></>} />
+          <AmountField id="rcv-i" className="mt-8" label="이자" value={form.interestPart} onChange={(a) => setForm({ ...form, interestPart: a })} error={interestOver || undefined}
+            help={<>{v.interest_remaining == null ? "받은 이자가 없으면 0을 넣어 주세요." : `남은 이자 ${won(v.interest_remaining)}. 없으면 0을 넣어 주세요.`} 합계 <b>{won(amount)}</b></>} />
           {form.installmentNo != null && <p className="cap mt-8">{form.installmentNo}회차로 기록해요.</p>}
         </> : form.installmentNo != null ? <p className="sub">{form.installmentNo}회차 금액 <b>{won(amount)}</b>{form.installmentNo != null && <button type="button" className="link" onClick={() => setForm({ ...emptyForm(form.on || kst()), on: form.on || kst() })}>회차 지정 해제</button>}</p> : <AmountField id="rcv" label={lent ? "받은 금액" : "갚은 금액"} value={form.amount} onChange={(a) => setForm({ ...form, amount: a })} error={problem || undefined}
           help={<>남은 금액 {won(v.balance)} {!!v.balance && <button type="button" className="link" onClick={() => setForm({ ...form, amount: v.balance!.toLocaleString("ko-KR") })}>전부 넣기</button>}</>} />}
         {!agreed && form.installmentNo != null && <p className="cap mt-8">{form.installmentNo}회차로 기록해요.</p>}
         <DateField id="rcvon" className="mt-8" label={lent ? "받은 날" : "갚은 날"} value={form.on} max={today} onChange={(d) => setForm({ ...form, on: d })} />
         <div className="field mt-16"><label htmlFor="ev">증빙 위치</label><input id="ev" className="inp" value={form.evidence} placeholder="예: 은행 앱 이체 내역 1/10" maxLength={200} onChange={(e) => setForm({ ...form, evidence: e.target.value })} />
-          <p className="help">어디서 확인할 수 있는지만 적어 주세요. 계좌번호는 적지 않아도 돼요.</p></div></>}
+          {sameEvidence ? <p className="td-err mt-4" role="alert">같은 이름의 증빙이 이미 있어요. 날짜를 붙여 구분해 주세요.</p> : <p className="help">어디서 확인할 수 있는지만 적어 주세요. 계좌번호는 적지 않아도 돼요.</p>}</div></>}
         {err}</div>
     </Sheet>
     <Sheet open={sheet === "revoke"} title="이 기록을 취소할까요?" onClose={() => { if (!busy) setSheet(null); }}
@@ -176,19 +180,20 @@ export function LoanDetail({ id }: { id: string }) {
 
   return shell(<>
     <div className="mt-8"><Chip tone={wait ? "amber" : d != null && d <= 7 ? "coral" : "forest"}>{wait ? "양쪽 확인 전" : d != null && d < 0 ? "예정일 지남" : p.state === "partial" ? `일부 ${got}` : "약속한 날 전"}</Chip></div>
-    <div className="mt-12"><MoneyProgress p={p} label={lent ? "아직 받을 돈" : "아직 갚을 돈"} got={got} base="원금" /></div>
+    <div className="mt-12"><MoneyProgress p={p} label={`아직 ${lent ? "받을" : "갚을"} ${agreed ? "원금" : "돈"}`} got={got} base="원금" /></div>
     {msg && <p className="guard mt-16" role="status">{msg}</p>}
     {balanceNote && <p className="sub mt-8" role="status">남은 금액을 다시 계산했어요. {balanceNote}</p>}
     {!sheet && err}
     {wait && <section className="today" aria-label="양쪽 확인"><h3 style={{ marginTop: 0 }}>양쪽이 확인하면 끝나요.</h3>
-      <p>{unknown ? (sharesFailed ? "상대가 링크로 답했는지 불러오지 못했어요. 아래 ‘상대에게 확인받기’에서 다시 불러와 주세요." : "상대의 답을 확인하고 있어요.") : theirs ? `${josa(L.counterparty_ref, "이", "가")} 링크에서 맞다고 확인했어요. 내 확인만 남았어요.` : mine ? `내 확인은 끝났어요. ${josa(L.counterparty_ref, "이", "가")} 맞다고 하면 눌러 주세요. 상대 확인도 내가 전해 들은 내용으로 기록돼요.` : `${won(L.principal)}을 모두 ${lent ? "받은" : "갚은"} 게 맞는지 먼저 확인해 주세요.`}</p></section>}
+      <p>{unknown ? (sharesFailed ? "상대가 링크로 답했는지 불러오지 못했어요. 아래 ‘상대에게 확인받기’에서 다시 불러와 주세요." : "상대의 답을 확인하고 있어요.") : theirs ? `${josa(L.counterparty_ref, "이", "가")} 링크에서 맞다고 확인했어요. 내 확인만 남았어요.` : mine ? `내 확인은 끝났어요. ${josa(L.counterparty_ref, "이", "가")} 맞다고 하면 눌러 주세요. 상대 확인도 내가 전해 들은 내용으로 기록돼요.` : `${agreed && v.interest_total ? `원금 ${won(L.principal)}과 이자 ${won(v.interest_total)}` : won(L.principal)}을 모두 ${lent ? "받은" : "갚은"} 게 맞는지 먼저 확인해 주세요.`}</p></section>}
     <div className="mt-16">
       <Kv k="갚기로 한 날" v={L.due_on ? `${formatDate(L.due_on)} · ${dLabel(d)}` : "확인 필요"} />
-      <Kv k="이자" v={INTEREST[L.interest.kind] ?? "확인 필요"} small={L.interest.basis_ref ?? undefined} />
+      <Kv k="이자" v={agreed ? `연 ${L.interest.annual_rate_pct}%` : INTEREST[L.interest.kind] ?? "확인 필요"} small={[agreed && v.interest_remaining != null ? `남은 이자 ${won(v.interest_remaining)}` : "", L.interest.basis_ref].filter(Boolean).join(" · ") || undefined} />
       <Kv k="알림" v={v.preference.reminder ? REMIND[v.preference.reminder] : "아직 안 정함"} />
     </div>
     {records}
-    <LoanInstallment loan={L} onPick={pickRow} />
+    <div className="mt-16"><LoanInstallment loan={L} onPick={pickRow} />
+      {agreed && L.status === "active" && <LoanInterestTotal key={L.terms_version} v={v} onSaved={() => { setError(""); setMsg("이자 총액을 저장했어요."); setReload((n) => n + 1); }} />}</div>
     {settings}{history}{sheets}
   </>, wait ? <button type="button" className="btn pri" disabled={busy || unknown} onClick={() => run(() => v15.confirmLoan(L.loan_id, mine ? "counterparty" : "owner", v.repayment_snapshot), mine || theirs ? "양쪽 확인이 끝났어요." : "내 확인을 기록했어요. 상대 확인이 남았어요.")}>{busy ? "기록 중…" : mine ? "상대도 맞다고 했어요" : "네, 맞아요"}</button>
     : L.status === "active" ? <button type="button" className="btn pri" onClick={openInput}>{lent ? "받은 돈 기록하기" : "갚은 돈 기록하기"}</button> : undefined);
