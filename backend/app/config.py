@@ -197,10 +197,27 @@ class Settings(BaseSettings):
     # 기본값은 해커톤·데모 규모. 늘리는 건 PM 승인 사항 (유료 사용 확대)
     service_daily_llm_calls: int = Field(default=2000, ge=0)
     service_daily_llm_tokens: int = Field(default=2_000_000, ge=0)
+    service_daily_llm_cost_usd: float = Field(default=2.0, ge=0)
     service_daily_voice_calls: int = Field(default=500, ge=0)
     # 유료 Vision OCR·임베딩 호출의 서비스 전체 하루 한도 (0=끔)
     service_daily_ocr_calls: int = Field(default=200, ge=0)
     service_daily_embedding_calls: int = Field(default=2000, ge=0)
+    # 서비스 전체 월간(KST) 한도 — 같은 항목, 0이면 끔 (DATABASE_URL이 있으면 공유 테이블에 누적)
+    service_monthly_llm_calls: int = Field(default=20000, ge=0)
+    service_monthly_llm_tokens: int = Field(default=20_000_000, ge=0)
+    service_monthly_llm_cost_usd: float = Field(default=25.0, ge=0)
+    service_monthly_voice_calls: int = Field(default=5000, ge=0)
+    service_monthly_ocr_calls: int = Field(default=2000, ge=0)
+    service_monthly_embedding_calls: int = Field(default=20_000, ge=0)
+    # 사용자별(계정·게스트 세션) LLM 하루·월간 한도 — 호출 수·토큰·추정 비용, 0이면 그 항목은 끔
+    user_daily_llm_calls: int = Field(default=200, ge=0)
+    user_daily_llm_tokens: int = Field(default=200_000, ge=0)
+    user_daily_llm_cost_usd: float = Field(default=1.0, ge=0)
+    user_monthly_llm_calls: int = Field(default=2000, ge=0)
+    user_monthly_llm_tokens: int = Field(default=2_000_000, ge=0)
+    user_monthly_llm_cost_usd: float = Field(default=10.0, ge=0)
+    # LLM 토큰 추정 단가(USD / 100만 토큰) — 추정 비용 한도 계산에만 쓰는 가설 단가
+    llm_cost_usd_per_mtok: float = Field(default=0.6, ge=0)
     # 새 세션에 데모 이용권(pass-a~d)을 자동으로 넣을지. 기존 테스트 호환을 위해 기본 true.
     # PRODUCTION_MODE=true이거나 false이면 새 세션에 데모 시드를 넣지 않는다
     seed_demo_fixtures: bool = True

@@ -22,6 +22,7 @@ from app.usage.service_budget import (
     SERVICE_BUDGET,
     USAGE_KINDS,
     _day_key,
+    budget_subject,
     user_usage,
 )
 
@@ -74,9 +75,13 @@ def usage_summary(
         "scope": "admin" if is_admin else "self",
         "service": {
             "day": service.get("day"),
+            "month": service.get("month"),
             "used": service.get("used") or {},
             "limits": service.get("limits") or {},
-            "note": "서비스 전체 하루 한도(프로세스 기준). 사용자별 카운터와 따로 집계예요",
+            "month_used": service.get("month_used") or {},
+            "monthly_limits": service.get("monthly_limits") or {},
+            "backend": service.get("backend"),
+            "note": "서비스 전체 하루·월간 한도(공유 저장소 기준). 사용자별 카운터와 따로 집계예요",
         },
         "separation_note": "서비스 전체 한도와 내 사용량은 합치지 않아요",
     }
@@ -88,6 +93,12 @@ def usage_summary(
             **self_usage,
             "kind": "account" if user is not None else "guest",
             "user_id": user.user_id if user is not None else None,
+            "llm_budget": SERVICE_BUDGET.user_snapshot(
+                budget_subject(
+                    user_id=user.user_id if user is not None else None,
+                    session_id=request.cookies.get(COOKIE),
+                )
+            ),
         }
     else:
         out["user"] = None

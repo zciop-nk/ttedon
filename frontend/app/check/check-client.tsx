@@ -9,8 +9,9 @@ import Link from "next/link";
 import { useRef, useState, type FormEvent } from "react";
 import { DisclaimerLine, LedgerCard, SignalBadge, V2Shell } from "@/components/v2";
 import { CheckItemBlock } from "@/components/v2/CheckItemBlock";
+import { CheckoutDraft } from "./checkout-draft";
 import { describeV2Error, v2Api, type CheckView, type ShareLink, type V2ErrorInfo } from "@/lib/v2-api";
-import { formatDateKo, formatKrw } from "@/lib/v2-format";
+import { formatDateKo } from "@/lib/v2-format";
 
 const MAX_CHARS = 50_000;
 type Phase = "idle" | "analyzing" | "done";
@@ -296,21 +297,11 @@ export function CheckClient() {
           </div>
 
           {!view.paid && (
-            <section className="v2-notice v2-notice--info v2-mt12" aria-label="잠금 해제 안내">
-              <b>
-                {view.unlock.payment_connected
-                  ? `${formatKrw(view.unlock.price_krw)}에 전체 결과 열기`
-                  : "전체 결과 열기 · 아직 결제를 받지 않아요"}
-              </b>
-              <span>
-                {view.unlock.payment_connected
-                  ? "결제 화면에서 잠금을 해제할 수 있어요."
-                  : "아직 결제를 받지 않아요. 준비가 끝나면 잠금을 풀 수 있어요."}
-              </span>
-              <span className="v2-micro">
-                지금은 잠금 해제를 처리하지 않으니 돈이 빠지지 않아요. 잠긴 항목 {view.locked_count}건은 열리지 않았어요.
-              </span>
-            </section>
+            <CheckoutDraft
+              paymentConnected={view.unlock.payment_connected}
+              priceKrw={view.unlock.price_krw}
+              lockedCount={view.locked_count}
+            />
           )}
 
           <section className="v2-sec" aria-labelledby="share-title">
