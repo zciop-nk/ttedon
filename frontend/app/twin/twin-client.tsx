@@ -5,6 +5,9 @@
  *   서로 다른 돈이라 하나로 합산하지 않는다(서버 no_combined_total=true를 그대로 따른다).
  * - 시뮬레이션: current_pace / reduced / pause × 30/90일 손실(만료 소멸 예상)과
  *   본전까지 필요한 주당 횟수, 대안(계속·휴회·양도·해지) 비교표.
+ * - 생활 변화 시나리오(F02-04): 이직·이사·부상·출산·출장·육아 등 1~5종을 동시에 골라
+ *   기준선(지금 속도) 대비 30일·60일·90일 손실을 다시 계산해 비교한다
+ *   (`E2-10-0045` 60일 시나리오 UI · `E2-09-0027` 90일 비교 UI).
  * - API 미연결·오류면 숫자를 지어내지 않고 오류 상태만 보여 준다.
  */
 import Link from "next/link";
@@ -14,6 +17,8 @@ import { SecHead, Sticker } from "@/components/td/v41";
 import {
   describeV2Error,
   v2Api,
+  type LifeScenarioComparison,
+  type LifeScenariosResult,
   type TwinHorizon,
   type TwinLoanItem,
   type TwinPassItem,
@@ -27,6 +32,14 @@ import {
   type TwinSummary,
   type V2ErrorInfo,
 } from "@/lib/v2-api";
+import {
+  LIFE_CHANGE_OPTIONS,
+  MAX_LIFE_CHANGES,
+  describeLifeDelta,
+  lifeOptionLabel,
+  previewCombinedFactor,
+  toggleLifeChange,
+} from "@/lib/life-scenario";
 import { dDayLabel, formatCount, formatDateKo, formatKrw, formatWeeklyUses } from "@/lib/v2-format";
 
 type SummaryState =
@@ -38,6 +51,12 @@ type SimState =
   | { kind: "idle" }
   | { kind: "loading" }
   | { kind: "ready"; result: TwinSimulateResult }
+  | { kind: "error"; error: V2ErrorInfo };
+
+type LifeState =
+  | { kind: "idle" }
+  | { kind: "loading" }
+  | { kind: "ready"; result: LifeScenariosResult }
   | { kind: "error"; error: V2ErrorInfo };
 
 const SCENARIO_META: { key: TwinScenarioName; label: string; hint: string }[] = [
@@ -72,8 +91,12 @@ export function TwinClient() {
   const [passId, setPassId] = useState("");
   const [weeklyInput, setWeeklyInput] = useState("");
   const [simState, setSimState] = useState<SimState>({ kind: "idle" });
+  const [lifeSelected, setLifeSelected] = useState<string[]>([]);
+  const [lifeState, setLifeState] = useState<LifeState>({ kind: "idle" });
+  const [lifeLimit, setLifeLimit] = useState(false);
   const [filter, setFilter] = useState<FilterKey>("all");
   const simAbort = useRef<AbortController | null>(null);
+  const lifeAbort = useRef<AbortController | null>(null);
   const passIdRef = useRef("");
 
   const simulate = useCallback((pid: string, weekly: string) => {
@@ -122,13 +145,18 @@ export function TwinClient() {
     return () => controller.abort();
   }, [attempt, simulate]);
 
-  useEffect(() => () => simAbort.current?.abort(), []);
+  useEffect(() => () => {
+    simAbort.current?.abort();
+    lifeAbort.current?.abort();
+  }, []);
 
   const passes = summaryState.kind === "ready" ? summaryState.summary.passes_remaining_value.items : [];
 
   function retrySummary() {
     setSummaryState({ kind: "loading" });
     setSimState({ kind: "idle" });
+    lifeAbort.current?.abort();
+    setLifeState({ kind: "idle" });
     setAttempt((n) => n + 1);
   }
 
@@ -137,11 +165,58 @@ export function TwinClient() {
     setWeeklyInput("");
     setPassId(next);
     simulate(next, "");
+    // 다른 이용권의 생활 변화 결과가 남지 않게 지운다.
+    lifeAbort.current?.abort();
+    setLifeState({ kind: "idle" });
   }
 
   function submitWeekly(e: FormEvent) {
     e.preventDefault();
     simulate(passId, weeklyInput);
+  }
+
+  function toggleLife(kind: string) {
+    const next = toggleLifeChange(lifeSelected, kind);
+    if (next.limitReached) {
+      setLifeLimit(true);
+      return;
+    }
+    setLifeLimit(false);
+    setLifeSelected(next.selected);
+    // 고른 변화가 바뀌면 예전 결과는 더 이상 이 선택의 답이 아니다.
+    lifeAbort.current?.abort();
+    setLifeState({ kind: "idle" });
+  }
+
+  function runLife() {
+    if (!passId || lifeSelected.length === 0) return;
+    const trimmed = weeklyInput.trim();
+    const parsed = trimmed === "" ? undefined : Number(trimmed);
+    if (parsed !== undefined && (!Number.isFinite(parsed) || parsed < 0)) {
+      setLifeState({ kind: "error", error: INVALID_WEEKLY });
+      return;
+    }
+    lifeAbort.current?.abort();
+    const controller = new AbortController();
+    lifeAbort.current = controller;
+    setLifeLimit(false);
+    setLifeState({ kind: "loading" });
+    v2Api
+      .lifeScenarios(
+        {
+          pass_id: passId,
+          changes: lifeSelected.map((kind) => ({ kind })),
+          ...(parsed !== undefined ? { current_weekly_uses: parsed } : {}),
+        },
+        { signal: controller.signal },
+      )
+      .then((result) => {
+        if (!controller.signal.aborted) setLifeState({ kind: "ready", result });
+      })
+      .catch((err) => {
+        if (controller.signal.aborted) return;
+        setLifeState({ kind: "error", error: describeV2Error(err) });
+      });
   }
 
   const summary = summaryState.kind === "ready" ? summaryState.summary : null;
@@ -309,6 +384,19 @@ export function TwinClient() {
               </>
             )}
           </section>
+
+          {passes.length > 0 && (
+            <LifeScenarioSection
+              sectionNum={String(shown.length + 2).padStart(2, "0")}
+              passId={passId}
+              selected={lifeSelected}
+              state={lifeState}
+              limitReached={lifeLimit}
+              weeklyInput={weeklyInput}
+              onToggle={toggleLife}
+              onSubmit={runLife}
+            />
+          )}
         </>;
       })()}
 
@@ -623,5 +711,250 @@ function SimulationView({ sim }: { sim: TwinPassSimulation }) {
         </div>
       </LedgerCard>
     </div>
+  );
+}
+
+/* ───────────────────────── 생활 변화 시나리오 (F02-04 · E2-10-0045 · E2-09-0027) ───────────────────────── */
+
+const factorText = (value: number) => String(Math.round(value * 10000) / 10000);
+
+function LifeScenarioSection({
+  sectionNum,
+  passId,
+  selected,
+  state,
+  limitReached,
+  weeklyInput,
+  onToggle,
+  onSubmit,
+}: {
+  sectionNum: string;
+  passId: string;
+  selected: string[];
+  state: LifeState;
+  limitReached: boolean;
+  weeklyInput: string;
+  onToggle: (kind: string) => void;
+  onSubmit: () => void;
+}) {
+  const loading = state.kind === "loading";
+  const trimmed = weeklyInput.trim();
+  const parsedWeekly = trimmed === "" ? undefined : Number(trimmed);
+  const weeklyInUse =
+    parsedWeekly !== undefined && Number.isFinite(parsedWeekly) && parsedWeekly >= 0 ? parsedWeekly : undefined;
+
+  return (
+    <section aria-labelledby="life-title" className="v41-life">
+      <SecHead num={sectionNum} title={<span id="life-title">생활 변화가 생기면?</span>} right="(예상)" />
+      <p className="v2-p v41-life-lead">
+        이직·이사·부상처럼 이용 일정이 바뀌는 일이 생긴다고 가정해요. 지금 속도와 비교해 30일·60일·90일 뒤 사라질 수 있는
+        금액을 다시 계산해요. 여러 개를 함께 고를 수 있어요.
+      </p>
+
+      <fieldset className="v41-life-field">
+        <legend className="v41-life-legend">
+          생길 수 있는 변화 고르기
+          <span>여러 개 선택 · 최대 {MAX_LIFE_CHANGES}개</span>
+        </legend>
+        <div className="v41-life-grid">
+          {LIFE_CHANGE_OPTIONS.map((option) => {
+            const on = selected.includes(option.kind);
+            return (
+              <button
+                key={option.kind}
+                type="button"
+                className="v41-life-opt"
+                aria-pressed={on}
+                onClick={() => onToggle(option.kind)}
+              >
+                <span className="v41-life-opt__label">{option.label}</span>
+                <span className="v41-life-opt__factor num">×{option.factor}</span>
+              </button>
+            );
+          })}
+        </div>
+      </fieldset>
+      <p className="v2-micro v41-life-why">
+        ×숫자는 “이렇게 바뀐다고 가정”한 주당 이용 횟수 계수예요. 고른 계수는 서로 곱해져요(예: 부상 ×0.3 + 육아 ×0.6 → ×0.18).
+      </p>
+
+      <div className="v41-life-picked" role="status" aria-live="polite">
+        {selected.length === 0 ? (
+          <span className="v41-life-picked__empty">아직 고른 생활 변화가 없어요. 하나 이상 골라 주세요.</span>
+        ) : (
+          <>
+            <b>{selected.length}가지 선택</b>
+            <span className="num">고른 계수 곱 ×{factorText(previewCombinedFactor(selected))}</span>
+            <span className="v41-life-picked__list">{selected.map((kind) => lifeOptionLabel(kind)).join(" · ")}</span>
+          </>
+        )}
+      </div>
+      {limitReached && (
+        <p className="v41-life-limit" role="alert">
+          생활 변화는 최대 {MAX_LIFE_CHANGES}개까지 고를 수 있어요. 하나를 빼고 다른 변화를 골라 주세요.
+        </p>
+      )}
+
+      <button
+        type="button"
+        className="v2-btn v41-life-go"
+        onClick={onSubmit}
+        disabled={selected.length === 0 || loading || !passId}
+      >
+        {loading
+          ? "비교하는 중…"
+          : selected.length === 0
+            ? "생활 변화를 먼저 골라 주세요"
+            : "이 변화로 30·60·90일 비교하기"}
+      </button>
+      <p className="v2-help v41-life-help">
+        {weeklyInUse !== undefined
+          ? `위 미리보기에서 입력한 주당 ${weeklyInUse}회를 지금 속도로 놓고 계산해요.`
+          : "주당 사용 횟수를 비워 두면 사용 기록·계약 경과일에서 계산한 지금 속도를 기준으로 삼아요."}
+      </p>
+
+      {loading && (
+        <p className="v2-p v41-life-wait" role="status" aria-live="polite">
+          생활 변화를 반영한 30일·60일·90일 손실을 다시 계산하고 있어요.
+        </p>
+      )}
+
+      {state.kind === "error" && (
+        <div className="v2-notice v2-mt12" role="alert">
+          <b>{state.error.title}</b>
+          <span>{state.error.detail}</span>
+          <div className="v2-row v2-mt8">
+            <button type="button" className="v2-btn v2-btn--outline v2-btn--sm" onClick={onSubmit}>
+              다시 시도
+            </button>
+          </div>
+        </div>
+      )}
+
+      {state.kind === "ready" && <LifeScenarioResult result={state.result} passId={passId} />}
+    </section>
+  );
+}
+
+const lifeWeeklyText = (value: number | null) => (value === null ? "모름" : `주 ${formatWeeklyUses(value)}`);
+
+function LifeScenarioResult({ result, passId }: { result: LifeScenariosResult; passId: string }) {
+  const sim = result.passes.find((p) => p.pass_id === passId) ?? result.passes[0];
+  if (!sim) {
+    return (
+      <div className="v2-notice v2-mt12" role="alert">
+        <b>계산 결과가 없어요</b>
+        <span>이 이용권의 생활 변화 시나리오를 받지 못했어요. 숫자를 지어내지 않았어요.</span>
+      </div>
+    );
+  }
+  const paceText = PACE_SOURCE_LABEL[sim.pace_source] ?? sim.pace_source;
+  return (
+    <div className="v41-life-result v2-mt12">
+      <header className="v41-life-rhead">
+        <p className="v41-life-kicker">생활 변화 시나리오 · (예상)</p>
+        <h3 className="v41-life-rtitle">{sim.product_name || "이용권"}</h3>
+        <p className="v41-life-rmeta">
+          <span>기준일 {formatDateKo(sim.as_of) || "미확인"}</span>
+          <span>{sim.expires_on ? `만료 ${formatDateKo(sim.expires_on)} (${dDayLabel(sim.days_left)})` : "만료일 미확인"}</span>
+          <span>
+            남은 {sim.remaining_sessions !== null ? `${formatCount(sim.remaining_sessions)}회` : "모름"}
+            {sim.total_sessions !== null ? ` / 총 ${formatCount(sim.total_sessions)}회` : ""}
+          </span>
+        </p>
+      </header>
+
+      <div className="v41-life-pace" role="group" aria-label="지금 속도와 생활 변화 후 주당 사용 횟수">
+        <div>
+          <span className="v41-life-pace__k">지금 속도</span>
+          <b className="num">{lifeWeeklyText(sim.baseline_weekly_uses)}</b>
+          <small>{paceText}</small>
+        </div>
+        <span className="v41-life-pace__arrow" aria-hidden="true">→</span>
+        <div>
+          <span className="v41-life-pace__k">생활 변화 후</span>
+          <b className="num">{lifeWeeklyText(sim.changes_weekly_uses)}</b>
+          <small className="num">×{factorText(result.combined_weekly_factor)}</small>
+        </div>
+      </div>
+      {sim.pace_basis && <p className="v2-micro">{sim.pace_basis}</p>}
+
+      <ul className="v41-life-applied" aria-label="적용한 생활 변화">
+        {result.changes.map((change) => (
+          <li key={change.kind}>
+            <b>{change.label}</b>
+            <span className="num"> ×{factorText(change.weekly_factor)}</span>
+            {change.why && <span className="v41-life-applied__why"> · {change.why}</span>}
+          </li>
+        ))}
+      </ul>
+
+      {sim.status !== "ok" ? (
+        <div className="v2-notice v2-mt12" role="status">
+          <b>계산할 수 없어요</b>
+          <span>{sim.message || "남은 횟수나 이용 속도를 알 수 없어 생활 변화 시나리오를 계산하지 않았어요."}</span>
+        </div>
+      ) : (
+        <>
+          <h4 className="v41-life-h4">30일·60일·90일 손실 비교 (예상)</h4>
+          <div className="v41-life-hgrid">
+            {sim.comparisons.map((comparison) => (
+              <LifeHorizonCard key={comparison.horizon_days} comparison={comparison} />
+            ))}
+          </div>
+        </>
+      )}
+
+      {result.note && <p className="v2-micro v41-life-note">· {result.note}</p>}
+      <p className="v2-micro v41-life-note">
+        · 30일·60일·90일 손실은 그 기간 안에 만료일이 올 때만 생겨요. 만료가 더 뒤라면 “만료 없음”으로 0원이에요.
+      </p>
+      <DisclaimerLine text="모든 금액은 남은 횟수를 회당 가격으로 단순 환산한 (예상) 값이에요. 실제 환불·양도 대금·청구액이 아니고, 이 계산은 이용권 1개 기준이라 다른 이용권·차용금과 합산하지 않아요." />
+    </div>
+  );
+}
+
+function LifeHorizonCard({ comparison }: { comparison: LifeScenarioComparison }) {
+  const delta = describeLifeDelta(comparison);
+  const baseline = comparison.baseline;
+  const changed = comparison.changed;
+  const label = `${comparison.horizon_days}일`;
+  const valueText = (h: TwinHorizon) => (h.unused_expiry_value_krw === null ? "계산할 수 없어요" : formatKrw(h.unused_expiry_value_krw));
+  const subText = (h: TwinHorizon) => {
+    if (h.expires_within_horizon === true && h.expiring_sessions !== null) {
+      return `만료 시 ${formatCount(h.expiring_sessions)}회 소멸 예상`;
+    }
+    if (h.expires_within_horizon === false) return `${label} 안 만료 없음`;
+    return "만료일 미확인";
+  };
+  return (
+    <article className="v41-life-hcard" data-direction={delta.tone} aria-label={`${label} 뒤 손실 비교`}>
+      <header className="v41-life-hhead">
+        <b className="num">{label} 뒤</b>
+        <span className="v41-life-delta">
+          {delta.headline}
+          {delta.sessions && <small className="num">소멸 예상 {delta.sessions}</small>}
+        </span>
+      </header>
+      <dl className="v41-life-rows">
+        <div>
+          <dt>지금 속도대로</dt>
+          <dd>
+            <b className="num">{valueText(baseline)}</b>
+            <small>{subText(baseline)}</small>
+          </dd>
+        </div>
+        <div>
+          <dt>생활 변화 후</dt>
+          <dd>
+            <b className="num">{valueText(changed)}</b>
+            <small>{subText(changed)}</small>
+          </dd>
+        </div>
+      </dl>
+      {(baseline.unused_expiry_value_krw === null || changed.unused_expiry_value_krw === null) && (
+        <p className="v41-life-hbasis">{changed.basis || baseline.basis}</p>
+      )}
+    </article>
   );
 }
