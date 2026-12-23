@@ -11,14 +11,14 @@ import { Failed, Loading } from "@/components/td/state";
 import { Lead } from "@/components/td/flow";
 import { Chip, SCENE } from "@/components/td/ui";
 import { Sticker } from "@/components/td/v41";
-import { describeV2Error, v2Api, type BillingPlans, type BillingSubscriptionList, type V2ErrorInfo } from "@/lib/v2-api";
+import { describeV2Error, v2Api, type BillingKeyReadiness, type BillingPlans, type BillingSubscriptionList, type V2ErrorInfo } from "@/lib/v2-api";
 import { formatKrw } from "@/lib/v2-format";
 import { formatDate } from "@/lib/copy";
 import { pickCurrentSubscription, subscriptionStatusLabel } from "@/lib/v41-screens";
 
 type Load =
   | { kind: "loading" }
-  | { kind: "ready"; plans: BillingPlans; subs: BillingSubscriptionList }
+  | { kind: "ready"; plans: BillingPlans; subs: BillingSubscriptionList; billingKey: BillingKeyReadiness }
   | { kind: "error"; error: V2ErrorInfo };
 
 export function SubscriptionClient() {
@@ -27,8 +27,12 @@ export function SubscriptionClient() {
 
   useEffect(() => {
     const controller = new AbortController();
-    Promise.all([v2Api.getBillingPlans({ signal: controller.signal }), v2Api.listBillingSubscriptions({ signal: controller.signal })])
-      .then(([plans, subs]) => { if (!controller.signal.aborted) setState({ kind: "ready", plans, subs }); })
+    Promise.all([
+      v2Api.getBillingPlans({ signal: controller.signal }),
+      v2Api.listBillingSubscriptions({ signal: controller.signal }),
+      v2Api.getBillingKeyReadiness({ signal: controller.signal }),
+    ])
+      .then(([plans, subs, billingKey]) => { if (!controller.signal.aborted) setState({ kind: "ready", plans, subs, billingKey }); })
       .catch((err) => { if (!controller.signal.aborted) setState({ kind: "error", error: describeV2Error(err) }); });
     return () => controller.abort();
   }, [tick]);
@@ -38,7 +42,7 @@ export function SubscriptionClient() {
   if (state.kind === "loading") return shell(<Loading>구독 정보를 불러오고 있어요.</Loading>);
   if (state.kind === "error") return shell(<Failed message={`${state.error.title} ${state.error.detail}`.trim()} onRetry={() => { setState({ kind: "loading" }); setTick((n) => n + 1); }} />);
 
-  const { plans, subs } = state;
+  const { plans, subs, billingKey } = state;
   const current = pickCurrentSubscription(subs.subscriptions);
   const subPlans = plans.plans.filter((p) => p.kind === "subscription");
   const paymentReady = plans.real_pg_connected === true || plans.payment_gate?.payment_configured === true;
@@ -80,6 +84,23 @@ export function SubscriptionClient() {
         ))
       )}
       <p id="sub-pay-note" className="cap mt-8">요금은 가설 가격이에요. 실제 결제·해지는 결제가 연결되고 약관 검토가 끝난 뒤 열려요.</p>
+    </section>
+
+    <section aria-labelledby="sub-billing-key">
+      <h2 className="grp" id="sub-billing-key">정기 결제·자동 갱신</h2>
+      <div className="tgl">
+        <span className="t">
+          <b>빌링키 자동 갱신</b>
+          <span>{billingKey.payment_connected ? billingKey.lock_detail : `실제 결제(PG)가 연결되지 않아 자동 갱신을 켤 수 없어요${billingKey.missing_env.length > 0 ? ` (필요: ${billingKey.missing_env.join(", ")})` : ""}`}</span>
+        </span>
+        <Chip tone="line" sm>잠금</Chip>
+      </div>
+      <button type="button" className="btn sec sm mt-12" disabled aria-describedby="sub-billing-key-note">
+        {current ? "자동 갱신 켜기 (계약 전)" : "가족 구독 연결·자동 갱신 (계약 전)"}
+      </button>
+      <p id="sub-billing-key-note" className="cap mt-8">
+        {billingKey.note} 지금은 빌링키를 발급하지 않고 어떤 청구도 일어나지 않아요.
+      </p>
     </section>
 
     {subs.subscriptions.length > 0 && (

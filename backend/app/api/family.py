@@ -35,6 +35,8 @@ from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 
+from app.billing.providers import provider_readiness
+from app.config import get_settings
 from app.family import extensions as family_ext
 from app.family import service as family_service
 from app.family.service import FamilyError
@@ -554,12 +556,34 @@ def get_family_optimization(family_id: str, request: Request, as_of: date | None
 # ---------------------------------------------------------------- 가족 결제·이용 귀속 (F08-02)
 
 
+def _payment_gate() -> dict[str, Any]:
+    """가족 구독 연결 버튼 게이트에 쓰는 결제 연결 상태(읽기 전용)."""
+    settings = get_settings()
+    readiness = provider_readiness(settings)
+    return {
+        "payment_connected": bool(readiness["provider_configured"]),
+        "payment_test_mode": bool(getattr(settings, "payment_test_mode", False)),
+        "billing_provider": str(readiness["billing_provider"]),
+        "missing_env": list(readiness.get("missing_env") or []),
+    }
+
+
 @router.post("/family/groups/{family_id}/billing", status_code=201)
 @router.post("/family/groups/{family_id}/subscription")
 def attach_family_subscription(family_id: str, body: FamilyBillingIn, request: Request):
     principal, _sid = _who(request)
     if principal is None:
         return _err(401, "session_required", NO_SESSION)
+    gate = _payment_gate()
+    if not (gate["payment_connected"] or gate["payment_test_mode"]):
+        return _err(
+            503,
+            "payment_provider_not_configured",
+            "실제 결제(PG)가 연결되기 전에는 가족 구독을 연결할 수 없어요",
+            payment_connected=False,
+            billing_provider=gate["billing_provider"],
+            missing_env=gate["missing_env"],
+        )
     try:
         return family_ext.attach_family_billing(
             _registry(request),
@@ -577,12 +601,17 @@ def get_family_billing(family_id: str, request: Request):
     principal, _sid = _who(request)
     if principal is None:
         return _err(401, "session_required", NO_SESSION)
+    gate = _payment_gate()
     try:
         return family_ext.family_billing_summary(
             _registry(request),
             family_id,
             principal=principal,
             billing_reg=getattr(request.app.state, "billing_registry", None),
+            payment_connected=gate["payment_connected"],
+            payment_test_mode=gate["payment_test_mode"],
+            billing_provider=gate["billing_provider"],
+            missing_env=gate["missing_env"],
         )
     except FamilyError as e:
         return _fail(e)

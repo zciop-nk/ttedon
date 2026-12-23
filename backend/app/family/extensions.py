@@ -537,10 +537,72 @@ def attach_family_billing(
     return view
 
 
-def family_billing_summary(
-    reg, family_id: str, *, principal: str, billing_reg: Any = None
+def _connect_gate(
+    *,
+    me: dict[str, Any],
+    family_id: str,
+    sub_view: dict[str, Any] | None,
+    payment_connected: bool,
+    payment_test_mode: bool,
+    billing_provider: str,
+    missing_env: list[str],
 ) -> dict[str, Any]:
-    """가족 구독 귀속 + 구성원별 이용 귀속 요약."""
+    """F08-02 가족 구독 연결 버튼 게이트 — PG 미연결이면 잠그고 사유를 내려 준다."""
+    connected = bool(payment_connected)
+    test_mode = bool(payment_test_mode)
+    can_connect_now = connected or test_mode
+    if sub_view is not None:
+        code = "already_connected"
+        reason = "이미 가족 구독이 연결돼 있어요"
+        allowed = False
+    elif me.get("role") != "owner":
+        code = "owner_only"
+        reason = "가족 구독 연결은 가족 대표만 할 수 있어요"
+        allowed = False
+    elif not can_connect_now:
+        code = "payment_provider_not_configured"
+        reason = (
+            "실제 결제(PG)가 연결되기 전에는 가족 구독을 연결할 수 없어요. "
+            "지금은 연결해도 청구가 일어나지 않아요"
+        )
+        allowed = False
+    else:
+        code = "ready"
+        reason = (
+            "테스트 모드예요. 실제 청구 없이 가족 구독을 연결할 수 있어요"
+            if test_mode and not connected
+            else "가족 구독을 연결할 수 있어요"
+        )
+        allowed = True
+    return {
+        "allowed": allowed,
+        "payment_connected": connected,
+        "payment_test_mode": test_mode,
+        "billing_provider": billing_provider,
+        "missing_env": list(missing_env),
+        "reason_code": code,
+        "reason": reason,
+        "action": f"POST /api/family/groups/{family_id}/billing",
+        "note": (
+            "가족 구독은 가족 대표가 결제하고 구성원의 이용 기록은 그 구독에 귀속돼요"
+            if allowed
+            else "PG 계약 전에는 가족 구독 연결 버튼이 잠겨 있어요"
+        ),
+    }
+
+
+def family_billing_summary(
+    reg,
+    family_id: str,
+    *,
+    principal: str,
+    billing_reg: Any = None,
+    payment_connected: bool = False,
+    payment_test_mode: bool = False,
+    billing_provider: str = "none",
+    missing_env: list[str] | None = None,
+) -> dict[str, Any]:
+    """가족 구독 귀속 + 구성원별 이용 귀속 요약 + 연결 버튼 게이트(F08-02)."""
     _group, me = _require_member(reg, family_id, principal)
     members = _active_members(reg, family_id)
     billing = reg.get(COLLECTION_BILLING, family_id)
@@ -603,6 +665,15 @@ def family_billing_summary(
                 for s in reg.list_where(COLLECTION_SHARE, family_id=family_id)
                 if s.get("status") == STATUS_ACTIVE
             ]
+        ),
+        "connect_gate": _connect_gate(
+            me=me,
+            family_id=family_id,
+            sub_view=sub_view,
+            payment_connected=payment_connected,
+            payment_test_mode=payment_test_mode,
+            billing_provider=billing_provider,
+            missing_env=list(missing_env or []),
         ),
         "hypothesis": True,
         "real_payment": False,

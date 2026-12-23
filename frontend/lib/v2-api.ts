@@ -1127,6 +1127,128 @@ export type AdminAnalyticsOverview = {
   partners: AdminPartners;
 };
 
+/* ── B16 정산 대사 (관리자 전용) ── */
+
+export type ReconciliationClassification = "matched" | "amount_mismatch" | "internal_missing" | "pg_missing";
+export type ReconciliationSummary = {
+  settlement_row_count: number;
+  internal_paid_count: number;
+  matched_count: number;
+  amount_mismatch_count: number;
+  internal_missing_count: number;
+  pg_missing_count: number;
+  needs_review_count: number;
+  settlement_total_krw: number;
+  internal_total_krw: number;
+  matched_total_krw: number;
+  difference_krw: number;
+  unmatched_amount_difference_krw: number;
+};
+export type ReconciliationRow = {
+  payment_id: string;
+  pg_tx_id: string | null;
+  classification: ReconciliationClassification;
+  label: string;
+  settlement_amount_krw: number | null;
+  internal_amount_krw: number | null;
+  difference_krw: number | null;
+  internal_payment_id: string | null;
+  internal_status: string | null;
+  internal_refunded_krw: number;
+  internal_test_mode: boolean;
+  matched_by: string | null;
+  settled_at: string | null;
+  note: string | null;
+};
+export type ReconciliationRun = {
+  run_id: string;
+  batch_id: string;
+  executed_at: string;
+  summary: ReconciliationSummary;
+  counts: Record<ReconciliationClassification, number>;
+  rows: ReconciliationRow[];
+  notes: string[];
+  pg_api_called: boolean;
+  hypothesis: boolean;
+};
+export type SettlementBatchSummary = {
+  batch_id: string;
+  filename: string | null;
+  row_count: number;
+  total_krw: number;
+  uploaded_at: string | null;
+  uploaded_by: string | null;
+};
+export type SettlementUploadResult = SettlementBatchSummary & {
+  created: boolean;
+  duplicate: boolean;
+  note: string | null;
+};
+export type ReconciliationOverview = {
+  generated_at: string;
+  billing_provider: string;
+  payment_connected: boolean;
+  internal_paid_count: number;
+  internal_test_mode_count: number;
+  settlement_batch_count: number;
+  batches: SettlementBatchSummary[];
+  latest_run: ReconciliationRun | null;
+  hypothesis: boolean;
+  pg_api_called: boolean;
+  note: string | null;
+};
+
+/* ── B13 빌링키·자동 갱신 준비 상태 ── */
+
+export type BillingKeyReadiness = {
+  billing_provider: string;
+  payment_connected: boolean;
+  payment_test_mode: boolean;
+  billing_key_available: boolean;
+  auto_renew_available: boolean;
+  missing_env: string[];
+  lock_reason: string;
+  lock_detail: string;
+  skeleton_version: string;
+  external_call_performed: boolean;
+  note: string | null;
+};
+
+/* ── E12 전화 업무 동의 기록 ── */
+
+export type PhoneConsentAudit = {
+  event: string;
+  seq: number;
+  at?: string | null;
+  prev_hash?: string | null;
+  hash?: string | null;
+};
+export type PhoneConsent = {
+  consent_id: string;
+  seq: number;
+  purpose: string;
+  target_label: string | null;
+  summary: string;
+  consent_given: boolean;
+  consent_version: string;
+  recorded_at: string;
+  call_placed: boolean;
+  audit: PhoneConsentAudit;
+  note: string | null;
+  status: string;
+  revoked_at: string | null;
+  revocation_reason: string | null;
+};
+export type PhoneConsentList = {
+  count: number;
+  active_count: number;
+  revoked_count: number;
+  audit_chain_valid: boolean;
+  head_hash: string;
+  consents: PhoneConsent[];
+  note: string | null;
+};
+
 /* ── F11-06 음성 위임 확인 카드 저장 ── */
 
 export type DelegationConfirmResult = {
@@ -2440,6 +2562,171 @@ function parseAdminAnalyticsOverview(data: unknown): AdminAnalyticsOverview {
   };
 }
 
+const RECONCILIATION_CLASSIFICATIONS: ReconciliationClassification[] = ["matched", "amount_mismatch", "internal_missing", "pg_missing"];
+
+function parseReconciliationRow(v: unknown): ReconciliationRow {
+  if (!isObj(v) || typeof v.payment_id !== "string" || typeof v.classification !== "string") {
+    invalid("정산 대조 행");
+  }
+  if (!(RECONCILIATION_CLASSIFICATIONS as string[]).includes(v.classification)) invalid("정산 대조 분류");
+  const classification = v.classification as ReconciliationClassification;
+  return {
+    payment_id: v.payment_id,
+    pg_tx_id: optStr(v.pg_tx_id),
+    classification,
+    label: optStr(v.label) ?? classification,
+    settlement_amount_krw: optNum(v.settlement_amount_krw),
+    internal_amount_krw: optNum(v.internal_amount_krw),
+    difference_krw: optNum(v.difference_krw),
+    internal_payment_id: optStr(v.internal_payment_id),
+    internal_status: optStr(v.internal_status),
+    internal_refunded_krw: optNum(v.internal_refunded_krw) ?? 0,
+    internal_test_mode: v.internal_test_mode === true,
+    matched_by: optStr(v.matched_by),
+    settled_at: optStr(v.settled_at),
+    note: optStr(v.note),
+  };
+}
+
+function parseReconciliationSummary(v: unknown): ReconciliationSummary {
+  if (!isObj(v)) invalid("정산 대조 요약");
+  const n = (k: string) => optNum(v[k]) ?? 0;
+  return {
+    settlement_row_count: n("settlement_row_count"),
+    internal_paid_count: n("internal_paid_count"),
+    matched_count: n("matched_count"),
+    amount_mismatch_count: n("amount_mismatch_count"),
+    internal_missing_count: n("internal_missing_count"),
+    pg_missing_count: n("pg_missing_count"),
+    needs_review_count: n("needs_review_count"),
+    settlement_total_krw: n("settlement_total_krw"),
+    internal_total_krw: n("internal_total_krw"),
+    matched_total_krw: n("matched_total_krw"),
+    difference_krw: n("difference_krw"),
+    unmatched_amount_difference_krw: n("unmatched_amount_difference_krw"),
+  };
+}
+
+function parseReconciliationRun(data: unknown): ReconciliationRun {
+  if (!isObj(data) || typeof data.run_id !== "string" || typeof data.batch_id !== "string") {
+    invalid("정산 대조 결과");
+  }
+  const counts = isObj(data.counts) ? data.counts : {};
+  return {
+    run_id: data.run_id,
+    batch_id: data.batch_id,
+    executed_at: optStr(data.executed_at) ?? "",
+    summary: parseReconciliationSummary(data.summary),
+    counts: {
+      matched: optNum(counts.matched) ?? 0,
+      amount_mismatch: optNum(counts.amount_mismatch) ?? 0,
+      internal_missing: optNum(counts.internal_missing) ?? 0,
+      pg_missing: optNum(counts.pg_missing) ?? 0,
+    },
+    rows: Array.isArray(data.rows) ? data.rows.map(parseReconciliationRow) : [],
+    notes: Array.isArray(data.notes) ? data.notes.filter((x): x is string => typeof x === "string") : [],
+    pg_api_called: data.pg_api_called === true,
+    hypothesis: data.hypothesis === true,
+  };
+}
+
+function parseSettlementBatch(v: unknown): SettlementBatchSummary {
+  if (!isObj(v) || typeof v.batch_id !== "string") invalid("정산 배치");
+  return {
+    batch_id: v.batch_id,
+    filename: optStr(v.filename),
+    row_count: optNum(v.row_count) ?? 0,
+    total_krw: optNum(v.total_krw) ?? 0,
+    uploaded_at: optStr(v.uploaded_at),
+    uploaded_by: optStr(v.uploaded_by),
+  };
+}
+
+function parseSettlementUpload(data: unknown): SettlementUploadResult {
+  return {
+    ...parseSettlementBatch(data),
+    created: isObj(data) && data.created === true,
+    duplicate: isObj(data) && data.duplicate === true,
+    note: isObj(data) ? optStr(data.note) : null,
+  };
+}
+
+function parseReconciliationOverview(data: unknown): ReconciliationOverview {
+  if (!isObj(data) || !Array.isArray(data.batches)) invalid("정산 대사 요약");
+  return {
+    generated_at: optStr(data.generated_at) ?? "",
+    billing_provider: optStr(data.billing_provider) ?? "none",
+    payment_connected: data.payment_connected === true,
+    internal_paid_count: optNum(data.internal_paid_count) ?? 0,
+    internal_test_mode_count: optNum(data.internal_test_mode_count) ?? 0,
+    settlement_batch_count: optNum(data.settlement_batch_count) ?? data.batches.length,
+    batches: data.batches.map(parseSettlementBatch),
+    latest_run: isObj(data.latest_run) ? parseReconciliationRun(data.latest_run) : null,
+    hypothesis: data.hypothesis === true,
+    pg_api_called: data.pg_api_called === true,
+    note: optStr(data.note),
+  };
+}
+
+function parseBillingKeyReadiness(data: unknown): BillingKeyReadiness {
+  if (!isObj(data)) invalid("빌링키 준비 상태");
+  return {
+    billing_provider: optStr(data.billing_provider) ?? "none",
+    payment_connected: data.payment_connected === true,
+    payment_test_mode: data.payment_test_mode === true,
+    billing_key_available: data.billing_key_available === true,
+    auto_renew_available: data.auto_renew_available === true,
+    missing_env: Array.isArray(data.missing_env) ? data.missing_env.filter((x): x is string => typeof x === "string") : [],
+    lock_reason: optStr(data.lock_reason) ?? "",
+    lock_detail: optStr(data.lock_detail) ?? "",
+    skeleton_version: optStr(data.skeleton_version) ?? "",
+    external_call_performed: data.external_call_performed === true,
+    note: optStr(data.note),
+  };
+}
+
+function parsePhoneConsent(v: unknown): PhoneConsent {
+  if (!isObj(v) || typeof v.consent_id !== "string") invalid("전화 업무 동의");
+  const audit = isObj(v.audit) ? v.audit : {};
+  return {
+    consent_id: v.consent_id,
+    seq: optNum(v.seq) ?? 0,
+    purpose: optStr(v.purpose) ?? "",
+    target_label: optStr(v.target_label),
+    summary: optStr(v.summary) ?? "",
+    consent_given: v.consent_given === true,
+    consent_version: optStr(v.consent_version) ?? "",
+    recorded_at: optStr(v.recorded_at) ?? "",
+    call_placed: v.call_placed === true,
+    audit: {
+      event: optStr(audit.event) ?? "",
+      seq: optNum(audit.seq) ?? 0,
+      at: optStr(audit.at),
+      prev_hash: optStr(audit.prev_hash),
+      hash: optStr(audit.hash),
+    },
+    note: optStr(v.note),
+    status: optStr(v.status) ?? (typeof v.revoked_at === "string" ? "revoked" : "active"),
+    revoked_at: optStr(v.revoked_at),
+    revocation_reason: optStr(v.revocation_reason),
+  };
+}
+
+function parsePhoneConsentList(data: unknown): PhoneConsentList {
+  if (!isObj(data) || !Array.isArray(data.consents)) invalid("전화 업무 동의 목록");
+  const consents = data.consents.map(parsePhoneConsent);
+  const revoked = consents.filter((c) => c.revoked_at).length;
+  return {
+    count: optNum(data.count) ?? consents.length,
+    active_count: optNum(data.active_count) ?? consents.length - revoked,
+    revoked_count: optNum(data.revoked_count) ?? revoked,
+    audit_chain_valid: data.audit_chain_valid === true,
+    head_hash: optStr(data.head_hash) ?? "",
+    consents,
+    note: optStr(data.note),
+  };
+}
+
 function parseDelegationConfirm(data: unknown): DelegationConfirmResult {
   if (!isObj(data) || typeof data.confirmation_id !== "string" || typeof data.saved !== "boolean") {
     invalid("맡긴 일 저장 결과");
@@ -2864,6 +3151,40 @@ export function createV2Api(options: V2ClientOptions = {}) {
       request<AdminShareFunnel>("/api/admin/analytics/share-funnel", { adminToken }, parseAdminShareFunnel),
     adminAnalyticsExperiments: (adminToken: string) =>
       request<AdminExperiments>("/api/admin/analytics/experiments", { adminToken }, parseAdminExperiments),
+    /* B16 정산 대사 (관리자 전용) */
+    adminReconciliationOverview: (adminToken: string, opts: { signal?: AbortSignal } = {}) =>
+      request<ReconciliationOverview>("/api/admin/reconciliation", { adminToken, signal: opts.signal }, parseReconciliationOverview),
+    adminUploadSettlement: (adminToken: string, file: File) => {
+      const form = new FormData();
+      form.append("file", file);
+      return request<SettlementUploadResult>(
+        "/api/admin/reconciliation/settlements",
+        { method: "POST", adminToken, body: form },
+        parseSettlementUpload,
+      );
+    },
+    adminRunReconciliation: (adminToken: string, batchId?: string) =>
+      request<ReconciliationRun>(
+        "/api/admin/reconciliation/run",
+        { method: "POST", adminToken, body: batchId ? { batch_id: batchId } : {} },
+        parseReconciliationRun,
+      ),
+    /* E12 전화 업무 동의 기록 */
+    listPhoneConsents: (opts: { signal?: AbortSignal } = {}) =>
+      request<PhoneConsentList>("/api/phone-consents", { session: true, signal: opts.signal }, parsePhoneConsentList),
+    createPhoneConsent: (input: { purpose: string; summary: string; consent_given: boolean; target_label?: string | null }) =>
+      request<PhoneConsent>("/api/phone-consents", { method: "POST", session: true, body: input }, parsePhoneConsent),
+    revokePhoneConsent: (consentId: string, reason?: string) => {
+      const q = reason?.trim() ? `?reason=${encodeURIComponent(reason.trim())}` : "";
+      return request<PhoneConsent>(
+        `/api/phone-consents/${encodeURIComponent(consentId)}${q}`,
+        { method: "DELETE", session: true },
+        parsePhoneConsent,
+      );
+    },
+    /* B13 빌링키·자동 갱신 준비 상태(읽기 전용) */
+    getBillingKeyReadiness: (opts: { signal?: AbortSignal } = {}) =>
+      request<BillingKeyReadiness>("/api/billing/billing-key/readiness", { signal: opts.signal }, parseBillingKeyReadiness),
     adminUpdate: (adminToken: string, item: Pick<AdminInboxItem, "kind" | "id">, input: { status: string; text: string }) => {
       const isTicket = item.kind === "ticket";
       return request<{ notified: boolean }>(
