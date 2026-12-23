@@ -3,7 +3,7 @@
  *
  * - 비회원 안심 점검: POST /api/check/analyze · GET /api/check/{id} · POST /api/check/{id}/share
  *                     GET /api/r/{token} · POST /api/check/{id}/claim
- * - 돈의 디지털 트윈: GET /api/twin/summary · POST /api/twin/simulate
+ * - 돈의 디지털 트윈: GET /api/twin/summary · POST /api/twin/simulate · POST /api/twin/life-scenarios
  * - 장터:             GET /api/market/listings · GET/POST /api/market/wanted
  *                     GET /api/market/matches · GET /api/market/prices
  *
@@ -366,6 +366,66 @@ export type TwinSimulateInput = {
   pass_id?: string;
   as_of?: string;
   current_weekly_uses?: number;
+};
+
+/* ── 생활 변화 시나리오 (F02-04 · POST /api/twin/life-scenarios, backend/app/twin/extensions.py 1:1) ── */
+
+/** 서버가 적용한 생활 변화 1종. weekly_factor는 '이렇게 바뀐다고 가정'한 기본 가정값이다. */
+export type LifeChangeApplied = {
+  kind: string;
+  label: string;
+  weekly_factor: number;
+  why: string;
+  /** "기본 가정값" 또는 "가정"(요청에서 계수를 직접 지정) */
+  assumption: string;
+};
+
+/** 한 기간(30/60/90일)의 기준선(지금 속도) vs 생활 변화 후 비교. null은 0이 아니라 '계산 못 함'이다. */
+export type LifeScenarioComparison = {
+  horizon_days: number;
+  baseline: TwinHorizon;
+  changed: TwinHorizon;
+  delta_unused_sessions: number | null;
+  delta_unused_expiry_value_krw: number | null;
+  direction: "more_loss" | "less_loss" | "same" | null;
+};
+
+export type LifeScenarioPass = {
+  pass_id: string;
+  product_name: string;
+  as_of: string;
+  expires_on: string | null;
+  days_left: number | null;
+  total_sessions: number | null;
+  used_sessions: number | null;
+  remaining_sessions: number | null;
+  price_krw: number | null;
+  baseline_weekly_uses: number | null;
+  pace_source: string;
+  pace_basis: string;
+  status: "ok" | "unknown";
+  reason: string | null;
+  message: string | null;
+  changes_weekly_uses: number | null;
+  comparisons: LifeScenarioComparison[];
+};
+
+export type LifeScenariosResult = {
+  as_of: string;
+  changes: LifeChangeApplied[];
+  combined_weekly_factor: number;
+  horizons: number[];
+  note: string;
+  passes: LifeScenarioPass[];
+};
+
+export type LifeScenarioInput = {
+  pass_id?: string;
+  as_of?: string;
+  current_weekly_uses?: number;
+  /** 1~5종 (백엔드 max_length=5). weekly_factor를 빼면 서버 기본 가정값을 쓴다. */
+  changes: { kind: string; weekly_factor?: number }[];
+  horizons?: number[];
 };
 
 /* ────────────────────────────── 장터 타입 ────────────────────────────── */
@@ -916,6 +976,123 @@ export function normalizeTwinSimulation(payload: unknown): TwinSimulateResult {
 const optStr = (v: unknown): string | null => (typeof v === "string" ? v : null);
 const optNum = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) ? v : null);
 
+function parseLifeHorizon(v: unknown): TwinHorizon | null {
+  if (!isObj(v) || typeof v.horizon_days !== "number") return null;
+  return {
+    horizon_days: v.horizon_days,
+    weekly_uses: optNum(v.weekly_uses),
+    used_sessions: optNum(v.used_sessions),
+    unused_sessions: optNum(v.unused_sessions),
+    expiring_sessions: optNum(v.expiring_sessions),
+    unused_expiry_value_krw: optNum(v.unused_expiry_value_krw),
+    expires_within_horizon: typeof v.expires_within_horizon === "boolean" ? v.expires_within_horizon : null,
+    basis: optStr(v.basis) ?? "",
+  };
+}
+
+function parseLifeComparison(v: unknown): LifeScenarioComparison | null {
+  if (!isObj(v) || typeof v.horizon_days !== "number") return null;
+  const baseline = parseLifeHorizon(v.baseline);
+  const changed = parseLifeHorizon(v.changed);
+  if (!baseline || !changed) return null;
+  const direction =
+    v.direction === "more_loss" || v.direction === "less_loss" || v.direction === "same" ? v.direction : null;
+  return {
+    horizon_days: v.horizon_days,
+    baseline,
+    changed,
+    delta_unused_sessions: optNum(v.delta_unused_sessions),
+    delta_unused_expiry_value_krw: optNum(v.delta_unused_expiry_value_krw),
+    direction,
+  };
+}
+
+function parseLifePass(v: unknown): LifeScenarioPass | null {
+  if (!isObj(v) || typeof v.pass_id !== "string") return null;
+  const status = v.status === "ok" ? "ok" : v.status === "unknown" ? "unknown" : null;
+  if (status === null) return null;
+  // 단건 응답은 comparison({ "30": …, "60": …, "90": … }), 목록은 comparisons([…])로 온다. 둘 다 기간 순으로 맞춘다.
+  const rawComparisons: unknown[] = Array.isArray(v.comparisons)
+    ? v.comparisons
+    : isObj(v.comparison)
+      ? Object.values(v.comparison)
+      : [];
+  const comparisons: LifeScenarioComparison[] = [];
+  for (const raw of rawComparisons) {
+    const comparison = parseLifeComparison(raw);
+    if (!comparison) return null;
+    comparisons.push(comparison);
+  }
+  comparisons.sort((a, b) => a.horizon_days - b.horizon_days);
+  // status=ok인데 비교 숫자가 하나도 없으면 0원으로 지어내지 않고 응답 오류로 거절한다.
+  if (status === "ok" && comparisons.length === 0) return null;
+  return {
+    pass_id: v.pass_id,
+    product_name: optStr(v.product_name) ?? "",
+    as_of: optStr(v.as_of) ?? "",
+    expires_on: optStr(v.expires_on),
+    days_left: optNum(v.days_left),
+    total_sessions: optNum(v.total_sessions),
+    used_sessions: optNum(v.used_sessions),
+    remaining_sessions: optNum(v.remaining_sessions),
+    price_krw: optNum(v.price_krw),
+    baseline_weekly_uses: optNum(v.baseline_weekly_uses),
+    pace_source: optStr(v.pace_source) ?? "",
+    pace_basis: optStr(v.pace_basis) ?? "",
+    status,
+    reason: optStr(v.reason),
+    message: optStr(v.message),
+    changes_weekly_uses: optNum(v.changes_weekly_uses),
+    comparisons,
+  };
+}
+
+/**
+ * POST /api/twin/life-scenarios 응답을 맞춘다.
+ * - pass_id가 있으면 단건(최상위에 pass_id·comparison), 없으면 {passes:[…]} 목록이다.
+ * - 계산 불가(status="unknown")는 비교가 없어도 받아들이고, 숫자를 지어내지 않는다.
+ */
+export function normalizeLifeScenarios(payload: unknown): LifeScenariosResult {
+  if (
+    !isObj(payload) ||
+    typeof payload.as_of !== "string" ||
+    !Array.isArray(payload.changes) ||
+    typeof payload.combined_weekly_factor !== "number" ||
+    !Array.isArray(payload.horizons)
+  ) {
+    invalid("생활 변화 시나리오");
+  }
+  const changes: LifeChangeApplied[] = payload.changes.map((c) => {
+    if (!isObj(c) || typeof c.kind !== "string" || typeof c.label !== "string" || typeof c.weekly_factor !== "number") {
+      invalid("생활 변화 시나리오");
+    }
+    return {
+      kind: c.kind,
+      label: c.label,
+      weekly_factor: c.weekly_factor,
+      why: optStr(c.why) ?? "",
+      assumption: optStr(c.assumption) ?? "",
+    };
+  });
+  const horizons = payload.horizons.filter((h): h is number => typeof h === "number");
+  let passes: LifeScenarioPass[];
+  if (Array.isArray(payload.passes)) {
+    passes = payload.passes.map((p) => parseLifePass(p) ?? invalid("생활 변화 시나리오"));
+  } else if (typeof payload.pass_id === "string") {
+    passes = [parseLifePass(payload) ?? invalid("생활 변화 시나리오")];
+  } else {
+    return invalid("생활 변화 시나리오");
+  }
+  return {
+    as_of: payload.as_of,
+    changes,
+    combined_weekly_factor: payload.combined_weekly_factor,
+    horizons,
+    note: optStr(payload.note) ?? "",
+    passes,
+  };
+}
+
 function parseFlag(v: unknown): MarketFlag | null {
   if (!isObj(v) || typeof v.code !== "string" || typeof v.label !== "string") return null;
   return { code: v.code, label: v.label };
@@ -1393,6 +1570,12 @@ export function createV2Api(options: V2ClientOptions = {}) {
         "/api/twin/simulate",
         { method: "POST", session: true, body: input, signal: opts.signal },
         normalizeTwinSimulation,
+      ),
+    lifeScenarios: (input: LifeScenarioInput, opts: { signal?: AbortSignal } = {}) =>
+      request<LifeScenariosResult>(
+        "/api/twin/life-scenarios",
+        { method: "POST", session: true, body: input, signal: opts.signal },
+        normalizeLifeScenarios,
       ),
 
     /* 장터 (세션 필요 · 백엔드 app/api/market.py 1:1) */

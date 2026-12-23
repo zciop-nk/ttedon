@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { createV2Api, describeV2Error, normalizeTwinSimulation, V2ApiError } from "./v2-api.ts";
+import { createV2Api, describeV2Error, normalizeLifeScenarios, normalizeTwinSimulation, V2ApiError } from "./v2-api.ts";
 
 /* ───────────────────────── 테스트 도우미 ───────────────────────── */
 
@@ -404,6 +404,182 @@ test("normalizeTwinSimulation: {passes:[…]} 목록 응답과 잘못된 응답"
   );
   assert.throws(
     () => normalizeTwinSimulation({ ok: true }),
+    (err: unknown) => err instanceof V2ApiError && err.code === "invalid_response",
+  );
+});
+
+/* ───────────────────────── 생활 변화 시나리오 (/api/twin/life-scenarios) ───────────────────────── */
+
+function lifeHorizon(days: number, expiring: number, value: number) {
+  return {
+    horizon_days: days,
+    weekly_uses: 2.33,
+    used_sessions: 20,
+    unused_sessions: 5,
+    expiring_sessions: expiring,
+    unused_expiry_value_krw: value,
+    expires_within_horizon: value > 0,
+    basis: "만료까지 51일 · 이 속도면 약 8회가 만료 시 소멸 예상",
+  };
+}
+
+function lifeComparison(
+  days: number,
+  baseValue: number,
+  changedValue: number,
+  deltaSessions: number,
+  direction: "more_loss" | "less_loss" | "same",
+) {
+  return {
+    horizon_days: days,
+    baseline: lifeHorizon(days, baseValue > 0 ? 8 : 0, baseValue),
+    changed: lifeHorizon(days, changedValue > 0 ? 15.48 : 0, changedValue),
+    delta_unused_sessions: deltaSessions,
+    delta_unused_expiry_value_krw: changedValue - baseValue,
+    direction,
+  };
+}
+
+const lifeComparisons = [
+  lifeComparison(30, 0, 0, 0, "same"),
+  lifeComparison(60, 480000, 928800, 7.48, "more_loss"),
+  lifeComparison(90, 480000, 928800, 7.48, "more_loss"),
+];
+
+/** 백엔드 POST /api/twin/life-scenarios (pass_id 지정 시 단건 평면 응답) 그대로 */
+const lifeScenarioFlat = {
+  as_of: "2026-11-25",
+  changes: [
+    { kind: "job_change", label: "이직·취업", weekly_factor: 0.7, why: "주간 시간이 줄어든다고 가정", assumption: "기본 가정값" },
+    { kind: "relocation", label: "이사", weekly_factor: 0.8, why: "이동 거리가 늘어난다고 가정", assumption: "기본 가정값" },
+  ],
+  combined_weekly_factor: 0.56,
+  horizons: [30, 60, 90],
+  count: 1,
+  note: "생활 변화 계수는 '이렇게 바뀐다고 가정'한 값이에요. 실제 이용 속도는 달라질 수 있어요",
+  pass_id: "pass-1",
+  product_name: "40회 이용권",
+  expires_on: "2027-01-15",
+  days_left: 51,
+  total_sessions: 40,
+  used_sessions: 15,
+  remaining_sessions: 25,
+  price_krw: 2400000,
+  baseline_weekly_uses: 2.33,
+  pace_source: "usage_log",
+  pace_basis: "18일 동안 6회 사용 기록",
+  status: "ok",
+  reason: null,
+  message: null,
+  changes_weekly_uses: 1.31,
+  comparison: { "30": lifeComparisons[0], "60": lifeComparisons[1], "90": lifeComparisons[2] },
+  comparisons: lifeComparisons,
+};
+
+test("lifeScenarios: POST /api/twin/life-scenarios 로 고른 변화를 보내고 30·60·90일 비교를 정규화한다", async () => {
+  const { fetch, calls } = mockFetch((url) => (url.endsWith("/api/session") ? okSession() : jsonResponse(lifeScenarioFlat)));
+  const api = createV2Api({ baseUrl: "http://backend.test", fetch });
+  const result = await api.lifeScenarios({
+    pass_id: "pass-1",
+    changes: [{ kind: "job_change" }, { kind: "relocation" }],
+  });
+
+  assert.equal(calls.length, 2);
+  assert.equal(calls[0].url, "http://backend.test/api/session");
+  const call = calls[1];
+  assert.equal(call.url, "http://backend.test/api/twin/life-scenarios");
+  assert.equal(call.init.method, "POST");
+  assert.equal(call.init.credentials, "include");
+  // 계수는 서버 기본 가정값을 쓰도록 kind만 보낸다 (extra=forbid라 필요한 필드만)
+  assert.deepEqual(bodyOf(call), { pass_id: "pass-1", changes: [{ kind: "job_change" }, { kind: "relocation" }] });
+
+  assert.equal(result.combined_weekly_factor, 0.56);
+  assert.equal(result.changes[1].label, "이사");
+  assert.equal(result.passes.length, 1);
+  const pass = result.passes[0];
+  assert.equal(pass.pass_id, "pass-1");
+  assert.equal(pass.status, "ok");
+  assert.equal(pass.baseline_weekly_uses, 2.33);
+  assert.equal(pass.changes_weekly_uses, 1.31);
+  // comparison 객체({ "30":… })를 기간 순 목록으로 바꾼다
+  assert.deepEqual(pass.comparisons.map((c) => c.horizon_days), [30, 60, 90]);
+  assert.equal(pass.comparisons[1].baseline.unused_expiry_value_krw, 480000);
+  assert.equal(pass.comparisons[1].changed.unused_expiry_value_krw, 928800);
+  assert.equal(pass.comparisons[1].delta_unused_expiry_value_krw, 448800);
+  assert.equal(pass.comparisons[1].direction, "more_loss");
+  assert.equal(pass.comparisons[2].horizon_days, 90);
+  assert.equal(pass.comparisons[2].delta_unused_expiry_value_krw, 448800);
+});
+
+test("lifeScenarios: 백엔드 422(unknown_change)는 그대로 오류로 올려보내고 숫자를 만들지 않는다", async () => {
+  const { fetch } = mockFetch((url) =>
+    url.endsWith("/api/session")
+      ? okSession()
+      : jsonResponse({ error: "unknown_change", detail: "알 수 없는 생활 변화: 'nope'" }, 422),
+  );
+  const api = createV2Api({ baseUrl: "http://backend.test", fetch });
+  await assert.rejects(
+    () => api.lifeScenarios({ pass_id: "pass-1", changes: [{ kind: "nope" }] }),
+    (err: unknown) => err instanceof V2ApiError && err.status === 422 && err.code === "unknown_change",
+  );
+  const info = describeV2Error(new V2ApiError(422, "unknown_change", "알 수 없는 생활 변화: 'nope'"));
+  assert.equal(info.status, 422);
+  assert.match(info.detail, /알 수 없는 생활 변화/);
+});
+
+test("normalizeLifeScenarios: {passes:[…]} 목록과 status=unknown(비교 없음)을 받아들이고, 깨진 응답은 거부한다", () => {
+  const unknownPass = {
+    pass_id: "pass-2",
+    product_name: "10회 이용권",
+    as_of: "2026-11-25",
+    status: "unknown",
+    reason: "insufficient_data",
+    message: "남은 횟수나 이용 속도를 알 수 없어 생활 변화 시나리오를 계산하지 않았어요",
+    baseline_weekly_uses: null,
+    changes_weekly_uses: null,
+    comparison: null,
+    comparisons: null,
+  };
+  const list = normalizeLifeScenarios({
+    as_of: "2026-11-25",
+    changes: lifeScenarioFlat.changes,
+    combined_weekly_factor: 0.56,
+    horizons: [30, 60, 90],
+    count: 2,
+    note: lifeScenarioFlat.note,
+    passes: [lifeScenarioFlat, unknownPass],
+  });
+  assert.equal(list.passes.length, 2);
+  assert.equal(list.passes[0].comparisons.length, 3);
+  assert.equal(list.passes[1].status, "unknown");
+  assert.deepEqual(list.passes[1].comparisons, []);
+  assert.equal(list.passes[1].baseline_weekly_uses, null);
+
+  // status=ok인데 비교 숫자가 없으면 0원으로 지어내지 않고 거절
+  assert.throws(
+    () =>
+      normalizeLifeScenarios({
+        as_of: "2026-11-25",
+        changes: lifeScenarioFlat.changes,
+        combined_weekly_factor: 0.56,
+        horizons: [30, 60, 90],
+        passes: [{ pass_id: "x", status: "ok", comparisons: [] }],
+      }),
+    (err: unknown) => err instanceof V2ApiError && err.code === "invalid_response",
+  );
+  assert.throws(
+    () => normalizeLifeScenarios({ ok: true }),
+    (err: unknown) => err instanceof V2ApiError && err.code === "invalid_response",
+  );
+  assert.throws(
+    () =>
+      normalizeLifeScenarios({
+        as_of: "2026-11-25",
+        changes: lifeScenarioFlat.changes,
+        combined_weekly_factor: 0.56,
+        horizons: [30, 60, 90],
+        passes: [{ pass_id: "x", status: "ok", comparisons: [{ horizon_days: 30, delta_unused_expiry_value_krw: 0 }] }],
+      }),
     (err: unknown) => err instanceof V2ApiError && err.code === "invalid_response",
   );
 });
