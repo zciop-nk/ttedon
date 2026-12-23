@@ -26,7 +26,7 @@
 | 백엔드 관련 | `test_tasks_extensions_1223.py` · `test_market_family_extensions.py` · `test_billing_state_machine.py` · `test_admin_analytics_b18.py` + 신규 3파일 | 58 passed |
 | 백엔드 전체 | `pytest -q` | 3,565 passed, 224 skipped, 1 failed(`test_voice_hardening.py::test_concurrent_requests_never_exceed_budget` — 실행 환경 `can't start new thread`, 단독 재실행 1 passed) |
 | 프런트 | `npm test` · `npm run lint` · `npm run build` | 355 passed · 오류 없음 · 빌드 성공(`/admin/reconciliation`·`/settings/phone-consents` 생성 확인) |
-| CI (PR #37) | backend · frontend(lint·build) · final-integration · validate · Vercel | CI_RESULT_PLACEHOLDER |
+| CI (PR #37) | backend · frontend(lint·build) · final-integration · validate · Vercel | 통과 — 백엔드 **3,787 passed·3 skipped**, PM 128 passed, browser skipped |
 | 브라우저·LIVE | 실행하지 않음 | 유료 호출·실결제·실전화·실배포 0 |
 
 ## 한계
