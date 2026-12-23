@@ -100,6 +100,29 @@ class BillingRegistry:
             if all(body.get(k) == v for k, v in equals.items())
         ]
 
+    def keys(self, collection: str) -> list[str]:
+        """컬렉션의 key 목록(계정 삭제 시 멱등키 정리에만 쓴다)."""
+        if self.pool is None:
+            with self.lock:
+                return list(self._data[collection].keys())
+        with self.pool.connection() as conn:
+            rows = conn.execute(
+                "SELECT key FROM billing_store WHERE collection = %s ORDER BY key",
+                (collection,),
+            ).fetchall()
+        return [str(r[0]) for r in rows]
+
+    def delete(self, collection: str, key: str) -> bool:
+        if self.pool is None:
+            with self.lock:
+                return self._data[collection].pop(key, None) is not None
+        with self.lock, self.pool.connection() as conn:
+            cur = conn.execute(
+                "DELETE FROM billing_store WHERE collection = %s AND key = %s",
+                (collection, key),
+            )
+            return bool(cur.rowcount)
+
     def clear(self) -> None:
         if self.pool is None:
             with self.lock:

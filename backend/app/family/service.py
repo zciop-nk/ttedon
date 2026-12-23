@@ -86,6 +86,11 @@ STATUS_REVOKED = "revoked"
 STATUS_ACCEPTED = "accepted"
 STATUS_EXPIRED = "expired"
 
+# 계정 삭제 시 남기는 값. 원래 principal(user:<id>)과 연결을 끊는다.
+ANONYMIZED_PRINCIPAL = "deleted:account"
+REVOKE_REASON_ACCOUNT_DELETED = "account_deleted"
+STATUS_REVOKED_INVITE = "revoked"
+
 
 class FamilyError(Exception):
     """의도한 거절 (HTTP 상태 + 화면 분기용 code + detail + extra)."""
@@ -1064,9 +1069,157 @@ def family_overview(reg, *, principal: str, sessions) -> dict[str, Any]:
     return {"count": len(groups), "groups": groups, "as_of": _iso()}
 
 
+def _scrub_audit_detail(detail: dict[str, Any]) -> dict[str, Any]:
+    """감사 로그 detail에서 자유 입력 개인정보(가족 이름·별칭·관계)만 지운다.
+
+    다른 필드(pass_id·member_id·reason·scope 등)는 그대로 둔다.
+    """
+    out = dict(detail or {})
+    out.pop("name", None)
+    for key in ("before", "after"):
+        value = out.get(key)
+        if isinstance(value, dict):
+            cleaned = {k: v for k, v in value.items() if k not in ("alias", "relationship")}
+            out[key] = cleaned
+    return out
+
+
+def purge_principal(reg, *, principal: str) -> dict[str, Any]:
+    """계정 삭제(DELETE /api/account) 때 이 principal의 가족 데이터를 정리한다.
+
+    02_FAMILY_PRIVACY_POLICY_DRAFT.md §5.2 제안을 코드로 옮긴 것:
+    - (a) 이 principal이 대표인 그룹은 해체한다(그룹 레코드 삭제 + 초대 토큰 삭제)
+    - (b) 그룹 구성원 레코드는 status=removed, principal 익명화, 별칭·관계 삭제
+    - (c) 연관 공유는 전부 즉시 철회하고 owner/member principal·owner_session_id를 지운다
+    - 감사 로그는 지우지 않고(보존 1년 제안, 법무 검토 전) actor와 자유 입력 detail만 익명화한다
+    - 다른 가족(다른 principal 데이터)은 건드리지 않는다
+    """
+    if not principal:
+        return {
+            "groups_dissolved": 0,
+            "members_anonymized": 0,
+            "shares_revoked": 0,
+            "invites_removed": 0,
+            "invites_scrubbed": 0,
+            "audits_scrubbed": 0,
+        }
+    at = _iso()
+    owned_ids = {
+        g["family_id"] for g in reg.list(COLLECTION_GROUP) if g.get("owner_principal") == principal
+    }
+    member_rows = [m for m in reg.list(COLLECTION_MEMBER) if m.get("principal") == principal]
+    affected_ids = owned_ids | {m["family_id"] for m in member_rows}
+    summary = {
+        "groups_dissolved": 0,
+        "members_anonymized": 0,
+        "shares_revoked": 0,
+        "invites_removed": 0,
+        "invites_scrubbed": 0,
+        "audits_scrubbed": 0,
+    }
+
+    # (c) 공유 — 이 principal이 소유자이거나 수신자인 것, 그리고 해체되는 그룹의 모든 공유
+    for share in reg.list(COLLECTION_SHARE):
+        dissolved = share.get("family_id") in owned_ids
+        involved = (
+            dissolved
+            or share.get("owner_principal") == principal
+            or share.get("member_principal") == principal
+        )
+        if not involved:
+            continue
+        changed = False
+        if share.get("status") == STATUS_ACTIVE:
+            share["status"] = STATUS_REVOKED
+            share["revoked_at"] = at
+            share["revoked_by"] = principal
+            share["revoked_reason"] = REVOKE_REASON_ACCOUNT_DELETED
+            share["version"] = int(share.get("version") or 1) + 1
+            share["updated_at"] = at
+            summary["shares_revoked"] += 1
+            changed = True
+        if share.get("owner_principal") == principal:
+            share["owner_principal"] = None
+            share["owner_session_id"] = None
+            changed = True
+        if share.get("member_principal") == principal:
+            share["member_principal"] = None
+            changed = True
+        if dissolved:
+            share["owner_principal"] = None
+            share["member_principal"] = None
+            share["owner_session_id"] = None
+            changed = True
+        if changed:
+            share["anonymized_at"] = at
+            reg.put(COLLECTION_SHARE, share["share_id"], share)
+
+    # (b) 구성원 — 이 principal이거나 해체되는 그룹의 구성원
+    for member in reg.list(COLLECTION_MEMBER):
+        dissolved = member.get("family_id") in owned_ids
+        mine = member.get("principal") == principal
+        if not (dissolved or mine):
+            continue
+        if member.get("status") == STATUS_ACTIVE or member.get("status") is None:
+            member["status"] = STATUS_REMOVED
+            member["removed_at"] = at
+        member["principal"] = ANONYMIZED_PRINCIPAL
+        member["alias"] = None
+        member["relationship"] = None
+        member["updated_at"] = at
+        member["anonymized_at"] = at
+        reg.put(COLLECTION_MEMBER, member["member_id"], member)
+        summary["members_anonymized"] += 1
+
+    # 초대 — 해체되는 그룹의 초대는 토큰째 삭제, 다른 가족의 초대는 만든/수락한 사람만 익명화
+    for invite in reg.list(COLLECTION_INVITE):
+        if invite.get("family_id") in owned_ids:
+            token = str(invite.get("token") or "")
+            if token and reg.delete(COLLECTION_INVITE, token):
+                summary["invites_removed"] += 1
+            continue
+        changed = False
+        if invite.get("created_by") == principal:
+            invite["created_by"] = None
+            if invite.get("status") == STATUS_ACTIVE:
+                invite["status"] = STATUS_REVOKED_INVITE
+            changed = True
+        if invite.get("accepted_by") == principal:
+            invite["accepted_by"] = None
+            changed = True
+        if changed:
+            reg.put(COLLECTION_INVITE, str(invite.get("token") or ""), invite)
+            summary["invites_scrubbed"] += 1
+
+    # 감사 로그 — 지우지 않고 actor·자유 입력만 익명화한다
+    for audit in reg.list(COLLECTION_AUDIT):
+        if audit.get("family_id") not in affected_ids:
+            continue
+        changed = False
+        if audit.get("actor") == principal or audit.get("family_id") in owned_ids:
+            audit["actor"] = ANONYMIZED_PRINCIPAL
+            changed = True
+        detail = audit.get("detail") if isinstance(audit.get("detail"), dict) else {}
+        cleaned = _scrub_audit_detail(detail)
+        if cleaned != detail:
+            audit["detail"] = cleaned
+            changed = True
+        if changed:
+            reg.put(COLLECTION_AUDIT, audit["audit_id"], audit)
+            summary["audits_scrubbed"] += 1
+
+    # (a) 대표인 그룹 해체 — 그룹 레코드(가족 이름 포함)를 삭제한다
+    for family_id in sorted(owned_ids):
+        if reg.delete(COLLECTION_GROUP, family_id):
+            summary["groups_dissolved"] += 1
+
+    return summary
+
+
 __all__ = [
     "ACTION_ACCESS_REVOKED",
     "ALLOWED_SCOPES",
+    "ANONYMIZED_PRINCIPAL",
     "DEFAULT_SCOPES",
     "FamilyError",
     "INVITE_TTL_DAYS",
@@ -1084,6 +1237,7 @@ __all__ = [
     "list_groups",
     "list_invites",
     "list_shares",
+    "purge_principal",
     "record_usage_via_share",
     "remove_member",
     "revoke_share",

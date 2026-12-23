@@ -11,7 +11,8 @@
     * ``false``: 항상 규칙 응답 (유료 호출 없음)
 - 실패·타임아웃·429·예산 초과·빈 답·같은 답 반복은 모두 규칙 응답으로 조용히 폴백한다.
   대화가 예외로 끊기지 않는다.
-- LangSmith: ``LANGSMITH_TRACING=true`` + ``LANGSMITH_API_KEY``가 있으면 ``langsmith-kch``
+- LangSmith: ``LANGSMITH_TRACING=true`` + ``LANGSMITH_API_KEY``가 있으면
+  ``LANGSMITH_PROJECT``(기본 ``ttedon-v2``)
   프로젝트로 ``voice_luna_chat`` Run이 남는다(모델명은 metadata, 토큰·답변은 Run 출력).
 - ``temperature``는 보내지 않는다 (#113: gpt-6-luna는 temperature=0을 400으로 거절).
 """
@@ -138,7 +139,7 @@ def _export_tracing_env(settings: Any) -> None:
     os.environ.setdefault("LANGSMITH_TRACING", "true")
     os.environ.setdefault("LANGSMITH_API_KEY", str(settings.langsmith_api_key))
     os.environ.setdefault(
-        "LANGSMITH_PROJECT", str(getattr(settings, "langsmith_project", "langsmith-kch"))
+        "LANGSMITH_PROJECT", str(getattr(settings, "langsmith_project", "ttedon-v2"))
     )
 
 
@@ -293,7 +294,7 @@ def _trace_config(settings: Any, model: str, *, channel: str, intent: str) -> di
         "metadata": {
             "model": model,
             "model_provider": "openai",
-            "project": str(getattr(settings, "langsmith_project", "langsmith-kch")),
+            "project": str(getattr(settings, "langsmith_project", "ttedon-v2")),
             "channel": channel,
             "intent": intent,
             "temperature_sent": False,

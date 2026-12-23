@@ -19,7 +19,7 @@ EC2를 만들 때 사용자 데이터에 넣어요. `<SHA>`는 배포할 커밋�
 #!/bin/bash
 export HOME=/root
 export WEB_ORIGIN=https://<화면 주소>
-git clone https://github.com/KANT-2/langsmith-kch /opt/ttedon-src
+git clone https://github.com/zciop-nk/ttedon /opt/ttedon-src
 cd /opt/ttedon-src && git checkout <SHA>
 bash deploy/aws/setup.sh > /var/log/ttedon-setup.log 2>&1
 ```
@@ -29,6 +29,13 @@ bash deploy/aws/setup.sh > /var/log/ttedon-setup.log 2>&1
 ```bash
 sudo ttedon-keys
 ```
+
+`setup.sh`가 만드는 `/opt/ttedon/.env`에는 `LANGSMITH_PROJECT=ttedon-v2`·`OPENAI_MODEL=gpt-6-luna`·
+`OPENAI_EMBEDDING_MODEL=text-embedding-3-small`·`VOICE_ALLOW_PAID_FALLBACK=false`가 들어가요.
+PG 웹훅 비밀값(`BILLING_WEBHOOK_SECRET`, 토스/포트원 연동 시 `TOSS_PAYMENTS_WEBHOOK_SECRET`·
+`PORTONE_WEBHOOK_SECRET`)은 주석 템플릿만 있고 값은 비어 있어요. 비밀값은 저장소에 쓰지 않고
+`sudo ttedon-keys`의 선택 입력 또는 서버 `/opt/ttedon/.env`에만 입력해요.
+전체 환경변수 표(로컬 LIVE 평가 포함)는 [ENV_CHECKLIST.md](ENV_CHECKLIST.md)를 봐요.
 
 ## 화면(Vercel)
 
@@ -54,5 +61,11 @@ cd /opt/ttedon-src && sudo git fetch && sudo git checkout <SHA> && sudo ttedon u
 
 **서버를 중지하지 마세요.** 중지했다가 켜면 IP가 바뀌어서 주소와 Vercel 설정을 다시 맞춰야 해요. 재부팅은 괜찮아요.
 DB 백업은 없어요. 서버를 지우면 데이터도 사라져요.
+
+## 환경변수 체크리스트
+
+- 서버(AWS `/opt/ttedon/.env`), Vercel(Production), 로컬 LIVE 평가용으로 나눠 정리: [ENV_CHECKLIST.md](ENV_CHECKLIST.md)
+- 모델·임베딩·LangSmith 프로젝트·LIVE 평가 잠정 단가("0.10,0.50")는 `.env.example`·`config.py`·`setup.sh`와 같은 값이에요.
+- LIVE 평가 실행 스크립트: `backend/scripts/run_live_eval_v2.ps1` (Windows PowerShell, `-WhatIf` 지원)
 
 첫 배포와 측정 기록: [DEPLOY_LOG_1222.md](DEPLOY_LOG_1222.md)

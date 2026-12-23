@@ -1140,6 +1140,84 @@ def apply_webhook_event(reg, event: dict[str, Any]) -> dict[str, Any]:
         return result
 
 
+def anonymize_principal(reg, *, principal: str) -> dict[str, Any]:
+    """계정 삭제(DELETE /api/account) 때 결제·구독 기록의 개인식별자를 익명화한다.
+
+    정책(02_FAMILY_PRIVACY_POLICY_DRAFT.md §5.2의 결제 레코드 항목):
+    - 전자상거래법 시행령상 거래 기록(금액·상태·시각·환불 내역)은 보존 대상으로 보고 지우지 않는다
+      (보존 기간·범위는 법무 검토 전 — 실제 PG 계약 전에 확정한다)
+    - 대신 owner_principal·owner_session_id·idempotency_key·자유 입력 사유 등 식별자·원문은
+      지우거나 삭제 전용 tombstone으로 바꿔 재식별·접근을 막는다
+    - 진행 중 구독은 즉시 해지 상태로 바꾼다(실제 PG 빌링키 해지는 실제 PG 연동 때 필요)
+    - 원시 principal이 들어 있는 멱등키(idem)와 해당 결제의 환불 멱등키(refund_idem)는 삭제한다
+    - webhook 컬렉션은 PG 재전송 멱등 판정용이며 principal을 담지 않으므로 그대로 둔다
+    """
+    if not principal:
+        return {
+            "payments_anonymized": 0,
+            "subscriptions_anonymized": 0,
+            "subscriptions_cancelled": 0,
+            "idem_removed": 0,
+            "refund_idem_removed": 0,
+        }
+    at = _iso()
+    tombstone = f"deleted:{secrets.token_hex(6)}"
+    summary = {
+        "payments_anonymized": 0,
+        "subscriptions_anonymized": 0,
+        "subscriptions_cancelled": 0,
+        "idem_removed": 0,
+        "refund_idem_removed": 0,
+    }
+    payment_ids: set[str] = set()
+    with reg.lock:
+        for payment in reg.list_where(COLLECTION_PAYMENT, owner_principal=principal):
+            payment_id = payment["payment_id"]
+            payment_ids.add(payment_id)
+            payment["owner_principal"] = tombstone
+            payment["owner_session_id"] = None
+            payment["idempotency_key"] = None
+            payment["failure_reason"] = None
+            for refund in payment.get("refunds") or []:
+                if isinstance(refund, dict):
+                    refund["reason"] = "account_deleted"
+                    refund["idempotency_key"] = None
+            for step in payment.get("status_history") or []:
+                if isinstance(step, dict) and isinstance(step.get("reason"), str):
+                    reason = step["reason"]
+                    if reason.startswith("refund_full"):
+                        step["reason"] = "refund_full"
+                    elif reason.startswith("refund_partial"):
+                        step["reason"] = "refund_partial"
+            payment["anonymized_at"] = at
+            reg.put(COLLECTION_PAYMENT, payment_id, payment)
+            summary["payments_anonymized"] += 1
+
+        for sub in reg.list_where(COLLECTION_SUBSCRIPTION, owner_principal=principal):
+            subscription_id = sub["subscription_id"]
+            if sub.get("status") == "active":
+                sub["status"] = "cancelled"
+                sub["cancel_at_period_end"] = True
+                sub["cancelled_at"] = at
+                summary["subscriptions_cancelled"] += 1
+            sub["owner_principal"] = tombstone
+            sub["owner_session_id"] = None
+            sub["updated_at"] = at
+            sub["anonymized_at"] = at
+            reg.put(COLLECTION_SUBSCRIPTION, subscription_id, sub)
+            summary["subscriptions_anonymized"] += 1
+
+        for key in reg.keys(COLLECTION_IDEM):
+            if key.startswith(f"pay:{principal}|") or key.startswith(f"sub:{principal}|"):
+                if reg.delete(COLLECTION_IDEM, key):
+                    summary["idem_removed"] += 1
+        if payment_ids:
+            for key in reg.keys(COLLECTION_REFUND_IDEM):
+                if key.split("|", 1)[0] in payment_ids and reg.delete(COLLECTION_REFUND_IDEM, key):
+                    summary["refund_idem_removed"] += 1
+    return summary
+
+
 __all__ = [
     "ALLOWED_TRANSITIONS",
     "BillingError",
@@ -1151,6 +1229,7 @@ __all__ = [
     "STATUSES",
     "WEBHOOK_EVENT_TYPES",
     "apply_webhook_event",
+    "anonymize_principal",
     "approve_payment",
     "cancel_payment",
     "cancel_subscription",

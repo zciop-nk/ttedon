@@ -35,8 +35,18 @@ AUTH_PROVIDER=google
 CONNECTOR_TOKEN_KEY=$(openssl rand -hex 32)
 INTERNAL_TICK_TOKEN=$(openssl rand -hex 24)
 LANGSMITH_TRACING=false
-LANGSMITH_PROJECT=langsmith-kch
+LANGSMITH_PROJECT=ttedon-v2
+OPENAI_MODEL=gpt-6-luna
+OPENAI_EMBEDDING_MODEL=text-embedding-3-small
+VOICE_ALLOW_PAID_FALLBACK=false
 SERVICE_DAILY_LLM_TOKENS=600000
+# --- PG 웹훅 비밀값(레거시 내부 서명용). 실제 PG 연동 때 ttedon-keys 또는 /opt/ttedon/.env에 직접 넣는다.
+# 비밀값은 코드·저장소에 하드코딩하지 않는다. 생성 예: openssl rand -hex 32
+# BILLING_WEBHOOK_SECRET=<openssl rand -hex 32 로 만든 값을 여기에>
+# 토스/포트원 어댑터(/api/billing/webhook/toss · /portone)를 쓸 때 .env에 따로 넣는다:
+# TOSS_PAYMENTS_WEBHOOK_SECRET=<토스페이먼츠 개발자센터 웹훅 보안 키>
+# PORTONE_WEBHOOK_SECRET=<포트원 콘솔 웹훅 시크릿 whsec_...>
+# LIVE_PRICE_PER_MTOK=0.10,0.50 (로컬 LIVE 평가 전용, 잠정 추정 단가 — 서버에는 넣지 않아도 됨)
 E
 cat > /usr/local/bin/ttedon <<E
 #!/usr/bin/env bash

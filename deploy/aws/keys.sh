@@ -19,6 +19,9 @@ ask() {
 ask OPENAI_API_KEY "OpenAI 키"
 ask GOOGLE_OAUTH_CLIENT_ID "Google 클라이언트 ID"
 ask GOOGLE_OAUTH_CLIENT_SECRET "Google 클라이언트 비밀번호"
+# 선택: PG 웹훅 서명 비밀값(없으면 Enter). 실제 PG 연동 때 openssl rand -hex 32 값 또는 PG 콘솔 시크릿을 넣는다.
+# 토스·포트원 어댑터용 TOSS_PAYMENTS_WEBHOOK_SECRET·PORTONE_WEBHOOK_SECRET은 /opt/ttedon/.env에 직접 추가한다.
+ask BILLING_WEBHOOK_SECRET "PG 웹훅 비밀값(없으면 Enter)"
 for k in GOOGLE_OAUTH_CLIENT_ID GOOGLE_OAUTH_CLIENT_SECRET; do
   grep -q "^$k=." "$F" || { echo "$k 가 없어서 켜지 않았습니다."; exit 1; }
 done
