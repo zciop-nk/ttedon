@@ -34,6 +34,7 @@ from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 
+from app.family import extensions as family_ext
 from app.family import service as family_service
 from app.family.service import FamilyError
 from app.family.store import FamilyRegistry
@@ -52,6 +53,7 @@ class GroupCreateIn(BaseModel):
     name: str = Field(min_length=1, max_length=60)
     alias: str | None = Field(default=None, max_length=30)
     relationship: str | None = Field(default=None, max_length=20)
+    birth_year: int | None = Field(default=None, ge=1900, le=2100)
 
 
 class InviteCreateIn(BaseModel):
@@ -69,6 +71,7 @@ class InviteAcceptIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
     alias: str | None = Field(default=None, max_length=30)
     relationship: str | None = Field(default=None, max_length=20)
+    birth_year: int | None = Field(default=None, ge=1900, le=2100)
 
 
 class AliasIn(BaseModel):
@@ -83,6 +86,19 @@ class ShareCreateIn(BaseModel):
     member_id: str = Field(min_length=1, max_length=80)
     permission: Permission = family_service.READ_ONLY
     scopes: list[str] | None = None
+    guardian_consent: bool = False
+
+
+class MinorPolicyIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    birth_year: int | None = Field(default=None, ge=1900, le=2100)
+    is_minor: bool | None = None
+    guardian_member_id: str | None = Field(default=None, max_length=80)
+
+
+class FamilyBillingIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    subscription_id: str = Field(min_length=1, max_length=120)
 
 
 class ShareUpdateIn(BaseModel):
@@ -165,6 +181,7 @@ def create_family_group(body: GroupCreateIn, request: Request):
             name=body.name,
             alias=body.alias,
             relationship=body.relationship,
+            birth_year=body.birth_year,
         )
     except FamilyError as e:
         return _fail(e)
@@ -256,6 +273,7 @@ def accept_family_invite(token: str, request: Request, body: InviteAcceptIn | No
             principal=principal,
             alias=req.alias,
             relationship=req.relationship,
+            birth_year=req.birth_year,
         )
     except FamilyError as e:
         return _fail(e)
@@ -354,6 +372,7 @@ def create_family_share(family_id: str, body: ShareCreateIn, request: Request):
             member_id=body.member_id,
             permission=body.permission,
             scopes=body.scopes,
+            guardian_consent=body.guardian_consent,
         )
     except FamilyError as e:
         return _fail(e)
@@ -438,6 +457,118 @@ def get_family_audit(family_id: str, request: Request, action: str | None = None
     try:
         return family_service.list_audit(
             _registry(request), family_id, principal=principal, action=action
+        )
+    except FamilyError as e:
+        return _fail(e)
+
+
+# ---------------------------------------------------------------- 미성년 정책 (F08-05)
+
+
+@router.patch("/family/groups/{family_id}/members/{member_id}/minor-policy")
+def set_family_minor_policy(family_id: str, member_id: str, body: MinorPolicyIn, request: Request):
+    principal, _sid = _who(request)
+    if principal is None:
+        return _err(401, "session_required", NO_SESSION)
+    try:
+        return family_ext.set_minor_policy(
+            _registry(request),
+            family_id,
+            member_id,
+            principal=principal,
+            birth_year=body.birth_year,
+            is_minor=body.is_minor,
+            guardian_member_id=body.guardian_member_id,
+        )
+    except FamilyError as e:
+        return _fail(e)
+
+
+# ---------------------------------------------------------------- 일정·만료 통합 알림 (F08-03)
+
+
+def _requester_store(request: Request, sid: str | None):
+    sessions = _sessions(request)
+    if sessions is None or not sid:
+        return None
+    return sessions.store_for_session_id(sid)
+
+
+@router.get("/family/groups/{family_id}/alerts")
+def get_family_alerts(family_id: str, request: Request, as_of: date | None = None):
+    principal, sid = _who(request)
+    if principal is None:
+        return _err(401, "session_required", NO_SESSION)
+    try:
+        return family_ext.refresh_family_alerts(
+            _registry(request),
+            family_id,
+            principal=principal,
+            sessions=_sessions(request),
+            requester_store=_requester_store(request, sid),
+            as_of=as_of,
+        )
+    except FamilyError as e:
+        return _fail(e)
+
+
+@router.post("/family/groups/{family_id}/alerts/refresh")
+def refresh_family_alerts(family_id: str, request: Request, as_of: date | None = None):
+    return get_family_alerts(family_id, request, as_of)
+
+
+# ---------------------------------------------------------------- 가족 통합 최적화 (F08-07)
+
+
+@router.get("/family/groups/{family_id}/optimization")
+def get_family_optimization(family_id: str, request: Request, as_of: date | None = None):
+    principal, _sid = _who(request)
+    if principal is None:
+        return _err(401, "session_required", NO_SESSION)
+    try:
+        return family_ext.family_optimization(
+            _registry(request),
+            family_id,
+            principal=principal,
+            sessions=_sessions(request),
+            as_of=as_of,
+        )
+    except FamilyError as e:
+        return _fail(e)
+
+
+# ---------------------------------------------------------------- 가족 결제·이용 귀속 (F08-02)
+
+
+@router.post("/family/groups/{family_id}/billing", status_code=201)
+@router.post("/family/groups/{family_id}/subscription")
+def attach_family_subscription(family_id: str, body: FamilyBillingIn, request: Request):
+    principal, _sid = _who(request)
+    if principal is None:
+        return _err(401, "session_required", NO_SESSION)
+    try:
+        return family_ext.attach_family_billing(
+            _registry(request),
+            family_id,
+            principal=principal,
+            billing_reg=getattr(request.app.state, "billing_registry", None),
+            subscription_id=body.subscription_id,
+        )
+    except FamilyError as e:
+        return _fail(e)
+
+
+@router.get("/family/groups/{family_id}/billing")
+def get_family_billing(family_id: str, request: Request):
+    principal, _sid = _who(request)
+    if principal is None:
+        return _err(401, "session_required", NO_SESSION)
+    try:
+        return family_ext.family_billing_summary(
+            _registry(request),
+            family_id,
+            principal=principal,
+            billing_reg=getattr(request.app.state, "billing_registry", None),
         )
     except FamilyError as e:
         return _fail(e)

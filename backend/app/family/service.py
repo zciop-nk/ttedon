@@ -69,6 +69,11 @@ COLLECTION_MEMBER = "member"
 COLLECTION_INVITE = "invite"
 COLLECTION_SHARE = "share"
 COLLECTION_AUDIT = "audit"
+COLLECTION_BILLING = "billing"
+
+# 가족 구성원 나이 구분(성인 19세 이상). 생일 전체가 아닌 출생연도만 저장한다.
+MINOR_AGE_LIMIT = 19
+ACTION_MINOR_POLICY_SET = "family_minor_policy_set"
 
 ACTION_CREATED = "family_created"
 ACTION_INVITE_CREATED = "family_invite_created"
@@ -274,7 +279,22 @@ def _member_view(member: dict[str, Any]) -> dict[str, Any]:
         "joined_at": member.get("joined_at"),
         "updated_at": member.get("updated_at"),
         "removed_at": member.get("removed_at"),
+        "is_minor": bool(member.get("is_minor")),
+        "birth_year": member.get("birth_year"),
+        "guardian_member_id": member.get("guardian_member_id"),
+        "guardian_consent": bool(member.get("guardian_consent")),
+        "guardian_consent_at": member.get("guardian_consent_at"),
     }
+
+
+def compute_is_minor(birth_year: int | None, *, today_year: int | None = None) -> bool:
+    """출생연도만으로 미성년 여부를 판정한다(19세 미만). 값이 없으면 성인으로 본다."""
+    if birth_year is None:
+        return False
+    year = today_year or now().astimezone(KST).year
+    if birth_year < 1900 or birth_year > year:
+        raise FamilyError(422, "invalid_birth_year", "출생연도를 확인해 주세요")
+    return (year - int(birth_year)) < MINOR_AGE_LIMIT
 
 
 def _share_summary(share: dict[str, Any]) -> dict[str, Any]:
@@ -292,6 +312,8 @@ def _share_summary(share: dict[str, Any]) -> dict[str, Any]:
         "updated_at": share.get("updated_at"),
         "revoked_at": share.get("revoked_at"),
         "can_record_usage": share["permission"] == READ_USAGE and share["status"] == STATUS_ACTIVE,
+        "guardian_consent": bool(share.get("guardian_consent")),
+        "guardian_consent_at": share.get("guardian_consent_at"),
     }
 
 
@@ -343,10 +365,18 @@ def create_group(
     name: str,
     alias: str | None = None,
     relationship: str | None = None,
+    birth_year: int | None = None,
 ) -> dict[str, Any]:
     clean_name = _clean_text(name, field="가족 이름", max_len=60, required=True)
     clean_alias = _clean_text(alias, field="별칭", max_len=30, required=False)
     clean_rel = _clean_text(relationship, field="관계", max_len=20, required=False)
+    is_minor = compute_is_minor(birth_year)
+    if is_minor:
+        raise FamilyError(
+            403,
+            "minor_cannot_own_family",
+            "미성년 구성원은 가족 대표가 될 수 없어요. 성인 법정대리인이 대표로 만들어 주세요",
+        )
     family_id = _new_id("fam")
     member_id = _new_id("mem")
     at = _iso()
@@ -369,6 +399,11 @@ def create_group(
         "joined_at": at,
         "updated_at": at,
         "removed_at": None,
+        "is_minor": False,
+        "birth_year": birth_year,
+        "guardian_member_id": None,
+        "guardian_consent": False,
+        "guardian_consent_at": None,
     }
     reg.put(COLLECTION_GROUP, family_id, group)
     reg.put(COLLECTION_MEMBER, member_id, owner)
@@ -494,6 +529,7 @@ def accept_invite(
     principal: str,
     alias: str | None = None,
     relationship: str | None = None,
+    birth_year: int | None = None,
 ) -> dict[str, Any]:
     invite = reg.get(COLLECTION_INVITE, token)
     if invite is None:
@@ -516,6 +552,7 @@ def accept_invite(
         raise FamilyError(409, "already_member", "이미 이 가족의 구성원이에요")
     clean_alias = _clean_text(alias, field="별칭", max_len=30, required=False)
     clean_rel = _clean_text(relationship, field="관계", max_len=20, required=False)
+    is_minor = compute_is_minor(birth_year)
     at = _iso()
     member = {
         "member_id": _new_id("mem"),
@@ -528,6 +565,12 @@ def accept_invite(
         "joined_at": at,
         "updated_at": at,
         "removed_at": None,
+        "is_minor": is_minor,
+        "birth_year": birth_year,
+        # 미성년 구성원의 법정대리인 동의는 가족 대표(성인)가 한다
+        "guardian_member_id": group.get("owner_member_id") if is_minor else None,
+        "guardian_consent": False,
+        "guardian_consent_at": None,
     }
     reg.put(COLLECTION_MEMBER, member["member_id"], member)
     invite.update(
@@ -552,6 +595,10 @@ def accept_invite(
         "alias": member["alias"],
         "role": member["role"],
         "joined_at": at,
+        "is_minor": is_minor,
+        "birth_year": birth_year,
+        "guardian_member_id": member.get("guardian_member_id"),
+        "guardian_consent_required": is_minor,
         "family": _group_view(reg, group, member),
     }
 
@@ -678,6 +725,7 @@ def create_share(
     member_id: str,
     permission: str | None = READ_ONLY,
     scopes: list[str] | None = None,
+    guardian_consent: bool = False,
 ) -> dict[str, Any]:
     _group, me = _require_member(reg, family_id, principal)
     target = _member_in_family(reg, family_id, member_id)
@@ -687,6 +735,26 @@ def create_share(
         raise FamilyError(422, "cannot_share_to_self", "본인에게는 공유할 수 없어요")
     perm = _normalize_permission(permission)
     scope_list = _normalize_scopes(scopes)
+    is_minor = bool(target.get("is_minor"))
+    if is_minor:
+        if me.get("role") != "owner" or me.get("member_id") != target.get("guardian_member_id"):
+            raise FamilyError(
+                403,
+                "guardian_only",
+                "미성년 구성원의 이용권 공유는 법정대리인(가족 대표)만 할 수 있어요",
+            )
+        if guardian_consent is not True:
+            raise FamilyError(
+                422,
+                "guardian_consent_required",
+                "미성년 구성원과 공유하려면 법정대리인 동의(guardian_consent=true)가 필요해요",
+            )
+        if perm != READ_ONLY:
+            raise FamilyError(
+                422,
+                "minor_usage_not_allowed",
+                "미성년 구성원에게는 읽기 전용 공유만 열어 줄 수 있어요",
+            )
     # 소유자 세션 저장소에 있는 이용권만 공유할 수 있다(타인의 이용권은 여기 없다 → 404).
     p = store.get_pass(pass_id)
     if p is None:
@@ -720,8 +788,15 @@ def create_share(
         "created_at": at,
         "updated_at": at,
         "revoked_at": None,
+        "guardian_consent": bool(guardian_consent) if is_minor else False,
+        "guardian_consent_at": at if is_minor else None,
     }
     reg.put(COLLECTION_SHARE, share["share_id"], share)
+    if is_minor:
+        target["guardian_consent"] = True
+        target["guardian_consent_at"] = at
+        target["updated_at"] = at
+        reg.put(COLLECTION_MEMBER, member_id, target)
     _audit(
         reg,
         family_id,
@@ -976,12 +1051,36 @@ def record_usage_via_share(
             "on": on.isoformat(),
         },
     )
+    active_billing = next(
+        (
+            b
+            for b in reg.list_where(COLLECTION_BILLING, family_id=share["family_id"])
+            if b.get("status") == STATUS_ACTIVE
+        ),
+        None,
+    )
     return {
         "share_id": share_id,
         "pass_id": share["pass_id"],
         "updated": True,
         "permission": READ_USAGE,
         "recorded_via": "family_share",
+        "family_id": share["family_id"],
+        "billing_attribution": (
+            {
+                "attributed_to": "family_subscription",
+                "subscription_id": active_billing.get("subscription_id"),
+                "payer_member_id": active_billing.get("payer_member_id"),
+                "used_by_member_id": share["member_id"],
+            }
+            if active_billing
+            else {
+                "attributed_to": "owner_pass",
+                "subscription_id": None,
+                "payer_member_id": share.get("owner_member_id"),
+                "used_by_member_id": share["member_id"],
+            }
+        ),
         "used_sessions": updated.usage.used_sessions,
         "remaining_sessions": pass_registration.remaining_sessions(updated),
         "last_used_on": (
