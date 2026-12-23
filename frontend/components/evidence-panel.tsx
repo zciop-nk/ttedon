@@ -3,6 +3,7 @@
 // 증빙의 핵심 정보가 맞으면 자동 연결, 애매하거나 값이 다르면 사용자 확인을 기다려요.
 // 자동 승인·자동 변경·외부 발송은 하지 않고, 증빙이 바뀌면 다시 확인할 것만 표시해요.
 import { useCallback, useEffect, useState } from "react";
+import { EvidenceBundleButton } from "@/components/evidence-bundle-button";
 import { EvidenceCard, Fold } from "@/components/td/flow";
 import { Chip } from "@/components/td/ui";
 import { core4, errorMessage, type EvidenceItem, type PassEvidence } from "@/lib/api";
@@ -123,6 +124,7 @@ export function EvidencePanel({ passId }: { passId: string }) {
 
     {data.items.length > 0 && <div className="mt-8">
       <h3 className="lbl-s">이 이용권에 연결된 증빙</h3>
+      <EvidenceBundleButton passId={passId} />
       {data.items.map((x) => itemCard(x, true))}
     </div>}
 

@@ -28,6 +28,7 @@ from app.api import (
     notices,
     notifications,
     p0b,
+    pass_tools,
     passes,
     personal,
     preferences,
@@ -219,6 +220,8 @@ for r in (
     p0b.router,
     publicdata.router,
     award_api.router,
+    # /api/evidence-items/search가 v15의 /api/evidence-items/{evidence_id}보다 먼저 잡히게 앞에 둔다
+    pass_tools.router,
     v15.router,
     check.router,
     twin.router,

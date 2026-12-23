@@ -138,6 +138,7 @@ export function PriceToolsClient() {
               ))}
             </ul>
           )}
+          <a className="btn sec mt-12" href="/market/vendors/compare">같은 업종 업체 나란히 비교하기</a>
         </section>
       </>}
     </ProductShell>

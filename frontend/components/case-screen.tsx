@@ -1,6 +1,7 @@
 "use client";
 import { changeConditions } from "@/lib/decision-change";
 import { CorrectionImpact } from "@/components/correction-impact";
+import { EvidenceBundleButton } from "@/components/evidence-bundle-button";
 import { RecoveryCompare } from "@/components/recovery-compare";
 import { DisputeRoutes } from "@/components/dispute-routes";
 import Link from "next/link";
@@ -177,6 +178,7 @@ export function CaseScreen({ id }: { id: string }) {
     {clauses.map((c) => <EvidenceCard key={c.clause_id} source={`계약서 · ${c.title}`} where={`${pass?.contract.version ?? 1}번째 판`} quote={c.text} />)}
     {cites.map((c) => <EvidenceCard key={c.citation_id} source={`${sourceName(c.source_id)} ${c.article}`} where={c.source_version ? `${c.source_version.replaceAll("-", ".")} 판` : undefined} quote={c.quote} />)}
     {action && !cites.length && <p className="sub">요청서에 연결된 근거가 아직 없어요. 근거를 확인할 때까지 승인할 수 없어요.</p>}
+    <EvidenceBundleButton caseId={data.case_id} className="btn sec sm mt-12" />
   </Fold>;
   const corrected = <>
     {data.supersedes_case_id && <div className="guard mt-16"><div><b>정정 공지를 기준으로 다시 확인했어요.</b> 이전 요청서는 쓸 수 없어요.</div></div>}
