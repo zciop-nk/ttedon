@@ -13,6 +13,7 @@
 게스트 흐름은 그대로다. 로그인하지 않으면 예전처럼 kch_session 쿠키 하나로 동작한다.
 """
 
+import logging
 import secrets
 
 from fastapi import APIRouter, Request, Response
@@ -33,9 +34,11 @@ from app.family import service as family_service
 from app.family.store import FamilyRegistry
 from app.market.registry import identities_of, purge_identities
 from app.session import COOKIE
+from app.support import service as support_service
 
-from .deps import Store, market_registry
+from .deps import Store, market_registry, support_registry
 
+log = logging.getLogger(__name__)
 router = APIRouter(prefix="/api", tags=["auth"])
 
 STATE_COOKIE = "kch_oauth_state"
@@ -196,14 +199,26 @@ def _callback(request: Request, provider, name: str):
         return JSONResponse({"error": "oauth_failed", "detail": str(e)}, status_code=e.status)
 
     reg = request.app.state.sessions
+    cookie = request.cookies.get(COOKIE)
+    guest_sid = None if reg.user_for_session(cookie) else reg.session_id_for_cookie(cookie)
     try:
-        _user, session_id = reg.login_with_oauth(request.cookies.get(COOKIE), identity)
+        user, session_id = reg.login_with_oauth(cookie, identity)
     except Exception as e:  # CapacityFull 등
         code_name = "capacity_full" if type(e).__name__ == "CapacityFull" else "login_failed"
         return JSONResponse(
             {"error": code_name, "detail": "지금은 로그인 세션을 만들 수 없어요"},
             status_code=503,
         )
+    if guest_sid:
+        try:
+            support_service.transfer_guest(
+                support_registry(request),
+                guest_session_id=guest_sid,
+                principal=f"user:{user.user_id}",
+                session_id=reg.session_id_for_cookie(session_id) or guest_sid,
+            )
+        except Exception:  # 로그인은 이미 끝났으므로 막지 않는다
+            log.exception("게스트 문의·신고를 계정으로 옮기지 못했습니다")
 
     s = get_settings()
     target = s.auth_success_redirect or f"{_base_url(request)}/api/me"
@@ -222,6 +237,8 @@ def logout(request: Request):
         if sessions.user_for_session(sid) is None and (store := sessions.get(sid)) is not None:
             # 게스트는 로그아웃하면 세션 데이터가 지워지므로 장터 데이터도 함께 정리한다
             purge_identities(market_registry(request), identities_of(store))
+            # 문의·신고도 접수 번호·분류·처리 상태·시각만 남긴다
+            support_service.anonymize_owner(support_registry(request), session_ids=[sid])
         sessions.logout(sid)
     response = JSONResponse({"logged_out": True})
     _clear_cookie(response, COOKIE)
@@ -286,6 +303,7 @@ def delete_account(request: Request):
     - 세션 저장소 밖의 가족(family_store) 데이터는 그룹 해체·구성원 익명화·공유 철회로 정리,
       결제(billing_store) 기록은 거래 기록 보존을 위해 남기되 개인식별자를 익명화한다
     - 장터(market_store)의 내 매물·희망·메시지는 지우고, 상대방의 거래 기록에서는 식별자를 뺀다
+    - 문의·신고(support_store)는 접수 번호·분류·처리 상태·시각만 남기고 식별자와 내용을 지운다
     - 다른 사용자의 데이터는 건드리지 않는다
     """
     sid = request.cookies.get(COOKIE)
@@ -299,6 +317,7 @@ def delete_account(request: Request):
     attempted, revoked = _revoke_stored_tokens(request, sid)
     store = reg.get(sid)
     market_ids = identities_of(store) if store is not None else []
+    data_sid = reg.session_id_for_cookie(sid)
     result = reg.delete_account(sid)
     if result is None:  # 그사이 로그아웃·만료됨
         return JSONResponse(
@@ -311,6 +330,9 @@ def delete_account(request: Request):
         _billing_registry(request), principal=principal
     )
     market_summary = purge_identities(market_registry(request), market_ids)
+    support_summary = support_service.anonymize_owner(
+        support_registry(request), principals=[principal], session_ids=[data_sid]
+    )
     response = JSONResponse(
         {
             "deleted": True,
@@ -322,6 +344,7 @@ def delete_account(request: Request):
             "family": family_summary,
             "billing": billing_summary,
             "market": market_summary,
+            "support": support_summary,
         }
     )
     _clear_cookie(response, COOKIE)

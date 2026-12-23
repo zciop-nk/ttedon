@@ -9,8 +9,9 @@ from pydantic import BaseModel
 from app.config import get_settings
 from app.market.registry import identities_of, purge_identities
 from app.session import COOKIE, CapacityFull
+from app.support import service as support_service
 
-from .deps import market_registry
+from .deps import market_registry, support_registry
 
 log = logging.getLogger(__name__)
 router = APIRouter(prefix="/api", tags=["session"])
@@ -121,6 +122,12 @@ def end(request: Request, response: Response) -> Response:
     store = sessions.get(cookie)
     if store is not None:
         purge_identities(market_registry(request), identities_of(store))
+        user = sessions.user_for_session(cookie)
+        support_service.anonymize_owner(
+            support_registry(request),
+            principals=[f"user:{user.user_id}"] if user else [],
+            session_ids=[sessions.session_id_for_cookie(cookie)],
+        )
     sessions.drop(cookie)
     response.status_code = 204
     response.delete_cookie(

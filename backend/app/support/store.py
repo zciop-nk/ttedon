@@ -77,6 +77,21 @@ class SupportRegistry:
     def list_where(self, collection: str, **equals: Any) -> list[dict[str, Any]]:
         return [b for b in self.list(collection) if all(b.get(k) == v for k, v in equals.items())]
 
+    def list_owned(self, collection: str, owners: dict[str, list[str]]) -> list[dict[str, Any]]:
+        """``{필드: 값들}`` 중 하나라도 맞는 접수 건. 세션 만료 때마다 부르므로 DB에서 거른다."""
+        if self.pool is None:
+            return [
+                b for b in self.list(collection) if any(b.get(k) in v for k, v in owners.items())
+            ]
+        where = " OR ".join("body->>%s = ANY(%s)" for _ in owners)
+        params = [p for k, v in owners.items() for p in (k, v)]
+        with self.pool.connection() as conn:
+            rows = conn.execute(
+                f"SELECT body FROM support_store WHERE collection = %s AND ({where})",
+                (collection, *params),
+            ).fetchall()
+        return [dict(r[0]) for r in rows]
+
     def clear(self) -> None:
         if self.pool is None:
             with self.lock:

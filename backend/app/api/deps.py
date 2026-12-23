@@ -5,6 +5,7 @@ from fastapi import Depends, HTTPException, Request
 from app.approval.store import InMemoryStore
 from app.market.registry import MarketRegistry, MarketStore
 from app.session import COOKIE
+from app.support.store import SupportRegistry
 
 NO_SESSION = "세션이 없거나 만료됐어요. POST /api/session으로 다시 시작해 주세요"
 
@@ -26,6 +27,15 @@ def market_registry(request: Request) -> MarketRegistry:
     if reg is None:
         pool = getattr(request.app.state.sessions, "pool", None)
         reg = request.app.state.market_registry = MarketRegistry(pool)
+    return reg
+
+
+def support_registry(request: Request) -> SupportRegistry:
+    """문의·신고 공용 저장소. 앱 시작 때 만들지 않았으면(테스트 등) 세션과 같은 pool로 만든다."""
+    reg = getattr(request.app.state, "support_registry", None)
+    if reg is None:
+        pool = getattr(request.app.state.sessions, "pool", None)
+        reg = request.app.state.support_registry = SupportRegistry(pool)
     return reg
 
 
