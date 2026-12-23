@@ -36,7 +36,7 @@ export function PassCard({ p, alert, all = [] }: { p: Pass; alert?: "closure" | 
 export function LoanCard({ v }: { v: LoanView }) {
   const L = v.loan, d = daysUntil(L.due_on), done = L.status === "completed";
   return <Link className="card press prow" href={`/loans/${encodeURIComponent(L.loan_id)}`}>
-    <div className="top"><span className="nm">{L.counterparty_ref}에게 {L.role === "lender" ? "빌려준" : "빌린"} 돈</span>
+    <div className="top"><span className="nm">{L.counterparty_ref}에게 {L.role === "lender" ? "빌려준" : "빌린"} 돈{v.relation_label && <> <Chip tone="line">{v.relation_label}</Chip></>}</span>
       {done ? <Chip tone="forest">완료</Chip> : L.status === "pending_review" ? <Chip tone="amber">내용 확인 필요</Chip>
         : <Chip tone={d != null && d <= 7 ? "coral" : "line"}>{d != null && d >= 0 && L.due_on ? `${formatDate(L.due_on)} · ${dLabel(d)}` : dLabel(d)}</Chip>}</div>
     <b className="fig num">{done ? <>{won(L.principal)} <small>모두 {L.role === "lender" ? "받음" : "갚음"}</small></> : <>{won(v.balance)} <small>남음</small></>}</b>

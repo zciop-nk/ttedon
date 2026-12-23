@@ -117,6 +117,8 @@ export type LoanView = { loan: Loan; balance: number | null; repayment_snapshot:
   deadline_declined?: boolean; case?: LoanCase;
   /** 이자 총액과 남은 이자. 아직 정하지 않았으면 null이에요. */
   interest_total?: number | null; interest_remaining?: number | null;
+  /** 사용자가 고른 관계. 고르지 않았으면 null이에요. */
+  relation_label?: string | null;
   repayment_progress?: { principal: number | null; confirmed_received_amount: number; confirmed_principal_paid: number; pending_amount: number; balance: number | null; progress_pct: number | null; next_check_on: string | null } };
 export type Profile = { display_name: string | null; profile_version: number };
 export const v15 = {
@@ -124,6 +126,8 @@ export const v15 = {
   notifications: (signal?: AbortSignal) => request<{ items: Notification[]; unread: number }>("/api/notifications", { signal }),
   read: (id: string) => request<{ read: boolean }>(`/api/notifications/${encodeURIComponent(id)}/read`, { method: "POST" }),
   loans: (signal?: AbortSignal) => request<LoanView[]>("/api/loans", { signal }),
+  readLoanCapture: (file: File, consentExternal: boolean) => { const form = new FormData(); form.append("file", file); if (consentExternal) form.append("consent_external", "true");
+    return request<{ text: string; saved: boolean }>("/api/loans/read-capture", { method: "POST", body: form }); },
   loan: (id: string, signal?: AbortSignal) => request<LoanView>(`/api/loans/${encodeURIComponent(id)}`, { signal }),
   createLoan: (body: { counterparty_ref: string; principal?: number; due_on?: string; interest_kind?: "none_explicit" | "agreed" | "unknown"; interest_basis?: string; annual_rate_pct?: number | null; installment_count?: number | null; funded?: boolean }) =>
     request<LoanView>("/api/loans", { method: "POST", body: JSON.stringify(body) }),
@@ -489,7 +493,7 @@ export type PortfolioPass = { pass_id: string; business: { name: string; branch:
   confirmed_goal: { goal: string; confirmed_at: string } | null; priority: { rank: number; kind: string; why: string[] } | null; why: string[];
   conflicts: { type: string; pass_id?: string; pass_ids?: string[]; message: string }[];
   alternatives: { kind: string; label: string; contract_clause_found: boolean; suggested: boolean; note: string; estimated_value?: number | null; estimate_note?: string }[];
-  expiry_urgency: string; recommended_order: number; first_to_watch: boolean };
+  expiry_urgency: string; recommended_order: number; first_to_watch: boolean; unusable_reason?: "closed" | "all_used" | "expired" | null };
 export type PassPortfolio = { as_of: string; pass_count: number; priority_engine: string; reused_priorities: { rank: number; kind: string; id: string; why: string[] }[];
   passes: PortfolioPass[]; conflicts: { type: string; message: string; pass_id?: string; pass_ids?: string[] }[];
   calendar: { source: string; real_google_calendar: boolean; stub_is_not_real: boolean; events_checked: number; note: string };

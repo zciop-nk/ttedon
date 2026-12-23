@@ -46,6 +46,13 @@ export function dateIn(text: string, today: string, future = true): string | nul
   return null;
 }
 
+/** 카톡 글에서 금액·갚는 날. 서로 다른 값이 둘 이상이면 어느 것인지 모르니 비워 둬요. */
+export function readChat(raw: string, today: string): { amount: string; due: string } {
+  const lines = raw.split(/[\n.!?]+/), only = <T,>(xs: (T | null)[]) => { const s = new Set(xs.filter((x): x is T => x != null)); return s.size === 1 ? [...s][0] : null; };
+  const won = only(lines.map(wonIn)), due = only(lines.filter((l) => /까지|갚|돌려/.test(l)).map((l) => dateIn(l, today)));
+  return { amount: won ? String(won) : "", due: due ?? "" };
+}
+
 export function readTalk(raw: string, today: string): Talk {
   const text = raw.trim().replace(/\s+/g, " ");
   if (!text) return { kind: "unknown" };

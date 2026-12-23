@@ -3,12 +3,12 @@
 import { useCallback, useEffect, useState } from "react";
 import { errorMessage, p0b } from "@/lib/api";
 
-const REL = [
+export const REL = [
   { value: "family", label: "가족" }, { value: "friend", label: "친구" }, { value: "colleague", label: "동료·업무" },
   { value: "acquaintance", label: "지인" }, { value: "other", label: "기타" }, { value: "unknown", label: "관계 미확인" },
 ];
 
-export function LoanRelation({ loanId }: { loanId: string }) {
+export function LoanRelation({ loanId, onSaved }: { loanId: string; onSaved?: () => void }) {
   const [rel, setRel] = useState<string | null>(null);
   const [known, setKnown] = useState(false);
   const [preview, setPreview] = useState<{ rule: string; draft_lines: string[]; note: string } | null>(null);
@@ -27,6 +27,7 @@ export function LoanRelation({ loanId }: { loanId: string }) {
       setRel(r.relation); setKnown(r.relation_known);
       setPreview(await p0b.tonePreview(loanId));
       setMsg(`관계를 '${r.label ?? value}'로 저장했어요.`);
+      onSaved?.();
     } catch (e) { setFail(errorMessage(e)); } finally { setBusy(false); }
   }
   return <section aria-label="차용 관계와 말투">

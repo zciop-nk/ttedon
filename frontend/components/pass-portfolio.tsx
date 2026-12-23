@@ -25,7 +25,9 @@ export function PassPortfolio({ passes = [] }: { passes?: Pass[] }) {
     return () => ac.abort();
   }, []);
   if (!d || d.pass_count < 2) return null;
-  const rows = d.passes.slice().sort((a, b) => a.recommended_order - b.recommended_order), first = rows[0];
+  // 문을 닫았거나 다 썼거나 만료된 이용권은 "뭐부터 쓸지"에서 빼요.
+  const rows = d.passes.filter((p) => !p.unusable_reason).sort((a, b) => a.recommended_order - b.recommended_order), first = rows[0];
+  if (rows.length < 2) return null;
   const tagOf = (id: string) => { const x = passes.find((q) => q.pass_id === id); return x ? passTag(x, passes) : ""; };
   const place = (p: typeof first) => `${p.business.name}${p.business.branch ? ` ${p.business.branch}` : ""}`;
   const name = (p: typeof first) => { const t = tagOf(p.pass_id); return t ? `${place(p)} (${t})` : place(p); };

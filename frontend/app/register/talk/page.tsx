@@ -9,7 +9,7 @@ import { Face, SCENE } from "@/components/td/ui";
 import { handTalk, readTalk } from "@/lib/talk";
 import { MAX_RECORD_S, clock } from "@/lib/voice";
 
-const EX = ["친구 B한테 100만 원 1월 25일까지 빌려줬어", "필라테스 30회권 150만 원에 어제 끊었어"];
+const EX = ["하린한테 100만 원 1월 25일까지 빌려줬어", "필라테스 30회권 150만 원에 어제 끊었어"];
 export default function Talk() {
   const router = useRouter();
   const [text, setText] = useState("");

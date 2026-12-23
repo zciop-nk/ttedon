@@ -3,12 +3,13 @@
 // 대화에서는 상환일 변경 요청과 날짜만 뽑아요. 금액·이자는 약속 조건으로 쓰지 않아요. 승인은 모의 보낸 편지함에만 저장해요.
 import { useEffect, useState } from "react";
 import { CopyButton } from "@/components/submit-guide";
+import { RelationHint } from "@/components/relation-hint";
 import { Fold } from "@/components/td/flow";
 import { Dec, Guard } from "@/components/td/ui";
 import { Sheet } from "@/components/ui";
 import { DECISION_LABEL } from "@/lib/copy";
 import { PREVIEW_HELP, PREVIEW_NOTICE, PREVIEW_STICKERS, PREVIEW_TITLE } from "@/lib/preview-copy";
-import { errorMessage, v15, type LoanArtifact, type LoanView } from "@/lib/api";
+import { errorMessage, p0b, v15, type LoanArtifact, type LoanView } from "@/lib/api";
 
 const REC: Record<string, string> = { retain_due_on: "기존 상환일 유지로 답하기", review_amendment: "날짜 변경 합의 검토" };
 const GOAL = { deadline_matters: "기한이 중요해요", flexible: "일정은 유연해요" } as const;
@@ -33,6 +34,12 @@ export function LoanTalk({ v, onChange }: { v: LoanView; onChange: () => void })
     setBusy(true); setErr(""); setNote("");
     try { const r = await fn(); setNote(ok(r)); setText(""); onChange(); } catch (e) { setErr(errorMessage(e)); } finally { setBusy(false); }
   }
+  // 관계만 저장하고, 붙여 넣은 글은 그대로 둬요.
+  async function pickRelation(value: string) {
+    if (busy) return;
+    setBusy(true); setErr("");
+    try { await p0b.setLoanRelation(v.loan.loan_id, value); setNote("관계를 저장했어요."); onChange(); } catch (e) { setErr(errorMessage(e)); } finally { setBusy(false); }
+  }
   const goal = v.preference.goal ?? null, wait = arts.filter((a) => a.status === "pending_approval");
   return <>
     <Fold title="상대가 보낸 말" sub={wait.length ? `준비한 답장 ${wait.length}건을 봐 주세요` : "날짜를 바꾸자는 말이 왔나요?"} open={wait.length > 0 || !!note || !!err}>
@@ -45,6 +52,7 @@ export function LoanTalk({ v, onChange }: { v: LoanView; onChange: () => void })
     <div className="field mt-16"><label htmlFor="loan-msg">받은 말 붙여 넣기</label>
       <textarea id="loan-msg" className="inp" rows={3} maxLength={500} value={text} disabled={busy} placeholder="예: 2월 25일로 갚는 날짜를 바꿀 수 있을까?" onChange={(e) => setText(e.target.value)} />
       <p className="help">상환일을 바꾸자는 요청과 날짜만 읽어요. 금액·이자 말은 약속 조건을 바꾸지 않아요.</p></div>
+    {!v.relation_label && <RelationHint text={text} disabled={busy} onPick={pickRelation} />}
     <div className="btn-row mt-12">
       <button type="button" className="btn sec sm" disabled={busy || !text.trim()} onClick={() => go(() => v15.loanMessage(v.loan.loan_id, text.trim()), (r) => {
         const c = r as { case: { decision: string; summary: string } };
