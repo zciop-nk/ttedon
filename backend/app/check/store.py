@@ -27,6 +27,10 @@ from psycopg.types.json import Jsonb
 
 COLLECTION_CHECK = "check"
 COLLECTION_SHARE = "share"
+# 확장 컬렉션(B09 퍼널 이벤트·B10 A/B 배정·노출·전환·B12 점검→목표 초안)
+COLLECTION_FUNNEL = "funnel_event"
+COLLECTION_EXPERIMENT = "experiment_doc"
+COLLECTION_GOAL_DRAFT = "check_goal_draft"
 GUEST_ACCESS_COOKIE = "kch_check"
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS public_checks (
@@ -56,6 +60,9 @@ class CheckRegistry:
         self._data: dict[str, dict[str, dict[str, Any]]] = {
             COLLECTION_CHECK: {},
             COLLECTION_SHARE: {},
+            COLLECTION_FUNNEL: {},
+            COLLECTION_EXPERIMENT: {},
+            COLLECTION_GOAL_DRAFT: {},
         }
         if pool is not None:
             with pool.connection() as conn:
@@ -128,10 +135,53 @@ class CheckRegistry:
             self._put(COLLECTION_SHARE, token, cur)
             return cur
 
+    # ---- 확장 컬렉션 공용 읽기/쓰기 (퍼널·실험·목표 초안) ------------------------------
+    def put_kv(self, collection: str, key: str, body: dict[str, Any]) -> None:
+        """collection이 위 상수 중 하나일 때만 저장한다(임의 테이블 오염 방지)."""
+        if collection not in (
+            COLLECTION_FUNNEL,
+            COLLECTION_EXPERIMENT,
+            COLLECTION_GOAL_DRAFT,
+        ):
+            raise ValueError(f"허용되지 않은 컬렉션: {collection!r}")
+        with self.lock:
+            self._put(collection, key, body)
+
+    def get_kv(self, collection: str, key: str) -> dict[str, Any] | None:
+        if collection not in (
+            COLLECTION_FUNNEL,
+            COLLECTION_EXPERIMENT,
+            COLLECTION_GOAL_DRAFT,
+        ):
+            raise ValueError(f"허용되지 않은 컬렉션: {collection!r}")
+        return self._get(collection, key)
+
+    def list_kv(self, collection: str) -> list[dict[str, Any]]:
+        if collection not in (
+            COLLECTION_FUNNEL,
+            COLLECTION_EXPERIMENT,
+            COLLECTION_GOAL_DRAFT,
+        ):
+            raise ValueError(f"허용되지 않은 컬렉션: {collection!r}")
+        if self.pool is None:
+            with self.lock:
+                return [copy.deepcopy(v) for v in self._data[collection].values()]
+        with self.pool.connection() as conn:
+            rows = conn.execute(
+                "SELECT body FROM public_checks WHERE collection = %s", (collection,)
+            ).fetchall()
+        return [copy.deepcopy(dict(r[0])) for r in rows]
+
     def clear(self) -> None:
         if self.pool is None:
             with self.lock:
-                self._data = {COLLECTION_CHECK: {}, COLLECTION_SHARE: {}}
+                self._data = {
+                    COLLECTION_CHECK: {},
+                    COLLECTION_SHARE: {},
+                    COLLECTION_FUNNEL: {},
+                    COLLECTION_EXPERIMENT: {},
+                    COLLECTION_GOAL_DRAFT: {},
+                }
             return
         with self.lock, self.pool.connection() as conn:
             conn.execute("DELETE FROM public_checks")

@@ -15,6 +15,7 @@ import copy
 import hashlib
 import re
 import secrets
+import threading
 from datetime import date, datetime, timedelta
 from typing import Any
 
@@ -25,9 +26,25 @@ from app.v15 import contract_ops as cops
 from app.v15 import transfer_review as tr
 from app.v15.common import as_date, days_before, excerpt, now_kst, pct_values
 
+from . import extensions as check_ext
+
 MAX_TEXT_CHARS = 50_000
 MAX_CLAUSES = 200
 SHARE_TTL_DAYS = 30
+# 공유 리포트 렌더 캐시 — 철회·잠금해제 때 즉시 비운다(캐시된 링크도 404).
+_SHARE_REPORT_CACHE: dict[str, dict[str, Any]] = {}
+_SHARE_CACHE_LOCK = threading.RLock()
+
+
+def invalidate_share_cache(token: str | None = None) -> None:
+    """공유 리포트 캐시를 비운다. token이 None이면 전체."""
+    with _SHARE_CACHE_LOCK:
+        if token is None:
+            _SHARE_REPORT_CACHE.clear()
+        else:
+            _SHARE_REPORT_CACHE.pop(token, None)
+
+
 REPORT_PRICE_KRW = 2900
 CHECK_DISCLAIMER = (
     "이 점검은 계약서 문구와 입력값을 규칙으로 분석한 사전 점검이에요. "
@@ -926,6 +943,7 @@ def public_view(
                 )
             ),
         },
+        "questions": check_ext.report_questions(record),
     }
 
 
@@ -1066,6 +1084,7 @@ def create_share(
         "expires_at": expires.isoformat(),
         "ttl_days": SHARE_TTL_DAYS,
         "views": 0,
+        "revoked_at": None,
         "report": build_share_report(record),
     }
     registry.save_share(share)
@@ -1088,7 +1107,8 @@ def get_share_view(
     guest_cache: Any = None,
 ) -> dict[str, Any]:
     share = registry.get_share(token)
-    if share is None:
+    if share is None or share.get("revoked_at"):
+        # 철회된 링크는 존재 여부를 알리지 않고 404 — 캐시(views 응답)도 무효
         raise CheckError(404, "share_not_found", "공유 점검서를 찾을 수 없어요")
     moment = now or now_kst()
     expires = as_date(share.get("expires_at"))
@@ -1104,8 +1124,12 @@ def get_share_view(
     )
     if expired:
         raise CheckError(410, "share_expired", "공유 링크가 만료됐어요")
+    # 응답 캐시에 남아 있던 view도 철회·만료 확인을 통과한 뒤에만 쓰게 한다
     updated = registry.increment_share_views(token)
     if updated is None:
+        raise CheckError(404, "share_not_found", "공유 점검서를 찾을 수 없어요")
+    if updated.get("revoked_at"):
+        invalidate_share_cache(token)
         raise CheckError(404, "share_not_found", "공유 점검서를 찾을 수 없어요")
     report = updated.get("report") or {}
     # 읽을 때도 fail-closed: 점검 기록이 있으면 현재 paid 상태로 다시 만들고,
@@ -1118,6 +1142,13 @@ def get_share_view(
             record = peek(check_id)
     if record is not None:
         report = build_share_report(record)
+        with _SHARE_CACHE_LOCK:
+            _SHARE_REPORT_CACHE[token] = copy.deepcopy(report)
+    else:
+        with _SHARE_CACHE_LOCK:
+            cached = _SHARE_REPORT_CACHE.get(token)
+        if cached is not None:
+            report = cached
     paid = bool(report.get("paid"))
     out = copy.deepcopy(report)
     items = _apply_share_lock(out.get("items") or [], paid=paid)

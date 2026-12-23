@@ -65,6 +65,19 @@
       "default": null,
       "title": "On"
     },
+    "used_at": {
+      "anyOf": [
+        {
+          "format": "date-time",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Used At"
+    },
     "expected_version": {
       "anyOf": [
         {

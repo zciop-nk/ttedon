@@ -5,7 +5,7 @@
 - 금액·횟수는 모르면 None으로 둔다. 추측해서 채우지 않는다.
 """
 
-from datetime import date
+from datetime import date, datetime
 from typing import Any
 
 from pydantic import ConfigDict, Field, model_validator
@@ -272,6 +272,8 @@ class UsageRecordIn(_In):
     sessions: int | None = None
     last_used_on: date | None = None
     on: date | None = None
+    # 실제 이용 시각(선택) — 요일·시간대 이용 패턴(F02-01)에 쓴다. 없으면 기록 시각으로 대신한다
+    used_at: datetime | None = None
     expected_version: int | None = Field(default=None, ge=0)
 
     @model_validator(mode="after")

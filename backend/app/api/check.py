@@ -31,11 +31,12 @@ from typing import Any
 
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse, Response
-from pydantic import BaseModel, ConfigDict, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from app.approval.store import now
 from app.billing import service as billing_service
 from app.billing.providers import provider_readiness
+from app.check import extensions as check_ext
 from app.check import service as check_service
 from app.check.limiter import CheckAnalyzeRateLimiter, RateLimitDecision
 from app.check.store import GUEST_ACCESS_COOKIE, CheckRegistry, GuestCheckCache
@@ -168,11 +169,18 @@ def _analyze_limiter(request: Request) -> CheckAnalyzeRateLimiter:
 
 
 def _analyze_rate_keys(request: Request) -> list[str]:
-    """세션(쿠키가 있으면) · IP(항상) 두 기준 모두로 센다."""
+    """세션(쿠키가 있으면) · IP(항상) · 기기(헤더 또는 점검 쿠키) 기준 모두로 센다."""
     keys = [f"ip:{client_key(request)}"]
     sid = request.cookies.get(COOKIE)
     if sid:
         keys.append(f"session:{token_hash(sid)[:32]}")
+    device = (request.headers.get("x-device-id") or "").strip()[:160]
+    if device:
+        keys.append(f"device:{token_hash(device)[:32]}")
+    else:
+        chk = _check_token(request)
+        if chk:
+            keys.append(f"device:{token_hash(chk)[:32]}")
     return keys
 
 
@@ -589,6 +597,7 @@ def _refresh_shares(request: Request, record: dict[str, Any]) -> None:
                 continue
             share["report"] = check_service.build_share_report(record)
             reg.save_share(share)
+            check_service.invalidate_share_cache(str(share.get("token")))
     except Exception:  # noqa: BLE001 — 공유 갱신 실패가 해제 응답을 막지 않는다
         pass
 
@@ -614,11 +623,148 @@ def share_check(check_id: str, request: Request):
 def public_share(token: str, request: Request):
     try:
         guest_cache = getattr(request.app.state, "guest_check_cache", None)
-        return check_service.get_share_view(
+        view = check_service.get_share_view(
             _registry(request), token, now=now(), guest_cache=guest_cache
         )
     except check_service.CheckError as e:
-        return _err(e.status, e.code, e.detail)
+        resp = _err(e.status, e.code, e.detail)
+        resp.headers["Cache-Control"] = "no-store"
+        return resp
+    resp = JSONResponse(view)
+    # 공유 링크는 철회·만료 즉시 무효 — 브라우저·프록시 캐시에 남기지 않는다
+    resp.headers["Cache-Control"] = "no-store"
+    return resp
+
+
+@router.delete("/r/{token}")
+def revoke_public_share(token: str, request: Request):
+    """공유 링크 철회(토큰 소지자). 철회하면 같은 토큰 조회는 404다(멱등)."""
+    out = check_ext.revoke_share_by_token(_registry(request), token, now=now())
+    if out is None:
+        return _err(404, "share_not_found", "공유 점검서를 찾을 수 없어요")
+    check_service.invalidate_share_cache(token)
+    return out
+
+
+class ShareEventIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    stage: str
+    visitor_id: str | None = Field(default=None, max_length=120)
+
+
+@router.post("/r/{token}/events")
+def share_funnel_event(token: str, body: ShareEventIn, request: Request):
+    """공유 유입 퍼널 이벤트(click → free → paid). 같은 유입은 1건으로 합쳐요."""
+    share = _registry(request).get_share(token)
+    if share is None or share.get("revoked_at"):
+        return _err(404, "share_not_found", "공유 점검서를 찾을 수 없어요")
+    try:
+        ev = check_ext.record_funnel_event(
+            _registry(request), token, body.stage, visitor_id=body.visitor_id, now=now()
+        )
+    except ValueError as e:
+        return _err(422, "invalid_stage", str(e))
+    return JSONResponse(ev, status_code=201 if ev.get("created") else 200)
+
+
+@router.get("/check/{check_id}/funnel")
+def check_funnel(check_id: str, request: Request):
+    """점검 1건의 공유 유입 퍼널: click → free → paid 건수·전환율."""
+    record, error = _resolve_record(request, check_id)
+    if error is not None:
+        return error
+    return check_ext.funnel_summary(_registry(request), record["check_id"])
+
+
+@router.post("/check/{check_id}/share/revoke")
+def revoke_check_share(check_id: str, request: Request):
+    """점검 소유자가 공유 링크를 철회한다(쿠키 바인딩 확인). 철회 뒤 /api/r/{token} 은 404."""
+    record, error = _resolve_record(request, check_id)
+    if error is not None:
+        return error
+    out = check_ext.revoke_share(_registry(request), record["check_id"], now=now())
+    for share in _registry(request).list_shares():
+        if share.get("check_id") == record["check_id"] and share.get("revoked_at"):
+            check_service.invalidate_share_cache(str(share.get("token")))
+    return out
+
+
+@router.post("/check/{check_id}/goal-draft")
+def check_goal_draft(check_id: str, request: Request):
+    """점검 결과 → 맡길 일(목표)·요청서 초안 (B12 '이 일 맡기기' 연결). 멱등."""
+    record, error = _resolve_record(request, check_id)
+    if error is not None:
+        return error
+    out = check_ext.save_goal_draft(_registry(request), record)
+    return JSONResponse(out, status_code=201 if out.get("created") else 200)
+
+
+# ---------------------------------------------------------------- B10 A/B 실험
+
+
+def _subject_id(request: Request, explicit: str | None = None) -> str:
+    """실험 대상 식별자: 명시값 → X-Device-Id → 점검 쿠키 → 세션 쿠키 순."""
+    if explicit and explicit.strip():
+        return explicit.strip()[:120]
+    device = (request.headers.get("x-device-id") or "").strip()
+    if device:
+        return f"dev-{token_hash(device)[:24]}"
+    chk = _check_token(request)
+    if chk:
+        return f"chk-{token_hash(chk)[:24]}"
+    sid = request.cookies.get(COOKIE)
+    if sid:
+        return f"ses-{token_hash(sid)[:24]}"
+    return "anon-" + token_hash(client_key(request))[:24]
+
+
+@router.get("/experiments/{experiment}/assignment")
+def experiment_assignment(experiment: str, request: Request, subject_id: str | None = None):
+    """A/B 고정 배정. 같은 대상은 다시 물어도 같은 군."""
+    return check_ext.get_or_assign(
+        _registry(request), experiment, _subject_id(request, subject_id), now=now()
+    )
+
+
+class ExposureIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    subject_id: str | None = Field(default=None, max_length=120)
+    context: str | None = Field(default=None, max_length=80)
+
+
+@router.post("/experiments/{experiment}/exposures", status_code=201)
+def experiment_exposure(experiment: str, request: Request, body: ExposureIn | None = None):
+    """실험군 노출 기록 — 같은 대상·같은 맥락은 1번만 센다."""
+    req = body or ExposureIn()
+    out = check_ext.record_exposure(
+        _registry(request),
+        experiment,
+        _subject_id(request, req.subject_id),
+        context=req.context,
+        now=now(),
+    )
+    return JSONResponse(out, status_code=201 if out.get("created") else 200)
+
+
+class ConversionIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    subject_id: str | None = Field(default=None, max_length=120)
+
+
+@router.post("/experiments/{experiment}/conversions")
+def experiment_conversion(experiment: str, request: Request, body: ConversionIn | None = None):
+    """전환 기록(유료 잠금해제 등) — 대상당 1회."""
+    req = body or ConversionIn()
+    out = check_ext.record_conversion(
+        _registry(request), experiment, _subject_id(request, req.subject_id), now=now()
+    )
+    return JSONResponse(out, status_code=201 if out.get("created") else 200)
+
+
+@router.get("/experiments/{experiment}/metrics")
+def experiment_metrics(experiment: str, request: Request):
+    """군별 배정·노출·전환 건수와 전환율."""
+    return check_ext.experiment_metrics(_registry(request), experiment)
 
 
 @router.post("/check/{check_id}/claim")

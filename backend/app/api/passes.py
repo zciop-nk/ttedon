@@ -404,5 +404,10 @@ def record_usage(pass_id: str, store: Store, body: UsageRecordIn | None = None):
     except reg.RegistrationError as e:
         return _fail(e)
     on = (body and (body.on or body.last_used_on)) or now().date()
-    prevention.log_usage(store, pass_id, p.usage.used_sessions, on, via="api")
+    extra: dict[str, str] = {"via": "api"}
+    if body is not None and body.used_at is not None:
+        extra["used_at"] = body.used_at.isoformat()
+        if not (body.on or body.last_used_on):
+            on = body.used_at.date()
+    prevention.log_usage(store, pass_id, p.usage.used_sessions, on, **extra)
     return p

@@ -36,6 +36,12 @@ _PAYMENT = re.compile(
     r"|(해\s*줘|해줘|해\s*주세요|주세요|하자|할래)\s*(결제|송금|이체|입금|출금|충전|구매|주문)",
     re.IGNORECASE,
 )
+# 음성으로 맡긴 일(위임) — 확인 카드에서 저장(F11-06 / E2-05-0046). 발송·결제는 위에서 먼저 차단된다
+# '처리해줘' 같은 일반 변경 요청은 action_confirm으로 남기고, 맡김을 드러내는 말이 있을 때만 위임
+_DELEGATE = re.compile(
+    r"(맡겨|맡아\s*줘|맡아\s*주세요|"
+    r"대신\s*(?:해\s*줘|해\s*주세요|처리|확인|문의|전화|알아봐))"
+)
 CHANGE_WORDS = (
     "등록",
     "추가",
@@ -409,6 +415,8 @@ def detect_intent(text: str) -> str:
         return "blocked_send"
     if _PAYMENT.search(text):
         return "blocked_payment"
+    if _DELEGATE.search(text):
+        return "delegate_confirm"
     if any(w in text for w in CHANGE_WORDS):
         return "action_confirm"
     if _has_any(text, _NOTIFY_WORDS):
@@ -571,10 +579,15 @@ def _confirmation_card(
 ) -> dict[str, Any]:
     cid = new_id("conf")
     expires = moment + timedelta(seconds=max(ttl_s, 1))
+    summary_text = (
+        f"음성으로 맡긴 일 '{message[:80]}'을(를) 저장하기 전에 확인이 필요해요."
+        if action == "delegate_task"
+        else f"'{message[:80]}' 요청을 실행하기 전에 확인이 필요해요."
+    )
     card = {
         "confirmation_id": cid,
         "action": action,
-        "summary": f"'{message[:80]}' 요청을 실행하기 전에 확인이 필요해요.",
+        "summary": summary_text,
         "details": {"message": message, "pass_id": pass_id, "requested_action": action},
         "requires_confirmation": True,
         "status": "pending",
@@ -731,6 +744,20 @@ def run_chat(
             "detail": "결제·송금·이체는 이 경로에서 실행할 수 없어요.",
         }
         reply = "결제나 송금처럼 돈이 나가는 요청은 여기서 실행할 수 없어요."
+    elif intent == "delegate_confirm":
+        # 음성으로 맡긴 일 → 바로 저장하지 않고 확인 카드 → 사용자가 확인하면 저장(E2-05-0046)
+        pending = _confirmation_card(
+            store,
+            action="delegate_task",
+            message=question,
+            pass_id=pass_id,
+            moment=moment,
+            ttl_s=int(getattr(settings, "pending_confirmation_ttl_s", 600)),
+        )
+        reply = (
+            "맡길 일로 저장하기 전에 확인 카드에서 한 번 더 확인해 주세요. "
+            "실제 전화·발송은 여기서 하지 않아요."
+        )
     elif intent == "action_confirm":
         action = _change_action(question)
         pending = _confirmation_card(
