@@ -1,0 +1,1129 @@
+{
+  "tag": "local-rerank-v1",
+  "git_sha": "4688fe76e2667da9af87fe8d983ef70c26d5b34f",
+  "run_at": "2026-12-23T02:18:10+00:00",
+  "split": "all",
+  "n_questions": 40,
+  "configs": {
+    "bm25_no_rerank": {
+      "status": "measured",
+      "reranked": false,
+      "k": 5,
+      "all": {
+        "hit@1": 0.7667,
+        "hit@3": 0.9,
+        "hit@5": 0.9333,
+        "mrr@5": 0.8361,
+        "citation_match@3": 1.0,
+        "no_evidence_wrong_return_rate": 0.8333,
+        "n_scored": 30,
+        "misses": [
+          "RQ-P16",
+          "RQ-L10"
+        ]
+      },
+      "dev": {
+        "hit@1": 0.8,
+        "hit@3": 0.95,
+        "hit@5": 0.95,
+        "mrr@5": 0.8667,
+        "citation_match@3": 1.0,
+        "no_evidence_wrong_return_rate": 0.75,
+        "n_scored": 20,
+        "misses": [
+          "RQ-P16"
+        ]
+      },
+      "holdout": {
+        "hit@1": 0.7,
+        "hit@3": 0.8,
+        "hit@5": 0.9,
+        "mrr@5": 0.775,
+        "citation_match@3": 1.0,
+        "no_evidence_wrong_return_rate": 1.0,
+        "n_scored": 10,
+        "misses": [
+          "RQ-L10"
+        ]
+      },
+      "latency_ms_p50": 0.41,
+      "latency_ms_p95": 0.6,
+      "per_question": [
+        {
+          "id": "RQ-P01",
+          "split": "dev",
+          "answerable": true,
+          "rank": 1,
+          "retrieved": [
+            "easylaw_card_installment:art4",
+            "easylaw_card_installment:art5",
+            "easylaw_card_installment:art3",
+            "easylaw_card_installment:art6",
+            "easylaw_card_installment:art1"
+          ]
+        },
+        {
+          "id": "RQ-P02",
+          "split": "dev",
+          "answerable": true,
+          "rank": 1,
+          "retrieved": [
+            "installment_act:art16-p3",
+            "installment_act:art16-p2",
+            "installment_act:art16-p7",
+            "installment_act:art16-p6",
+            "easylaw_card_installment:art6"
+          ]
+        },
+        {
+          "id": "RQ-P03",
+          "split": "dev",
+          "answerable": true,
+          "rank": 1,
+          "retrieved": [
+            "installment_act:art16-p2",
+            "easylaw_card_installment:art1",
+            "easylaw_card_installment:art5",
+            "installment_act:art2-i1",
+            "easylaw_card_installment:art4"
+          ]
+        },
+        {
+          "id": "RQ-P04",
+          "split": "holdout",
+          "answerable": true,
+          "rank": 1,
+          "retrieved": [
+            "easylaw_card_installment:art1",
+            "easylaw_card_installment:art5",
+            "easylaw_card_installment:art4",
+            "easylaw_card_installment:art2",
+            "easylaw_card_installment:art6"
+          ]
+        },
+        {
+          "id": "RQ-P05",
+          "split": "dev",
+          "answerable": true,
+          "rank": 1,
+          "retrieved": [
+            "easylaw_card_installment:art2",
+            "yoga_pilates_terms:art3-p3",
+            "easylaw_card_installment:art3",
+            "easylaw_card_installment:art4",
+            "easylaw_card_installment:art1"
+          ]
+        },
+        {
+          "id": "RQ-P06",
+          "split": "dev",
+          "answerable": true,
+          "rank": 1,
+          "retrieved": [
+            "door_to_door_act:art31",
+            "door_to_door_act:art32-p2",
+            "door_to_door_act:art32-p1",
+            "door_to_door_act:art32-p3",
+            "door_to_door_act:art2-i10"
+          ]
+        },
+        {
+          "id": "RQ-P07",
+          "split": "dev",
+          "answerable": true,
+          "rank": 2,
+          "retrieved": [
+            "door_to_door_act:art2-i10",
+            "door_to_door_act:art32-p2",
+            "door_to_door_act:art32-p1",
+            "door_to_door_act:art31",
+            "door_to_door_act:art32-p3"
+          ]
+        },
+        {
+          "id": "RQ-P08",
+          "split": "dev",
+          "answerable": true,
+          "rank": 1,
+          "retrieved": [
+            "yoga_pilates_terms:art9-p1",
+            "door_to_door_act:art32-p4",
+            "door_to_door_act:art32-p3",
+            "door_to_door_act:art32-p2",
+            "door_to_door_act:art32-p1"
+          ]
+        },
+        {
+          "id": "RQ-P09",
+          "split": "dev",
+          "answerable": true,
+          "rank": 2,
+          "retrieved": [
+            "yoga_pilates_terms:art11-p3",
+            "yoga_pilates_terms:art9-p1",
+            "dispute_criteria_sports:art2",
+            "dispute_criteria_sports:art6",
+            "dispute_criteria_sports:art5-i2"
+          ]
+        },
+        {
+          "id": "RQ-P10",
+          "split": "holdout",
+          "answerable": true,
+          "rank": null,
+          "retrieved": [
+            "yoga_pilates_terms:art2-p1",
+            "yoga_pilates_terms:art12-p2",
+            "door_to_door_act:art31",
+            "yoga_pilates_terms:art7-p3",
+            "installment_act:art16-p5"
+          ]
+        },
+        {
+          "id": "RQ-P11",
+          "split": "holdout",
+          "answerable": true,
+          "rank": 4,
+          "retrieved": [
+            "yoga_pilates_terms:art5-p2",
+            "yoga_pilates_terms:art11-p3",
+            "dispute_criteria_sports:art5-i1",
+            "yoga_pilates_terms:art9-p1",
+            "dispute_criteria_sports:art4-i1"
+          ]
+        },
+        {
+          "id": "RQ-P12",
+          "split": "dev",
+          "answerable": true,
+          "rank": 1,
+          "retrieved": [
+            "yoga_pilates_terms:art11-p1",
+            "yoga_pilates_terms:art6-p8",
+            "yoga_pilates_terms:art12-p1",
+            "yoga_pilates_terms:art2-p1",
+            "easylaw_card_installment:art6"
+          ]
+        },
+        {
+          "id": "RQ-P13",
+          "split": "holdout",
+          "answerable": true,
+          "rank": null,
+          "retrieved": [
+            "yoga_pilates_terms:art3-p3",
+            "yoga_pilates_terms:art2-p2",
+            "yoga_pilates_terms:art3-p1",
+            "yoga_pilates_terms:art4-p1",
+            "yoga_pilates_terms:art16-p2"
+          ]
+        },
+        {
+          "id": "RQ-P14",
+          "split": "holdout",
+          "answerable": true,
+          "rank": null,
+          "retrieved": [
+            "yoga_pilates_terms:art3-p3",
+            "yoga_pilates_terms:art2-p2",
+            "yoga_pilates_terms:art8-p2",
+            "yoga_pilates_terms:art3-p1",
+            "yoga_pilates_terms:art12-p2"
+          ]
+        },
+        {
+          "id": "RQ-P15",
+          "split": "holdout",
+          "answerable": true,
+          "rank": 1,
+          "retrieved": [
+            "installment_act:art16-p3",
+            "installment_act:art16-p2",
+            "installment_act:art16-p7",
+            "easylaw_card_installment:art3",
+            "installment_act:art16-p6"
+          ]
+        },
+        {
+          "id": "RQ-P16",
+          "split": "dev",
+          "answerable": true,
+          "rank": null,
+          "retrieved": [
+            "yoga_pilates_terms:art5-p2",
+            "yoga_pilates_terms:art17-p4",
+            "yoga_pilates_terms:art7-p1",
+            "yoga_pilates_terms:art7-p2",
+            "yoga_pilates_terms:art17-p3"
+          ]
+        },
+        {
+          "id": "RQ-P17",
+          "split": "dev",
+          "answerable": true,
+          "rank": null,
+          "retrieved": [
+            "dispute_criteria_sports:art2",
+            "dispute_criteria_sports:art5-i1",
+            "dispute_criteria_sports:art5-i2",
+            "dispute_criteria_sports:art9",
+            "dispute_criteria_sports:art4-i2"
+          ]
+        },
+        {
+          "id": "RQ-P18",
+          "split": "holdout",
+          "answerable": true,
+          "rank": 1,
+          "retrieved": [
+            "yoga_pilates_terms:art12-p2",
+            "yoga_pilates_terms:art2-p1",
+            "yoga_pilates_terms:art9-p3",
+            "easylaw_card_installment:art2",
+            "yoga_pilates_terms:art4-p3"
+          ]
+        },
+        {
+          "id": "RQ-L01",
+          "split": "dev",
+          "answerable": true,
+          "rank": 1,
+          "retrieved": [
+            "civil_code:art598",
+            "civil_code:art603-p1",
+            "civil_code:art600",
+            "interest_limit_act:art7",
+            "interest_limit_act:art2-p3"
+          ]
+        },
+        {
+          "id": "RQ-L02",
+          "split": "dev",
+          "answerable": true,
+          "rank": 1,
+          "retrieved": [
+            "civil_code:art600",
+            "interest_limit_act:art2-p3",
+            "interest_limit_act:art2-p4",
+            "interest_limit_act:art2-p2",
+            "interest_limit_rate_decree:art0"
+          ]
+        },
+        {
+          "id": "RQ-L03",
+          "split": "dev",
+          "answerable": true,
+          "rank": 1,
+          "retrieved": [
+            "civil_code:art379",
+            "interest_limit_act:art2-p3",
+            "interest_limit_act:art3",
+            "interest_limit_act:art2-p1",
+            "civil_code:art397-p1"
+          ]
+        },
+        {
+          "id": "RQ-L04",
+          "split": "dev",
+          "answerable": true,
+          "rank": 1,
+          "retrieved": [
+            "interest_limit_act:art2-p4",
+            "interest_limit_act:art2-p2",
+            "interest_limit_act:art2-p3",
+            "interest_limit_act:art2-p5",
+            "interest_limit_act:art2-p1"
+          ]
+        },
+        {
+          "id": "RQ-L05",
+          "split": "dev",
+          "answerable": true,
+          "rank": 1,
+          "retrieved": [
+            "interest_limit_act:art2-p2",
+            "interest_limit_act:art2-p3",
+            "interest_limit_act:art2-p4",
+            "interest_limit_act:art2-p1",
+            "interest_limit_rate_decree:art0"
+          ]
+        },
+        {
+          "id": "RQ-L06",
+          "split": "holdout",
+          "answerable": true,
+          "rank": 1,
+          "retrieved": [
+            "civil_code:art603-p2",
+            "civil_code:art603-p1",
+            "interest_limit_act:art2-p3",
+            "interest_limit_act:art3",
+            "interest_limit_act:art2-p1"
+          ]
+        },
+        {
+          "id": "RQ-L07",
+          "split": "holdout",
+          "answerable": true,
+          "rank": 2,
+          "retrieved": [
+            "civil_code:art477",
+            "civil_code:art468",
+            "civil_code:art476-p2",
+            "civil_code:art476-p3",
+            "civil_code:art474"
+          ]
+        },
+        {
+          "id": "RQ-L08",
+          "split": "dev",
+          "answerable": true,
+          "rank": 1,
+          "retrieved": [
+            "civil_code:art387-p2",
+            "civil_code:art387-p1",
+            "civil_code:art600",
+            "civil_code:art477",
+            "civil_code:art397-p1"
+          ]
+        },
+        {
+          "id": "RQ-L09",
+          "split": "dev",
+          "answerable": true,
+          "rank": 1,
+          "retrieved": [
+            "civil_code:art397-p2",
+            "civil_code:art397-p1",
+            "civil_code:art600",
+            "civil_code:art387-p1",
+            "civil_code:art387-p2"
+          ]
+        },
+        {
+          "id": "RQ-L10",
+          "split": "holdout",
+          "answerable": true,
+          "rank": null,
+          "retrieved": [
+            "interest_limit_act:art2-p5",
+            "civil_code:art477",
+            "interest_limit_act:art2-p2",
+            "interest_limit_act:art2-p3",
+            "interest_limit_act:art2-p4"
+          ]
+        },
+        {
+          "id": "RQ-L11",
+          "split": "holdout",
+          "answerable": true,
+          "rank": 1,
+          "retrieved": [
+            "civil_code:art476-p2",
+            "civil_code:art476-p1",
+            "interest_limit_act:art2-p3",
+            "civil_code:art603-p2",
+            "interest_limit_act:art3"
+          ]
+        },
+        {
+          "id": "RQ-L12",
+          "split": "holdout",
+          "answerable": true,
+          "rank": 1,
+          "retrieved": [
+            "civil_code:art474",
+            "civil_code:art600",
+            "civil_code:art379",
+            "civil_code:art468",
+            "civil_code:art476-p2"
+          ]
+        },
+        {
+          "id": "RQ-L13",
+          "split": "holdout",
+          "answerable": true,
+          "rank": 1,
+          "retrieved": [
+            "civil_code:art475",
+            "civil_code:art379",
+            "civil_code:art162-p1",
+            "civil_code:art603-p2",
+            "civil_code:art603-p1"
+          ]
+        },
+        {
+          "id": "RQ-L14",
+          "split": "dev",
+          "answerable": true,
+          "rank": 1,
+          "retrieved": [
+            "civil_code:art162-p1",
+            "civil_code:art475",
+            "interest_limit_act:art2-p4",
+            "civil_code:art479-p1",
+            "civil_code:art476-p1"
+          ]
+        },
+        {
+          "id": "RQ-L15",
+          "split": "dev",
+          "answerable": true,
+          "rank": 3,
+          "retrieved": [
+            "interest_limit_act:art2-p5",
+            "interest_limit_act:art4-p1",
+            "interest_limit_act:art3",
+            "interest_limit_act:art4-p2",
+            "civil_code:art603-p1"
+          ]
+        },
+        {
+          "id": "RQ-L16",
+          "split": "dev",
+          "answerable": true,
+          "rank": 1,
+          "retrieved": [
+            "civil_code:art598",
+            "civil_code:art603-p2",
+            "civil_code:art603-p1",
+            "civil_code:art476-p1",
+            "interest_limit_act:art3"
+          ]
+        },
+        {
+          "id": "RQ-N01",
+          "split": "dev",
+          "answerable": false,
+          "rank": null,
+          "retrieved": [
+            "yoga_pilates_terms:art16-p1",
+            "yoga_pilates_terms:art6-p7",
+            "yoga_pilates_terms:art2-p1",
+            "yoga_pilates_terms:art8-p1",
+            "yoga_pilates_terms:art15-p5"
+          ]
+        },
+        {
+          "id": "RQ-N02",
+          "split": "holdout",
+          "answerable": false,
+          "rank": null,
+          "retrieved": [
+            "easylaw_card_installment:art1",
+            "easylaw_card_installment:art3",
+            "easylaw_card_installment:art5",
+            "easylaw_card_installment:art2",
+            "easylaw_card_installment:art6"
+          ]
+        },
+        {
+          "id": "RQ-N03",
+          "split": "dev",
+          "answerable": false,
+          "rank": null,
+          "retrieved": [
+            "door_to_door_act:art32-p2",
+            "door_to_door_act:art32-p4",
+            "door_to_door_act:art32-p3",
+            "door_to_door_act:art32-p1",
+            "yoga_pilates_terms:art17-p1"
+          ]
+        },
+        {
+          "id": "RQ-N04",
+          "split": "dev",
+          "answerable": false,
+          "rank": null,
+          "retrieved": [
+            "civil_code:art479-p1",
+            "interest_limit_act:art2-p3",
+            "civil_code:art600",
+            "interest_limit_rate_decree:art0",
+            "interest_limit_act:art3"
+          ]
+        },
+        {
+          "id": "RQ-N05",
+          "split": "holdout",
+          "answerable": false,
+          "rank": null,
+          "retrieved": [
+            "civil_code:art387-p1",
+            "civil_code:art475",
+            "civil_code:art600",
+            "civil_code:art474",
+            "civil_code:art379"
+          ]
+        },
+        {
+          "id": "RQ-N06",
+          "split": "dev",
+          "answerable": false,
+          "rank": null,
+          "retrieved": []
+        }
+      ]
+    },
+    "bm25_local_rerank": {
+      "status": "measured",
+      "reranked": true,
+      "k": 5,
+      "all": {
+        "hit@1": 0.8,
+        "hit@3": 0.9333,
+        "hit@5": 0.9333,
+        "mrr@5": 0.8611,
+        "citation_match@3": 1.0,
+        "no_evidence_wrong_return_rate": 0.8333,
+        "n_scored": 30,
+        "misses": [
+          "RQ-P16",
+          "RQ-L10"
+        ]
+      },
+      "dev": {
+        "hit@1": 0.85,
+        "hit@3": 0.95,
+        "hit@5": 0.95,
+        "mrr@5": 0.9,
+        "citation_match@3": 1.0,
+        "no_evidence_wrong_return_rate": 0.75,
+        "n_scored": 20,
+        "misses": [
+          "RQ-P16"
+        ]
+      },
+      "holdout": {
+        "hit@1": 0.7,
+        "hit@3": 0.9,
+        "hit@5": 0.9,
+        "mrr@5": 0.7833,
+        "citation_match@3": 1.0,
+        "no_evidence_wrong_return_rate": 1.0,
+        "n_scored": 10,
+        "misses": [
+          "RQ-L10"
+        ]
+      },
+      "latency_ms_p50": 0.76,
+      "latency_ms_p95": 1.16,
+      "per_question": [
+        {
+          "id": "RQ-P01",
+          "split": "dev",
+          "answerable": true,
+          "rank": 1,
+          "retrieved": [
+            "easylaw_card_installment:art4",
+            "easylaw_card_installment:art3",
+            "easylaw_card_installment:art5",
+            "easylaw_card_installment:art6",
+            "easylaw_card_installment:art1"
+          ]
+        },
+        {
+          "id": "RQ-P02",
+          "split": "dev",
+          "answerable": true,
+          "rank": 1,
+          "retrieved": [
+            "installment_act:art16-p3",
+            "installment_act:art16-p7",
+            "installment_act:art16-p2",
+            "easylaw_card_installment:art6",
+            "installment_act:art16-p6"
+          ]
+        },
+        {
+          "id": "RQ-P03",
+          "split": "dev",
+          "answerable": true,
+          "rank": 1,
+          "retrieved": [
+            "installment_act:art16-p2",
+            "easylaw_card_installment:art5",
+            "easylaw_card_installment:art1",
+            "installment_act:art2-i1",
+            "easylaw_card_installment:art4"
+          ]
+        },
+        {
+          "id": "RQ-P04",
+          "split": "holdout",
+          "answerable": true,
+          "rank": 1,
+          "retrieved": [
+            "easylaw_card_installment:art1",
+            "easylaw_card_installment:art5",
+            "easylaw_card_installment:art4",
+            "easylaw_card_installment:art6",
+            "easylaw_card_installment:art3"
+          ]
+        },
+        {
+          "id": "RQ-P05",
+          "split": "dev",
+          "answerable": true,
+          "rank": 1,
+          "retrieved": [
+            "easylaw_card_installment:art2",
+            "easylaw_card_installment:art3",
+            "yoga_pilates_terms:art3-p3",
+            "easylaw_card_installment:art4",
+            "easylaw_card_installment:art1"
+          ]
+        },
+        {
+          "id": "RQ-P06",
+          "split": "dev",
+          "answerable": true,
+          "rank": 1,
+          "retrieved": [
+            "door_to_door_act:art31",
+            "door_to_door_act:art32-p2",
+            "door_to_door_act:art32-p1",
+            "door_to_door_act:art32-p3",
+            "installment_act:art16-p1"
+          ]
+        },
+        {
+          "id": "RQ-P07",
+          "split": "dev",
+          "answerable": true,
+          "rank": 1,
+          "retrieved": [
+            "door_to_door_act:art32-p2",
+            "door_to_door_act:art2-i10",
+            "door_to_door_act:art32-p1",
+            "door_to_door_act:art31",
+            "door_to_door_act:art32-p3"
+          ]
+        },
+        {
+          "id": "RQ-P08",
+          "split": "dev",
+          "answerable": true,
+          "rank": 1,
+          "retrieved": [
+            "yoga_pilates_terms:art9-p1",
+            "door_to_door_act:art32-p4",
+            "door_to_door_act:art32-p3",
+            "door_to_door_act:art32-p2",
+            "dispute_criteria_sports:art5-i2"
+          ]
+        },
+        {
+          "id": "RQ-P09",
+          "split": "dev",
+          "answerable": true,
+          "rank": 2,
+          "retrieved": [
+            "yoga_pilates_terms:art11-p3",
+            "yoga_pilates_terms:art9-p1",
+            "dispute_criteria_sports:art2",
+            "dispute_criteria_sports:art6",
+            "dispute_criteria_sports:art5-i2"
+          ]
+        },
+        {
+          "id": "RQ-P10",
+          "split": "holdout",
+          "answerable": true,
+          "rank": null,
+          "retrieved": [
+            "yoga_pilates_terms:art2-p1",
+            "yoga_pilates_terms:art12-p2",
+            "door_to_door_act:art31",
+            "installment_act:art16-p5",
+            "yoga_pilates_terms:art7-p3"
+          ]
+        },
+        {
+          "id": "RQ-P11",
+          "split": "holdout",
+          "answerable": true,
+          "rank": 3,
+          "retrieved": [
+            "yoga_pilates_terms:art5-p2",
+            "yoga_pilates_terms:art2-p1",
+            "yoga_pilates_terms:art9-p1",
+            "dispute_criteria_sports:art5-i2",
+            "dispute_criteria_sports:art5-i1"
+          ]
+        },
+        {
+          "id": "RQ-P12",
+          "split": "dev",
+          "answerable": true,
+          "rank": 1,
+          "retrieved": [
+            "yoga_pilates_terms:art11-p1",
+            "yoga_pilates_terms:art6-p8",
+            "yoga_pilates_terms:art2-p1",
+            "yoga_pilates_terms:art12-p1",
+            "easylaw_card_installment:art6"
+          ]
+        },
+        {
+          "id": "RQ-P13",
+          "split": "holdout",
+          "answerable": true,
+          "rank": null,
+          "retrieved": [
+            "yoga_pilates_terms:art3-p3",
+            "yoga_pilates_terms:art2-p2",
+            "yoga_pilates_terms:art3-p1",
+            "yoga_pilates_terms:art4-p1",
+            "yoga_pilates_terms:art2-p1"
+          ]
+        },
+        {
+          "id": "RQ-P14",
+          "split": "holdout",
+          "answerable": true,
+          "rank": null,
+          "retrieved": [
+            "yoga_pilates_terms:art3-p3",
+            "yoga_pilates_terms:art2-p2",
+            "yoga_pilates_terms:art8-p2",
+            "yoga_pilates_terms:art3-p1",
+            "yoga_pilates_terms:art12-p2"
+          ]
+        },
+        {
+          "id": "RQ-P15",
+          "split": "holdout",
+          "answerable": true,
+          "rank": 1,
+          "retrieved": [
+            "installment_act:art16-p3",
+            "installment_act:art16-p2",
+            "easylaw_card_installment:art3",
+            "installment_act:art16-p7",
+            "installment_act:art16-p6"
+          ]
+        },
+        {
+          "id": "RQ-P16",
+          "split": "dev",
+          "answerable": true,
+          "rank": null,
+          "retrieved": [
+            "yoga_pilates_terms:art5-p2",
+            "yoga_pilates_terms:art17-p4",
+            "yoga_pilates_terms:art7-p1",
+            "yoga_pilates_terms:art7-p2",
+            "yoga_pilates_terms:art17-p3"
+          ]
+        },
+        {
+          "id": "RQ-P17",
+          "split": "dev",
+          "answerable": true,
+          "rank": null,
+          "retrieved": [
+            "dispute_criteria_sports:art2",
+            "dispute_criteria_sports:art5-i2",
+            "dispute_criteria_sports:art5-i1",
+            "dispute_criteria_sports:art9",
+            "dispute_criteria_sports:art4-i2"
+          ]
+        },
+        {
+          "id": "RQ-P18",
+          "split": "holdout",
+          "answerable": true,
+          "rank": 1,
+          "retrieved": [
+            "yoga_pilates_terms:art12-p2",
+            "yoga_pilates_terms:art2-p1",
+            "yoga_pilates_terms:art9-p3",
+            "easylaw_card_installment:art2",
+            "dispute_criteria_sports:art7"
+          ]
+        },
+        {
+          "id": "RQ-L01",
+          "split": "dev",
+          "answerable": true,
+          "rank": 1,
+          "retrieved": [
+            "civil_code:art598",
+            "civil_code:art600",
+            "civil_code:art603-p1",
+            "interest_limit_act:art7",
+            "interest_limit_act:art2-p3"
+          ]
+        },
+        {
+          "id": "RQ-L02",
+          "split": "dev",
+          "answerable": true,
+          "rank": 1,
+          "retrieved": [
+            "civil_code:art600",
+            "interest_limit_act:art2-p3",
+            "interest_limit_act:art2-p4",
+            "civil_code:art479-p1",
+            "interest_limit_rate_decree:art0"
+          ]
+        },
+        {
+          "id": "RQ-L03",
+          "split": "dev",
+          "answerable": true,
+          "rank": 1,
+          "retrieved": [
+            "civil_code:art379",
+            "interest_limit_act:art2-p3",
+            "interest_limit_act:art3",
+            "interest_limit_act:art2-p1",
+            "civil_code:art600"
+          ]
+        },
+        {
+          "id": "RQ-L04",
+          "split": "dev",
+          "answerable": true,
+          "rank": 1,
+          "retrieved": [
+            "interest_limit_act:art2-p4",
+            "interest_limit_act:art2-p2",
+            "interest_limit_act:art2-p3",
+            "interest_limit_act:art2-p5",
+            "interest_limit_act:art2-p1"
+          ]
+        },
+        {
+          "id": "RQ-L05",
+          "split": "dev",
+          "answerable": true,
+          "rank": 1,
+          "retrieved": [
+            "interest_limit_act:art2-p2",
+            "interest_limit_act:art2-p3",
+            "interest_limit_act:art2-p4",
+            "interest_limit_act:art2-p1",
+            "interest_limit_rate_decree:art0"
+          ]
+        },
+        {
+          "id": "RQ-L06",
+          "split": "holdout",
+          "answerable": true,
+          "rank": 1,
+          "retrieved": [
+            "civil_code:art603-p2",
+            "civil_code:art603-p1",
+            "interest_limit_act:art2-p3",
+            "interest_limit_act:art3",
+            "interest_limit_act:art2-p1"
+          ]
+        },
+        {
+          "id": "RQ-L07",
+          "split": "holdout",
+          "answerable": true,
+          "rank": 2,
+          "retrieved": [
+            "civil_code:art477",
+            "civil_code:art468",
+            "civil_code:art476-p2",
+            "civil_code:art476-p3",
+            "civil_code:art476-p1"
+          ]
+        },
+        {
+          "id": "RQ-L08",
+          "split": "dev",
+          "answerable": true,
+          "rank": 1,
+          "retrieved": [
+            "civil_code:art387-p1",
+            "civil_code:art387-p2",
+            "civil_code:art600",
+            "civil_code:art477",
+            "civil_code:art397-p1"
+          ]
+        },
+        {
+          "id": "RQ-L09",
+          "split": "dev",
+          "answerable": true,
+          "rank": 1,
+          "retrieved": [
+            "civil_code:art397-p2",
+            "civil_code:art397-p1",
+            "civil_code:art600",
+            "civil_code:art387-p1",
+            "civil_code:art387-p2"
+          ]
+        },
+        {
+          "id": "RQ-L10",
+          "split": "holdout",
+          "answerable": true,
+          "rank": null,
+          "retrieved": [
+            "interest_limit_act:art2-p5",
+            "civil_code:art477",
+            "interest_limit_act:art2-p2",
+            "interest_limit_act:art2-p3",
+            "interest_limit_act:art2-p4"
+          ]
+        },
+        {
+          "id": "RQ-L11",
+          "split": "holdout",
+          "answerable": true,
+          "rank": 1,
+          "retrieved": [
+            "civil_code:art476-p2",
+            "civil_code:art476-p1",
+            "interest_limit_act:art2-p3",
+            "civil_code:art603-p2",
+            "interest_limit_act:art3"
+          ]
+        },
+        {
+          "id": "RQ-L12",
+          "split": "holdout",
+          "answerable": true,
+          "rank": 1,
+          "retrieved": [
+            "civil_code:art474",
+            "civil_code:art600",
+            "civil_code:art379",
+            "civil_code:art476-p2",
+            "civil_code:art476-p1"
+          ]
+        },
+        {
+          "id": "RQ-L13",
+          "split": "holdout",
+          "answerable": true,
+          "rank": 1,
+          "retrieved": [
+            "civil_code:art475",
+            "civil_code:art379",
+            "civil_code:art162-p1",
+            "civil_code:art603-p2",
+            "civil_code:art603-p1"
+          ]
+        },
+        {
+          "id": "RQ-L14",
+          "split": "dev",
+          "answerable": true,
+          "rank": 1,
+          "retrieved": [
+            "civil_code:art162-p1",
+            "civil_code:art475",
+            "interest_limit_act:art2-p4",
+            "civil_code:art479-p1",
+            "civil_code:art476-p1"
+          ]
+        },
+        {
+          "id": "RQ-L15",
+          "split": "dev",
+          "answerable": true,
+          "rank": 2,
+          "retrieved": [
+            "interest_limit_act:art2-p5",
+            "interest_limit_act:art3",
+            "interest_limit_act:art4-p1",
+            "interest_limit_act:art4-p2",
+            "interest_limit_act:art2-p2"
+          ]
+        },
+        {
+          "id": "RQ-L16",
+          "split": "dev",
+          "answerable": true,
+          "rank": 1,
+          "retrieved": [
+            "civil_code:art598",
+            "civil_code:art603-p2",
+            "civil_code:art603-p1",
+            "civil_code:art476-p1",
+            "interest_limit_act:art3"
+          ]
+        },
+        {
+          "id": "RQ-N01",
+          "split": "dev",
+          "answerable": false,
+          "rank": null,
+          "retrieved": [
+            "yoga_pilates_terms:art16-p1",
+            "yoga_pilates_terms:art6-p7",
+            "yoga_pilates_terms:art2-p1",
+            "yoga_pilates_terms:art8-p1",
+            "yoga_pilates_terms:art15-p5"
+          ]
+        },
+        {
+          "id": "RQ-N02",
+          "split": "holdout",
+          "answerable": false,
+          "rank": null,
+          "retrieved": [
+            "easylaw_card_installment:art1",
+            "easylaw_card_installment:art3",
+            "easylaw_card_installment:art5",
+            "easylaw_card_installment:art6",
+            "easylaw_card_installment:art2"
+          ]
+        },
+        {
+          "id": "RQ-N03",
+          "split": "dev",
+          "answerable": false,
+          "rank": null,
+          "retrieved": [
+            "door_to_door_act:art32-p2",
+            "door_to_door_act:art32-p3",
+            "door_to_door_act:art32-p4",
+            "door_to_door_act:art32-p1",
+            "yoga_pilates_terms:art17-p1"
+          ]
+        },
+        {
+          "id": "RQ-N04",
+          "split": "dev",
+          "answerable": false,
+          "rank": null,
+          "retrieved": [
+            "civil_code:art479-p1",
+            "interest_limit_act:art2-p3",
+            "civil_code:art600",
+            "interest_limit_rate_decree:art0",
+            "interest_limit_act:art3"
+          ]
+        },
+        {
+          "id": "RQ-N05",
+          "split": "holdout",
+          "answerable": false,
+          "rank": null,
+          "retrieved": [
+            "civil_code:art387-p1",
+            "civil_code:art475",
+            "civil_code:art600",
+            "civil_code:art474",
+            "civil_code:art379"
+          ]
+        },
+        {
+          "id": "RQ-N06",
+          "split": "dev",
+          "answerable": false,
+          "rank": null,
+          "retrieved": []
+        }
+      ]
+    }
+  }
+}
