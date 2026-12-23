@@ -173,6 +173,12 @@ class SessionRegistry:
             entry.last_seen, entry.used = self.clock(), True
             return entry.store
 
+    def live_session_ids(self, session_ids: set[str]) -> set[str]:
+        """서버 내부용: 아직 살아 있는 데이터 세션만 골라낸다. 사용 시각은 갱신하지 않는다."""
+        with self.lock:
+            self._expire()
+            return {sid for sid in session_ids if sid in self._sessions}
+
     def drop(self, session_id: str | None) -> bool:
         with self.lock:
             hit = self._resolve_locked(session_id)
@@ -490,6 +496,19 @@ class PgSessionRegistry:
             (cookie,),
         ).fetchone()
         return (row[0], None, False) if row is not None else None
+
+    def live_session_ids(self, session_ids: set[str]) -> set[str]:
+        """서버 내부용: 아직 살아 있는 데이터 세션만 골라낸다. 사용 시각은 갱신하지 않는다."""
+        if not session_ids:
+            return set()
+        with self.pool.connection() as conn:
+            rows = conn.execute(
+                "SELECT session_id FROM sessions WHERE session_id = ANY(%s)"
+                " AND (user_id IS NOT NULL"
+                " OR %s - last_seen < CASE WHEN used THEN %s ELSE %s END)",
+                (list(session_ids), self.clock(), self.ttl_s, self.fresh_ttl_s),
+            ).fetchall()
+        return {r[0] for r in rows}
 
     def drop(self, session_id: str | None) -> bool:
         with self.lock:

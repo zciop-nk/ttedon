@@ -61,6 +61,7 @@ from app.graph.classify import make_classifier
 from app.graph.drafting import make_writer
 from app.graph.evidence import EvidenceFinder
 from app.graph.personal_step import make_personal_model
+from app.market.registry import MarketRegistry
 from app.passes.ocr import make_parser
 from app.scheduler.runner import install as install_scheduler
 from app.session import SessionCreateLimiter, make_registry
@@ -143,6 +144,8 @@ app.state.family_registry = FamilyRegistry(_pool)
 app.state.billing_registry = BillingRegistry(_pool)
 # 고객 문의·신고 접수(B17) 저장소 — 세션과 별도의 공용 저장소
 app.state.support_registry = SupportRegistry(_pool)
+# 장터 매물·신청·대화·협의·인계 — 두 사용자가 함께 보는 공용 저장소
+app.state.market_registry = MarketRegistry(_pool)
 app.state.session_limiter = SessionCreateLimiter(
     settings.session_create_limit, settings.session_create_window_s
 )

@@ -1,9 +1,10 @@
 """양도·양수 장터 API.
 
-- POST/GET /api/market/listings   양도 매물 등록(draft 기본)·필터 조회(세션 저장소 격리)
+- POST/GET /api/market/listings   양도 매물 등록(draft 기본)·필터 조회(공개 동의한 매물 + 내 매물)
 - POST     /api/market/listings/{listing_id}/publish  명시적 공개 동의(consent=true) → active
 - POST/GET /api/market/wanted     양수 희망 등록(draft 기본)·조회(역방향 장터)
 - POST     /api/market/wanted/{wanted_id}/publish    명시적 매칭 동의(consent=true) → active
+- POST     /api/market/{listings|wanted}/{id}/close   올린 사람이 공개를 멈춤(동의 철회)
 - GET      /api/market/matches    매물↔양수 희망 결정형 매칭(양쪽 동의 완료 쌍만) + 매칭 알림(멱등)
 - GET      /api/market/prices     지역·업종 표본 중앙값·범위(표본 0건이면 insufficient_data)
 """
@@ -21,7 +22,7 @@ from app.config import get_settings
 from app.market import service as market_service
 from app.market.service import ListingIn, WantedIn
 
-from .deps import Store
+from .deps import Market
 
 router = APIRouter(prefix="/api", tags=["market"])
 
@@ -64,7 +65,7 @@ def _guest_cache(request: Request) -> GuestCheckCache:
 def create_listing(
     body: ListingIn,
     request: Request,
-    store: Store,
+    store: Market,
     as_of: date | None = None,
 ):
     try:
@@ -83,7 +84,7 @@ def create_listing(
 @router.post("/market/listings/{listing_id}/publish")
 def publish_listing(
     listing_id: str,
-    store: Store,
+    store: Market,
     as_of: date | None = None,
     body: MarketConsentIn | None = None,
 ):
@@ -96,9 +97,17 @@ def publish_listing(
         return _err(e.status, e.code, e.detail)
 
 
+@router.post("/market/listings/{listing_id}/close")
+def close_listing(listing_id: str, store: Market):
+    try:
+        return market_service.close_listing(store, listing_id)
+    except market_service.MarketError as e:
+        return _err(e.status, e.code, e.detail)
+
+
 @router.get("/market/listings")
 def list_listings(
-    store: Store,
+    store: Market,
     industry: str | None = None,
     region: str | None = None,
     district: str | None = None,
@@ -126,7 +135,7 @@ def list_listings(
 
 
 @router.post("/market/wanted", status_code=201)
-def create_wanted(body: WantedIn, store: Store, as_of: date | None = None):
+def create_wanted(body: WantedIn, store: Market, as_of: date | None = None):
     try:
         return market_service.create_wanted(store, body.model_dump(), as_of=as_of)
     except market_service.MarketError as e:
@@ -136,7 +145,7 @@ def create_wanted(body: WantedIn, store: Store, as_of: date | None = None):
 @router.post("/market/wanted/{wanted_id}/publish")
 def publish_wanted(
     wanted_id: str,
-    store: Store,
+    store: Market,
     as_of: date | None = None,
     body: MarketConsentIn | None = None,
 ):
@@ -149,9 +158,17 @@ def publish_wanted(
         return _err(e.status, e.code, e.detail)
 
 
+@router.post("/market/wanted/{wanted_id}/close")
+def close_wanted(wanted_id: str, store: Market):
+    try:
+        return market_service.close_wanted(store, wanted_id)
+    except market_service.MarketError as e:
+        return _err(e.status, e.code, e.detail)
+
+
 @router.get("/market/wanted")
 def list_wanted(
-    store: Store,
+    store: Market,
     industry: str | None = None,
     region: str | None = None,
     district: str | None = None,
@@ -172,7 +189,7 @@ def list_wanted(
 
 @router.get("/market/matches")
 def list_matches(
-    store: Store,
+    store: Market,
     listing_id: str | None = None,
     wanted_id: str | None = None,
     min_score: int = Query(default=0, ge=0, le=100),
@@ -189,7 +206,7 @@ def list_matches(
 
 @router.get("/market/prices")
 def market_prices(
-    store: Store,
+    store: Market,
     industry: str | None = None,
     region: str | None = None,
     district: str | None = None,

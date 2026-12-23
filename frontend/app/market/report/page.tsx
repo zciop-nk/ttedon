@@ -3,8 +3,8 @@ import { Suspense } from "react";
 import { MarketReportClient } from "./report-client";
 
 export const metadata: Metadata = {
-  title: "떼돈 장터 · 허위 매물 신고",
-  description: "허위 매물이 의심될 때 신고 전에 확인할 것과 접수 가능 여부를 안내해요.",
+  title: "떼돈 장터 · 신고",
+  description: "허위 매물이나 거래 문제를 신고하고 처리 상태를 확인해요.",
 };
 
 export default function MarketReportPage() {

@@ -140,10 +140,12 @@ export function MarketClient() {
 
       <div className="v41-market-lead">
         <Sticker tone="lime">서로 OK해야 넘어가요</Sticker>
-        <p className="v2-micro">금액은 모두 판매자가 적은 희망가라 실제 거래 가격이 아니에요. 가짜 연락처는 서로 합의하기 전에는 보여 주지 않아요.</p>
+        <p className="v2-micro">금액은 모두 판매자가 적은 희망가라 실제 거래 가격이 아니에요. 연락처는 보여 주지 않고, 신청이 수락되면 거래 대화로 이야기해요.</p>
       </div>
 
       <div className="v2-row" style={{ marginBottom: 8, flexWrap: "wrap" }}>
+        <Link className="v2-btn v2-btn--sm" href="/market/new">매물 올리기</Link>
+        <Link className="v2-btn v2-btn--outline v2-btn--sm" href="/market/deals">내 거래</Link>
         <Link className="v2-btn v2-btn--outline v2-btn--sm" href="/market/saved">찜한 매물</Link>
         <Link className="v2-btn v2-btn--outline v2-btn--sm" href="/market/cases">양도 이야기</Link>
         <Link className="v2-btn v2-btn--outline v2-btn--sm" href="/check/listing">양도받기 전 점검</Link>
@@ -485,13 +487,18 @@ function MatchesView({
                   ))}
                 </ul>
               )}
+              <div className="v2-row v2-mt8">
+                <Link className="v2-btn v2-btn--outline v2-btn--sm" href={`/market/listings/${encodeURIComponent(m.listing_id)}/detail`}>
+                  {m.listing.is_mine ? "내 매물 보기" : "매물 보고 신청하기"}
+                </Link>
+              </div>
             </article>
           ))}
         </div>
       )}
       <p className="v2-micro v2-mt8">
         잘 맞는 정도는 업종·지역·남은 횟수·예산·만료일을 정해진 비율로 비교한 값이에요. 조건이 맞는 후보를 보여 줄 뿐, 거래를 보증하지
-        않아요. 연락처는 서로 합의하기 전에는 보이지 않아요.
+        않아요. 연락처는 보여 주지 않아요.
       </p>
       <div className="v2-row v2-mt12">
         <Link className="v2-btn v2-btn--outline v2-btn--sm" href="/market/cases">양도 이야기 모아 보기</Link>
@@ -525,6 +532,7 @@ function WantedTab({
   const [maxBudget, setMaxBudget] = useState("");
   const [minSessions, setMinSessions] = useState("");
   const [description, setDescription] = useState("");
+  const [consent, setConsent] = useState(false);
   const [busy, setBusy] = useState(false);
   const [submitError, setSubmitError] = useState<V2ErrorInfo | null>(null);
   const [done, setDone] = useState<MarketWanted | null>(null);
@@ -572,6 +580,7 @@ function WantedTab({
         ...(budget !== undefined ? { max_budget: budget } : {}),
         ...(sessions !== undefined ? { min_remaining_sessions: sessions } : {}),
         ...(description.trim() ? { description: description.trim() } : {}),
+        match_consent: consent,
       };
       const created = await v2Api.registerWanted(body);
       setDone(created);
@@ -579,6 +588,7 @@ function WantedTab({
       setMaxBudget("");
       setMinSessions("");
       setDescription("");
+      setConsent(false);
       onRegistered();
     } catch (err) {
       setSubmitError(describeV2Error(err));
@@ -680,6 +690,11 @@ function WantedTab({
             disabled={busy}
           />
         </div>
+        <label className="v2-check">
+          <input type="checkbox" checked={consent} disabled={busy} onChange={(e) => setConsent(e.target.checked)} />
+          <span>이 조건을 장터에 보여 주고, 맞는 매물과 이어 주는 데 동의해요</span>
+        </label>
+        <p className="v2-help">동의하지 않으면 나만 볼 수 있고 매칭되지 않아요. 나중에 ‘내 거래’에서 바꿀 수 있어요.</p>
         {invalid && (
           <p className="v2-help v2-errtext" role="alert">
             {invalid}
@@ -694,7 +709,7 @@ function WantedTab({
         )}
         {done && (
           <div className="v2-notice v2-notice--success" role="status">
-            <b>조건을 등록했어요</b>
+            <b>{done.match_consent ? "조건을 등록하고 매칭을 시작했어요" : "조건을 나만 보게 저장했어요"}</b>
             <span>
               {done.industry} · {done.region}
               {done.district ? ` ${done.district}` : ""}

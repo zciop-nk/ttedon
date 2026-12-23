@@ -4,7 +4,9 @@
  * - 비회원 안심 점검: POST /api/check/analyze · GET /api/check/{id} · POST /api/check/{id}/share
  *                     GET /api/r/{token} · POST /api/check/{id}/claim
  * - 돈의 디지털 트윈: GET /api/twin/summary · POST /api/twin/simulate
- * - 장터:             GET /api/market/listings · GET/POST /api/market/wanted
+ * - 장터:             GET/POST /api/market/listings · GET/POST /api/market/wanted
+ *                     신청·대화·협의·인계·찜은 판매자와 구매자 두 사람만 보는 서버 기록이다
+ * - 문의·신고:        GET/POST /api/support/tickets · GET/POST /api/reports
  *                     GET /api/market/matches · GET /api/market/prices
  *
  * 원칙
@@ -414,12 +416,109 @@ export type MarketListing = {
   flags: MarketFlag[];
   check?: MarketCheckLink | null;
   description?: string | null;
+  /** 내가 올린 매물이면 true. 신청 대신 관리 버튼을 보여 준다 */
+  is_mine: boolean;
+  /** 다른 사람에게 보이는 상태인지 (공개 동의 + 활성) */
+  is_public: boolean;
 };
+
+/** POST /api/market/listings — ListingIn(extra=forbid). publish_consent가 없으면 나만 보는 초안 */
+export type ListingInput = {
+  industry: string;
+  region: string;
+  district?: string;
+  business_name?: string;
+  branch?: string;
+  remaining_sessions?: number;
+  total_sessions?: number;
+  price?: number;
+  original_price?: number;
+  expires_on?: string;
+  transfer_fee?: number;
+  transfer_fee_known?: boolean;
+  description?: string;
+  publish_consent: boolean;
+};
+
+export type DealRole = "seller" | "buyer";
+
+/** 신청 하나가 거래 하나다. 화면 주소 /market/deals/[id]의 id는 application_id */
+export type MarketApplication = {
+  application_id: string;
+  listing_id: string;
+  listing: MarketListing | null;
+  my_role: DealRole;
+  status: "pending" | "accepted" | "rejected";
+  message: string | null;
+  chat_id: string | null;
+  created_at: string | null;
+};
+
+export type MarketChat = {
+  chat_id: string;
+  application_id: string;
+  listing: MarketListing | null;
+  my_role: DealRole;
+  blocked: boolean;
+  blocked_by_me: boolean;
+};
+
+export type MarketMessage = { message_id: string; sender: DealRole; is_mine: boolean; body: string; created_at: string | null };
+
+export type MarketConversation = { chat: MarketChat; items: MarketMessage[] };
+
+export type MarketNegotiation = {
+  negotiation_id: string;
+  application_id: string;
+  my_role: DealRole;
+  status: "pending_human_approval" | "agreed" | "declined";
+  is_final: boolean;
+  asking_price: number | null;
+  proposed_price: number;
+  agreed_price: number | null;
+  approved: Record<DealRole, boolean>;
+  messages: { from: string; price: number | null; message: string }[];
+};
+
+export type MarketHandover = {
+  handover_id: string;
+  application_id: string;
+  my_role: DealRole;
+  completed: boolean;
+  confirmed: Record<DealRole, boolean>;
+  completed_at: string | null;
+};
+
+export type FavoriteList = { listing_ids: string[]; failed: string[] };
+
+export type SupportTicketInput = { category: "inquiry" | "bug" | "payment" | "account" | "other"; subject: string; body: string };
+export type SupportTicket = {
+  ticket_id: string;
+  category: string;
+  subject: string;
+  body: string;
+  status: string;
+  sla_due_at: string | null;
+  created_at: string | null;
+  replies: { reply: string; at: string | null }[];
+};
+
+export type ReportInput = {
+  target_type: "listing" | "user" | "chat" | "transaction";
+  target_id?: string;
+  category: "abuse" | "dispute" | "fraud" | "spam" | "other";
+  reason: string;
+  details?: string;
+};
+export type AbuseReport = { report_id: string; target_id: string | null; reason: string; status: string; sla_due_at: string | null; created_at: string | null };
 
 export type MarketWanted = {
   wanted_id: string;
   kind?: string;
   status: string;
+  is_mine: boolean;
+  /** 매칭 동의. 동의해야 다른 사람에게 보이고 매물과 이어진다 */
+  match_consent: boolean;
   industry: string;
   region: string;
   district?: string | null;
@@ -445,6 +544,7 @@ export type WantedInput = {
   max_price_per_session?: number;
   min_days_left?: number;
   description?: string;
+  match_consent?: boolean;
 };
 
 export type MarketMatch = {
@@ -499,6 +599,8 @@ export type MarketQuery = {
   maxPrice?: number;
   minRemainingSessions?: number;
   hasCheck?: boolean;
+  /** 기본은 active. "all"이면 내 초안과 내가 당사자인 끝난 매물도 온다 */
+  status?: "active" | "draft" | "closed" | "all";
 };
 
 /* ────────────────────────────── 가족 공유 타입 ────────────────────────────── */
@@ -964,6 +1066,124 @@ function parseListing(v: unknown): MarketListing {
     flags,
     check: parseCheckLink(v.check),
     description: optStr(v.description),
+    is_mine: v.is_mine === true,
+    is_public: v.is_public === true,
+  };
+}
+
+function parseRole(v: unknown): DealRole {
+  if (v !== "seller" && v !== "buyer") invalid("거래 역할");
+  return v;
+}
+
+function parseApplication(v: unknown): MarketApplication {
+  if (!isObj(v) || typeof v.application_id !== "string" || typeof v.listing_id !== "string") invalid("신청");
+  if (v.status !== "pending" && v.status !== "accepted" && v.status !== "rejected") invalid("신청 상태");
+  return {
+    application_id: v.application_id,
+    listing_id: v.listing_id,
+    listing: v.listing ? parseListing(v.listing) : null,
+    my_role: parseRole(v.my_role),
+    status: v.status,
+    message: optStr(v.message),
+    chat_id: optStr(v.chat_id),
+    created_at: optStr(v.created_at),
+  };
+}
+
+function parseChat(v: unknown): MarketChat {
+  if (!isObj(v) || typeof v.chat_id !== "string" || typeof v.application_id !== "string") invalid("대화방");
+  return {
+    chat_id: v.chat_id,
+    application_id: v.application_id,
+    listing: v.listing ? parseListing(v.listing) : null,
+    my_role: parseRole(v.my_role),
+    blocked: v.blocked === true,
+    blocked_by_me: v.blocked_by_me === true,
+  };
+}
+
+function parseMessage(v: unknown): MarketMessage {
+  if (!isObj(v) || typeof v.message_id !== "string" || typeof v.body !== "string") invalid("메시지");
+  return { message_id: v.message_id, sender: parseRole(v.sender), is_mine: v.is_mine === true, body: v.body, created_at: optStr(v.created_at) };
+}
+
+function parseConversation(data: unknown): MarketConversation {
+  if (!isObj(data) || !Array.isArray(data.items)) invalid("대화");
+  return { chat: parseChat(data.chat), items: data.items.map(parseMessage) };
+}
+
+/** 양쪽 확인 여부. 값이 없으면 '확인 안 함'으로만 읽고 확인한 것으로 채우지 않는다. */
+function parseBoth(v: unknown, key: string): Record<DealRole, boolean> {
+  const one = (role: DealRole) => isObj(v) && isObj(v[role]) && (v[role] as Record<string, unknown>)[key] === true;
+  return { seller: one("seller"), buyer: one("buyer") };
+}
+
+function parseNegotiation(v: unknown): MarketNegotiation {
+  if (!isObj(v) || typeof v.negotiation_id !== "string" || typeof v.application_id !== "string") invalid("협의");
+  if (v.status !== "pending_human_approval" && v.status !== "agreed" && v.status !== "declined") invalid("협의 상태");
+  const proposed = isObj(v.agreement) ? optNum(v.agreement.proposed_price) : null;
+  if (proposed === null) invalid("합의안 금액");
+  return {
+    negotiation_id: v.negotiation_id,
+    application_id: v.application_id,
+    my_role: parseRole(v.my_role),
+    status: v.status,
+    is_final: v.is_final === true,
+    asking_price: optNum(v.asking_price),
+    proposed_price: proposed,
+    agreed_price: optNum(v.agreed_price),
+    approved: parseBoth(v.approvals, "approved"),
+    messages: Array.isArray(v.messages)
+      ? v.messages.filter(isObj).map((m) => ({ from: optStr(m.from) ?? "", price: optNum(m.price), message: optStr(m.message) ?? "" }))
+      : [],
+  };
+}
+
+function parseHandover(v: unknown): MarketHandover {
+  if (!isObj(v) || typeof v.handover_id !== "string" || typeof v.application_id !== "string") invalid("인계");
+  return {
+    handover_id: v.handover_id,
+    application_id: v.application_id,
+    my_role: parseRole(v.my_role),
+    completed: v.completed === true,
+    confirmed: parseBoth(v.confirmations, "confirmed"),
+    completed_at: optStr(v.completed_at),
+  };
+}
+
+function parseFavorites(data: unknown): FavoriteList {
+  const { items, meta } = parseItems(data, "찜", (v) => (isObj(v) ? optStr(v.listing_id) : null));
+  const failed = Array.isArray(meta.errors) ? meta.errors.filter(isObj).map((e) => optStr(e.item)) : [];
+  const ids = (list: (string | null)[]) => list.filter((x): x is string => !!x);
+  return { listing_ids: ids(items), failed: ids(failed) };
+}
+
+function parseTicket(v: unknown): SupportTicket {
+  if (!isObj(v) || typeof v.ticket_id !== "string" || typeof v.status !== "string") invalid("문의");
+  return {
+    ticket_id: v.ticket_id,
+    category: optStr(v.category) ?? "other",
+    subject: optStr(v.subject) ?? "",
+    body: optStr(v.body) ?? "",
+    status: v.status,
+    sla_due_at: optStr(v.sla_due_at),
+    created_at: optStr(v.created_at),
+    replies: Array.isArray(v.events)
+      ? v.events.filter(isObj).flatMap((e) => (typeof e.reply === "string" && e.reply ? [{ reply: e.reply, at: optStr(e.at) }] : []))
+      : [],
+  };
+}
+
+function parseReport(v: unknown): AbuseReport {
+  if (!isObj(v) || typeof v.report_id !== "string" || typeof v.status !== "string") invalid("신고");
+  return {
+    report_id: v.report_id,
+    target_id: optStr(v.target_id),
+    reason: optStr(v.reason) ?? "",
+    status: v.status,
+    sla_due_at: optStr(v.sla_due_at),
+    created_at: optStr(v.created_at),
   };
 }
 
@@ -986,6 +1206,8 @@ function parseWanted(v: unknown): MarketWanted {
     created_at: optStr(v.created_at),
     updated_at: optStr(v.updated_at),
     description: optStr(v.description),
+    is_mine: v.is_mine === true,
+    match_consent: v.match_consent === true,
   };
 }
 
@@ -1409,6 +1631,7 @@ export function createV2Api(options: V2ClientOptions = {}) {
             min_price: query.minPrice,
             max_price: query.maxPrice,
             min_remaining_sessions: query.minRemainingSessions,
+            status: query.status,
             has_check: query.hasCheck === undefined ? undefined : query.hasCheck ? "true" : "false",
           },
           signal: opts.signal,
@@ -1429,6 +1652,7 @@ export function createV2Api(options: V2ClientOptions = {}) {
             district: query.district,
             neighborhood: query.neighborhood,
             max_budget: query.maxBudget,
+            status: query.status,
           },
           signal: opts.signal,
         },
@@ -1443,6 +1667,74 @@ export function createV2Api(options: V2ClientOptions = {}) {
         { method: "POST", session: true, body: input, signal: opts.signal },
         parseWanted,
       ),
+    registerListing: (input: ListingInput) =>
+      request<MarketListing>("/api/market/listings", { method: "POST", session: true, body: input }, parseListing),
+    publishListing: (id: string) =>
+      request<MarketListing>(`/api/market/listings/${encodeURIComponent(id)}/publish`, { method: "POST", session: true, body: { consent: true } }, parseListing),
+    closeListing: (id: string) =>
+      request<MarketListing>(`/api/market/listings/${encodeURIComponent(id)}/close`, { method: "POST", session: true }, parseListing),
+    publishWanted: (id: string) =>
+      request<MarketWanted>(`/api/market/wanted/${encodeURIComponent(id)}/publish`, { method: "POST", session: true, body: { consent: true } }, parseWanted),
+    closeWanted: (id: string) =>
+      request<MarketWanted>(`/api/market/wanted/${encodeURIComponent(id)}/close`, { method: "POST", session: true }, parseWanted),
+
+    /* 찜 — 서버 저장 */
+    listFavorites: (opts: { signal?: AbortSignal } = {}) =>
+      request<FavoriteList>("/api/market/favorites", { session: true, signal: opts.signal }, parseFavorites),
+    syncFavorites: (change: { add?: string[]; remove?: string[] }, opts: { signal?: AbortSignal } = {}) =>
+      request<FavoriteList>(
+        "/api/market/favorites/sync",
+        { method: "POST", session: true, body: { add: change.add ?? [], remove: change.remove ?? [] }, signal: opts.signal },
+        parseFavorites,
+      ),
+
+    /* 거래: 신청 → 수락 → 대화·협의 → 인계. 역할(판매자·구매자)은 서버가 정하므로 보내지 않는다 */
+    applyToListing: (listingId: string, message?: string) =>
+      request<MarketApplication>(
+        `/api/market/listings/${encodeURIComponent(listingId)}/applications`,
+        { method: "POST", session: true, body: message ? { message } : {} },
+        parseApplication,
+      ),
+    listApplications: (opts: { signal?: AbortSignal } = {}) =>
+      request<MarketApplication[]>("/api/market/applications", { session: true, signal: opts.signal }, (d) => parseItems(d, "신청", parseApplication).items),
+    acceptApplication: (id: string) =>
+      request<MarketApplication>(`/api/market/applications/${encodeURIComponent(id)}/accept`, { method: "POST", session: true }, (d) =>
+        parseApplication(isObj(d) ? d.application : null),
+      ),
+    rejectApplication: (id: string) =>
+      request<MarketApplication>(`/api/market/applications/${encodeURIComponent(id)}/reject`, { method: "POST", session: true }, parseApplication),
+    getConversation: (chatId: string, opts: { signal?: AbortSignal } = {}) =>
+      request<MarketConversation>(`/api/market/chats/${encodeURIComponent(chatId)}/messages`, { session: true, signal: opts.signal }, parseConversation),
+    sendMessage: (chatId: string, body: string) =>
+      request<MarketMessage>(`/api/market/chats/${encodeURIComponent(chatId)}/messages`, { method: "POST", session: true, body: { body } }, parseMessage),
+    blockChat: (chatId: string) =>
+      request<MarketChat>(`/api/market/chats/${encodeURIComponent(chatId)}/block`, { method: "POST", session: true }, parseChat),
+    listNegotiations: (opts: { signal?: AbortSignal } = {}) =>
+      request<MarketNegotiation[]>("/api/market/negotiations", { session: true, signal: opts.signal }, (d) => parseItems(d, "협의", parseNegotiation).items),
+    startNegotiation: (input: { listing_id: string; application_id: string; buyer_max_budget: number }) =>
+      request<MarketNegotiation>("/api/market/negotiations", { method: "POST", session: true, body: input }, parseNegotiation),
+    answerNegotiation: (id: string, approve: boolean) =>
+      request<MarketNegotiation>(
+        `/api/market/negotiations/${encodeURIComponent(id)}/approve`,
+        { method: "POST", session: true, body: { approve, consent: approve } },
+        parseNegotiation,
+      ),
+    listHandovers: (opts: { signal?: AbortSignal } = {}) =>
+      request<MarketHandover[]>("/api/market/handover", { session: true, signal: opts.signal }, (d) => parseItems(d, "인계", parseHandover).items),
+    openHandover: (input: { listing_id: string; application_id: string }) =>
+      request<MarketHandover>("/api/market/handover", { method: "POST", session: true, body: input }, parseHandover),
+    confirmHandover: (id: string) =>
+      request<MarketHandover>(`/api/market/handover/${encodeURIComponent(id)}/confirm`, { method: "POST", session: true, body: { consent: true } }, parseHandover),
+
+    /* 고객 문의·신고 */
+    createTicket: (input: SupportTicketInput) =>
+      request<SupportTicket>("/api/support/tickets", { method: "POST", session: true, body: input }, parseTicket),
+    listTickets: (opts: { signal?: AbortSignal } = {}) =>
+      request<SupportTicket[]>("/api/support/tickets", { session: true, signal: opts.signal }, (d) => parseItems(d, "문의", parseTicket).items),
+    createReport: (input: ReportInput) =>
+      request<AbuseReport>("/api/reports", { method: "POST", session: true, body: input }, parseReport),
+    listReports: (opts: { signal?: AbortSignal } = {}) =>
+      request<AbuseReport[]>("/api/reports", { session: true, signal: opts.signal }, (d) => parseItems(d, "신고", parseReport).items),
     listMatches: (opts: { minScore?: number; signal?: AbortSignal } = {}) =>
       request<MarketList<MarketMatch>>(
         "/api/market/matches",
@@ -1596,6 +1888,15 @@ const CODE_TITLE: Record<string, { title: string; detail?: string }> = {
   order_mismatch: { title: "주문번호가 결제 내역과 달라요", detail: "결제를 확정하지 않았어요. 고객센터에 문의해 주세요." },
   payment_not_approved: { title: "결제가 아직 승인되지 않았어요", detail: "결제사 승인을 확인한 뒤 다시 시도해 주세요." },
   payment_provider_conflict: { title: "결제 요청이 겹쳤어요", detail: "잠시 뒤 결제 상태를 다시 확인해 주세요." },
+  masking_failed: { title: "연락처가 들어 있어 보내지 않았어요" },
+  pii_not_allowed: { title: "연락처 같은 개인정보는 적을 수 없어요" },
+  already_applied: { title: "이미 신청한 매물이에요", detail: "‘내 거래’에서 진행 상황을 볼 수 있어요." },
+  own_listing: { title: "내가 올린 매물이에요" },
+  listing_not_active: { title: "지금은 거래할 수 없는 매물이에요", detail: "이미 넘어갔거나 비공개로 바뀌었어요." },
+  listing_already_agreed: { title: "다른 분과 먼저 합의한 매물이에요" },
+  negotiation_exists: { title: "이미 진행 중인 협의가 있어요" },
+  chat_blocked: { title: "차단된 대화예요" },
+  application_required: { title: "먼저 신청이 수락돼야 해요" },
   login_required: { title: "로그인이 필요해요", detail: "이 기능은 로그인한 계정에서만 쓸 수 있어요." },
   already_claimed: { title: "이미 다른 계정에 연결된 점검이에요" },
   invalid_response: { title: "결과를 확인하지 못했어요", detail: "결과를 지어내지 않고 멈췄어요. 잠시 후 다시 시도해 주세요." },

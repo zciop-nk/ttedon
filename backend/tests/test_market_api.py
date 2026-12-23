@@ -145,10 +145,14 @@ def test_listing_wanted_filters_and_check_link_with_masking(market_env):
     assert a.get("/api/market/listings", params={"min_price": 1_000_000}).json()["count"] == 0
     assert a.get("/api/market/listings", params={"industry": "요가"}).json()["count"] == 0
 
-    # 다른 사용자 세션에서는 매물이 보이지 않는다
-    assert b.get("/api/market/listings").json()["count"] == 0
+    # 공개에 동의한 매물은 다른 사용자에게도 보인다. 점검 원본 번호는 올린 사람만 본다
+    seen = b.get("/api/market/listings").json()
+    assert seen["count"] == 1
+    assert seen["items"][0]["is_mine"] is False and made["is_mine"] is True
+    assert "check_id" not in seen["items"][0]["check"] and made["check"]["check_id"] == cid
+    # 내 매물도 희망도 없으면 매칭은 없다
     assert b.get("/api/market/matches").json()["count"] == 0
-    assert b.get("/api/market/prices").json()["status"] == "insufficient_data"
+    assert b.get("/api/market/prices").json()["sample_count"] == 1
 
     # 양수 희망 등록(별칭 gu/dong/budget 허용, 매칭 동의 포함)
     w = a.post(
@@ -169,7 +173,7 @@ def test_listing_wanted_filters_and_check_link_with_masking(market_env):
     assert w.json()["max_budget"] == 1_000_000
     assert w.json()["budget"] == 1_000_000
     assert a.get("/api/market/wanted", params={"industry": "필라테스"}).json()["count"] == 1
-    assert b.get("/api/market/wanted").json()["count"] == 0
+    assert b.get("/api/market/wanted").json()["items"][0]["is_mine"] is False
 
     # 연락처 필드는 스키마가 거부한다
     bad = a.post(
@@ -229,8 +233,9 @@ def test_listing_default_draft_and_explicit_consent_publish_flow(market_env):
         a.post("/api/market/listings/lst-none/publish", json={"consent": True}).status_code == 404
     )
 
-    # 양수 희망은 목록에 보이지만 매칭 동의 전에는 매칭되지 않는다
-    w = a.post(
+    # 양수 희망은 내 목록에 보이지만 매칭 동의 전에는 남에게 보이거나 매칭되지 않는다
+    buyer = _guest()
+    w = buyer.post(
         "/api/market/wanted",
         params={"as_of": AS_OF},
         json={
@@ -243,12 +248,14 @@ def test_listing_default_draft_and_explicit_consent_publish_flow(market_env):
         },
     ).json()
     assert w["status"] == "active" and w["match_consent"] is False
+    assert buyer.get("/api/market/wanted").json()["count"] == 1
+    assert a.get("/api/market/wanted").json()["count"] == 0
     assert a.get("/api/market/matches", params={"as_of": AS_OF}).json()["count"] == 0
-    bad_w = a.post(f"/api/market/wanted/{w['wanted_id']}/publish", json={"consent": False})
+    bad_w = buyer.post(f"/api/market/wanted/{w['wanted_id']}/publish", json={"consent": False})
     assert bad_w.status_code == 422 and bad_w.json()["error"] == "consent_required"
 
     # 양쪽 동의 완료 → 매칭 성립 + 역방향 매칭 알림 생성(멱등)
-    pw = a.post(
+    pw = buyer.post(
         f"/api/market/wanted/{w['wanted_id']}/publish",
         params={"as_of": AS_OF},
         json={"consent": True},
@@ -267,6 +274,10 @@ def test_listing_default_draft_and_explicit_consent_publish_flow(market_env):
     # 알림에는 상대 설명·연락처가 없다
     assert "010-" not in match_notes[0]["body"] and "성명" not in match_notes[0]["body"]
 
+    # 희망을 올린 사람에게도 같은 알림이 한 번 간다
+    buyer_notes = buyer.get("/api/notifications").json()["items"]
+    assert [n["code"] for n in buyer_notes].count("MARKET_MATCH") == 1
+
     # 매칭·publish를 반복해도 알림은 중복 생성되지 않는다 (결정형 멱등키)
     again = a.get("/api/market/matches", params={"as_of": AS_OF}).json()
     assert again["match_notifications"]["created"] == 0
@@ -278,7 +289,7 @@ def test_listing_default_draft_and_explicit_consent_publish_flow(market_env):
 
 
 def test_matches_use_deterministic_score_and_hard_constraints(market_env):
-    a = _guest()
+    a, buyer = _guest(), _guest()
     listing = _listing(
         a,
         expires_on="2027-02-01",  # as_of 2026-12-22 → 41일 남음 (>30)
@@ -286,7 +297,7 @@ def test_matches_use_deterministic_score_and_hard_constraints(market_env):
         price=900_000,
     )
     wanted = _wanted(
-        a,
+        buyer,
         min_days_left=20,
     )
     r = a.get("/api/market/matches", params={"as_of": AS_OF})
@@ -318,14 +329,14 @@ def test_matches_use_deterministic_score_and_hard_constraints(market_env):
             "neighborhood": "성수동",
         },
     ):
-        assert _wanted(a, **payload)["wanted_id"]
+        assert _wanted(buyer, **payload)["wanted_id"]
     matches = a.get("/api/market/matches", params={"as_of": AS_OF}).json()
     assert matches["count"] == 1
     assert matches["items"][0]["wanted_id"] == wanted["wanted_id"]
 
     # 같은 구(다른 동)는 지역 15점으로 매칭된다
     same_gu = _wanted(
-        a,
+        buyer,
         region="마포구 합정동",
         district="마포구",
         neighborhood="합정동",

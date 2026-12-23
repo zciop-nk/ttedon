@@ -3,7 +3,7 @@ import { ListingApplyClient } from "./apply-client";
 
 export const metadata: Metadata = {
   title: "떼돈 장터 · 신청",
-  description: "양도 매물에 신청하기 전에 단계와 준비물을 확인해요.",
+  description: "양도 매물에 신청하고 판매자의 답을 기다려요.",
 };
 
 export default async function MarketListingApplyPage({ params }: { params: Promise<{ id: string }> }) {

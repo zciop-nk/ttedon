@@ -4,10 +4,10 @@
  * 매물 단건 조회 전용 API가 없어 GET /api/market/listings 목록에서 listing_id로 찾는다.
  * 목록에서 못 찾으면 만들어 내지 않고 "찾을 수 없어요"로 끝낸다.
  */
-import { useEffect, useState } from "react";
-import { describeV2Error, v2Api, type MarketListing, type V2ErrorInfo } from "@/lib/v2-api";
+import { useEffect, useRef, useState } from "react";
+import { describeV2Error, v2Api, type DealRole, type MarketListing, type V2ErrorInfo } from "@/lib/v2-api";
 import { dDayLabel, formatCount, formatDateKo, formatKrw } from "@/lib/v2-format";
-import { SAVED_LISTING_KEY, parseSavedIds, serializeSavedIds, toggleSavedId } from "@/lib/v41-screens";
+import { SAVED_LISTING_KEY, parseSavedIds, serializeSavedIds } from "@/lib/v41-screens";
 
 export type ListingLoad =
   | { kind: "loading" }
@@ -21,7 +21,7 @@ export function useMarketListing(id: string) {
   useEffect(() => {
     const controller = new AbortController();
     v2Api
-      .listListings({}, { signal: controller.signal })
+      .listListings({ status: "all" }, { signal: controller.signal })
       .then((res) => {
         if (controller.signal.aborted) return;
         const hit = res.items.find((x) => x.listing_id === id);
@@ -33,25 +33,122 @@ export function useMarketListing(id: string) {
   return { state, retry: () => { setState({ kind: "loading" }); setTick((n) => n + 1); } };
 }
 
+/** 화면이 쓰는 서버 조회 하나. 실패하면 이전 값을 성공처럼 남기지 않고 오류를 준다. */
+export function useMarketData<T>(fetcher: (signal: AbortSignal) => Promise<T>, pollMs = 0) {
+  const [state, setState] = useState<{ data: T | null; error: V2ErrorInfo | null }>({ data: null, error: null });
+  const [tick, setTick] = useState(0);
+  const latest = useRef(fetcher);
+  useEffect(() => { latest.current = fetcher; });
+  useEffect(() => {
+    const controller = new AbortController();
+    const load = () =>
+      latest.current(controller.signal)
+        .then((data) => { if (!controller.signal.aborted) setState({ data, error: null }); })
+        .catch((err) => { if (!controller.signal.aborted) setState({ data: null, error: describeV2Error(err) }); });
+    void load();
+    const timer = pollMs > 0 ? setInterval(() => { if (!document.hidden) void load(); }, pollMs) : null;
+    return () => { controller.abort(); if (timer) clearInterval(timer); };
+  }, [tick, pollMs]);
+  return { ...state, reload: () => setTick((n) => n + 1) };
+}
+
+/** 버튼 하나의 전송 상태. 전송 중에는 다시 누르지 못하고, 실패하면 이유를 남긴다. */
+export function useMarketAction() {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<V2ErrorInfo | null>(null);
+  async function run(job: () => Promise<void>) {
+    if (busy) return;
+    setBusy(true);
+    setError(null);
+    try { await job(); } catch (err) { setError(describeV2Error(err)); } finally { setBusy(false); }
+  }
+  return { busy, error, run };
+}
+
+export function ErrorNotice({ error, onRetry }: { error: V2ErrorInfo | null; onRetry?: () => void }) {
+  if (!error) return null;
+  return (
+    <div className="v2-notice v2-mt12" role="alert">
+      <b>{error.title}</b>
+      <span>{error.detail}</span>
+      {onRetry && <div className="v2-row v2-mt8"><button type="button" className="v2-btn v2-btn--outline v2-btn--sm" onClick={onRetry}>다시 불러오기</button></div>}
+    </div>
+  );
+}
+
+const readLocalSaved = () => { try { return parseSavedIds(window.localStorage.getItem(SAVED_LISTING_KEY)); } catch { return []; } };
+const writeLocalSaved = (ids: string[]) => {
+  try {
+    if (ids.length) window.localStorage.setItem(SAVED_LISTING_KEY, serializeSavedIds(ids));
+    else window.localStorage.removeItem(SAVED_LISTING_KEY);
+  } catch { /* 저장소를 못 쓰면 옮길 찜도 없다 */ }
+};
+
+/**
+ * 찜 목록 (서버 저장). 예전에 이 기기에만 저장한 찜은 처음 열 때 서버로 옮긴다.
+ * 옮기지 못한 찜(이미 사라진 매물)은 지우지 않고 기기에 남겨 '찾을 수 없는 매물'로 센다.
+ */
 export function useSavedListings() {
   const [ids, setIds] = useState<string[]>([]);
   const [ready, setReady] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<V2ErrorInfo | null>(null);
+  const [tick, setTick] = useState(0);
   useEffect(() => {
-    const t = setTimeout(() => {
-      try { setIds(parseSavedIds(window.localStorage.getItem(SAVED_LISTING_KEY))); } catch { setIds([]); }
-      setReady(true);
-    }, 0);
-    return () => clearTimeout(t);
-  }, []);
-  const toggle = (id: string) => {
-    setIds((cur) => {
-      const next = toggleSavedId(cur, id);
-      try { window.localStorage.setItem(SAVED_LISTING_KEY, serializeSavedIds(next)); } catch { /* 저장소를 못 쓰면 이 화면에서만 유지 */ }
-      return next;
-    });
+    const controller = new AbortController();
+    const opts = { signal: controller.signal };
+    const local = readLocalSaved();
+    (local.length ? v2Api.syncFavorites({ add: local }, opts) : v2Api.listFavorites(opts))
+      .then((res) => {
+        if (controller.signal.aborted) return;
+        writeLocalSaved(res.failed);
+        setIds([...new Set([...res.listing_ids, ...res.failed])]);
+        setReady(true);
+      })
+      .catch((err) => { if (!controller.signal.aborted) setError(describeV2Error(err)); });
+    return () => controller.abort();
+  }, [tick]);
+  /** 서버가 저장했을 때만 true. 실패하면 화면의 찜 상태를 바꾸지 않는다. */
+  const toggle = async (id: string): Promise<boolean> => {
+    if (busy) return false;
+    setBusy(true);
+    setError(null);
+    try {
+      const removing = ids.includes(id);
+      const res = await v2Api.syncFavorites(removing ? { remove: [id] } : { add: [id] });
+      if (res.failed.includes(id)) {
+        setError({ status: 404, code: "listing_not_found", title: "찜하지 못했어요", detail: "이미 넘어갔거나 비공개로 바뀐 매물이에요.", disconnected: false });
+        return false;
+      }
+      const local = readLocalSaved().filter((x) => x !== id);
+      writeLocalSaved(local);
+      setIds([...new Set([...res.listing_ids, ...local])]);
+      return true;
+    } catch (err) {
+      setError(describeV2Error(err));
+      return false;
+    } finally {
+      setBusy(false);
+    }
   };
-  return { ids, ready, toggle };
+  return { ids, ready, busy, error, toggle, retry: () => { setError(null); setTick((n) => n + 1); } };
 }
+
+/** 신청 → 양측 동의 → 인계. 3을 넘으면 모두 끝난 상태. */
+export function DealSteps({ now }: { now: 1 | 2 | 3 | 4 }) {
+  return (
+    <ol className="v41-steps" aria-label="거래 단계">
+      {["신청", "양측 동의", "인계"].map((label, i) => (
+        <li key={label} className={`v41-step${i + 1 < now ? " done" : i + 1 === now ? " now" : ""}`} aria-current={i + 1 === now ? "step" : undefined}>
+          <span className="v41-step__n">{i + 1}</span><span>{label}</span>
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+export const roleLabel = (role: DealRole) => (role === "seller" ? "판매자" : "구매자");
+export const otherRole = (role: DealRole): DealRole => (role === "seller" ? "buyer" : "seller");
 
 export function listingTitle(l: MarketListing): string {
   const biz = [l.business_name, l.branch].filter(Boolean).join(" ");

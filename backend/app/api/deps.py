@@ -3,6 +3,7 @@ from typing import Annotated
 from fastapi import Depends, HTTPException, Request
 
 from app.approval.store import InMemoryStore
+from app.market.registry import MarketRegistry, MarketStore
 from app.session import COOKIE
 
 NO_SESSION = "세션이 없거나 만료됐어요. POST /api/session으로 다시 시작해 주세요"
@@ -17,3 +18,24 @@ def get_store(request: Request) -> InMemoryStore:
 
 
 Store = Annotated[InMemoryStore, Depends(get_store)]
+
+
+def market_registry(request: Request) -> MarketRegistry:
+    """장터 공용 저장소. 앱 시작 때 만들지 않았으면(테스트 등) 세션과 같은 pool로 만든다."""
+    reg = getattr(request.app.state, "market_registry", None)
+    if reg is None:
+        pool = getattr(request.app.state.sessions, "pool", None)
+        reg = request.app.state.market_registry = MarketRegistry(pool)
+    return reg
+
+
+def get_market(request: Request, store: Store) -> MarketStore:
+    """지금 사용자가 볼 수 있는 장터. 세션이 없으면 Store에서 먼저 401."""
+    sessions = request.app.state.sessions
+    session_id = sessions.session_id_for_cookie(request.cookies.get(COOKIE))
+    if session_id is None:
+        raise HTTPException(401, NO_SESSION)
+    return MarketStore(market_registry(request), sessions, session_id, store)
+
+
+Market = Annotated[MarketStore, Depends(get_market)]

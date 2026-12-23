@@ -7,6 +7,11 @@ export function targetHref(t: NotificationTarget): string | null {
   if (t.type === "case") return id("case_id") && `/cases/${id("case_id")}`;
   if (t.type === "loan") return id("loan_id") && `/loans/${id("loan_id")}`;
   if (t.type === "pass" || t.type === "draft") return id("pass_id") && `/passes/${id("pass_id")}`;
+  if (t.type === "market_deal") return id("application_id") && `/market/deals/${id("application_id")}`;
+  if (t.type === "market_chat") return id("chat_id") && `/market/chats/${id("chat_id")}`;
+  if (t.type === "market_match") return id("listing_id") && `/market/listings/${id("listing_id")}/detail`;
+  if (t.type === "support_ticket") return "/settings/support";
+  if (t.type === "support_report") return "/market/report";
   if (id("case_id")) return `/cases/${id("case_id")}`;
   if (id("pass_id")) return `/passes/${id("pass_id")}`;
   return null;

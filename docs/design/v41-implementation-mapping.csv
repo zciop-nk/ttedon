@@ -46,14 +46,14 @@
 45,UI05-01,장터 /market,지역 탐색,/market,/market (넘겨요),적용,장터 — seg4 4탭·스티커·리스트·빈 상태 정직 표기
 46,UI05-02,장터 /market,판매글,/market/listings/[id],—,대기,판매글 작성·상세 화면 없음(매물 목록 카드만)
 47,UI05-03,장터 /market,구매 희망,/market/wanted,/market (구해요),적용,구매 희망 등록·목록
-48,UI05-04,장터 /market,매물 상세,/market/listings/[id]/detail,—,대기,매물 상세·신청 화면·API 없음
-49,UI05-05,장터 /market,등록,/market/new,/market (구해요 등록),토큰,매물 등록 폼은 없고 구매 희망 등록만 있음
-50,UI05-06,장터 /market,찜,/market/saved,—,대기,찜 화면·API 없음
-51,UI05-07,장터 /market,신청,/market/listings/[id]/apply,—,대기,신청 화면·API 없음
-52,UI05-08,장터 /market,채팅,/market/chats/[id],—,대기,장터 채팅 화면·API 없음
-53,UI05-09,장터 /market,합의,/market/deals/[id],—,대기,합의 화면·API 없음
-54,UI05-10,장터 /market,인계,/market/deals/[id]/handover,—,대기,인계 화면·API 없음
-55,UI05-11,장터 /market,신고,/market/report,—,대기,신고 화면·API 없음
+48,UI05-04,장터 /market,매물 상세,/market/listings/[id]/detail,/market/listings/[id]/detail,적용,매물 상세 — 신청·찜(서버 저장)·신고·양도 전 점검. 내 매물이면 관리로 연결
+49,UI05-05,장터 /market,등록,/market/new,/market/new,적용,매물 등록 — POST /api/market/listings. 공개 동의가 없으면 나만 보는 초안
+50,UI05-06,장터 /market,찜,/market/saved,/market/saved,적용,찜한 매물 — /api/market/favorites 목록을 공개 매물과 대조. 옛 기기 저장 찜은 서버로 옮김
+51,UI05-07,장터 /market,신청,/market/listings/[id]/apply,/market/listings/[id]/apply,적용,신청 — POST /api/market/listings/{id}/applications. 가릴 수 없는 연락처가 있으면 접수하지 않음
+52,UI05-08,장터 /market,채팅,/market/chats/[id],/market/chats/[id],적용,거래 대화 — 수락된 신청의 두 사람만. 연락처 가림·차단·신고
+53,UI05-09,장터 /market,합의,/market/deals/[id],/market/deals/[id],적용,합의 — 두 사람이 각자 승인해야 확정. 상대방 몫은 누를 수 없음. 목록은 /market/deals
+54,UI05-10,장터 /market,인계,/market/deals/[id]/handover,/market/deals/[id]/handover,적용,인계 — 두 사람이 각자 확인해야 완료. 입금·명의 변경 체크는 화면에서만 확인
+55,UI05-11,장터 /market,신고,/market/report,/market/report,적용,신고 — POST /api/reports(매물·대화·거래). 접수 번호와 기한은 서버 값
 56,UI05-12,장터 /market,가격 비교,/market/prices,/market (시세),적용,지역 시세·표본 부족 시 단정 금지 유지
 57,UI05-13,장터 /market,계약 정보,/market/contract-info,/transfers · /guide,토큰,계약 정보 전용 화면 없음 — 양도 검토·안내로 안내
 58,UI05-14,장터 /market,해결 사례,/market/cases,—,대기,장터 '이야기' 탭은 현재 맞춤 비교 목록만 표시 — 해결 사례 콘텐츠 미구현
@@ -65,7 +65,7 @@
 64,UI06-06,나의 떼돈 /settings,연결,/settings/connections,/settings (연결),토큰,
 65,UI06-07,나의 떼돈 /settings,구독,/settings/subscription,—,대기,구독 화면·요금제 API 없음
 66,UI06-08,나의 떼돈 /settings,결제 내역,/settings/payments,—,대기,결제 내역 화면 없음
-67,UI06-09,나의 떼돈 /settings,고객 문의,/settings/support,—,대기,고객 문의 화면 없음
+67,UI06-09,나의 떼돈 /settings,고객 문의,/settings/support,/settings/support,적용,고객 문의 — POST/GET /api/support/tickets. 접수 번호·상태·답변 표시
 68,UI06-10,나의 떼돈 /settings,개인정보,/settings/privacy,/privacy,토큰,개인정보처리방침
 69,UI06-11,나의 떼돈 /settings,로그아웃,/settings/logout,/settings (계정·로그아웃),토큰,session-actions 유지
 70,UI07-01,운영 /admin,신고 처리,/admin/reports,—,범위밖,관리자 라우트 없음 — 소비자 브랜드 장치 미적용
