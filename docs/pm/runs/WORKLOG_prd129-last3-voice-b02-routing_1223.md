@@ -23,7 +23,8 @@
 | 백엔드 테스트(신규·관련) | `test_llm_routing.py`(17), `test_check_listing_b02.py`(14), `test_voice_registration.py`(17, 16 passed + 1 skip), 기존 `test_check_api`·`test_check_extensions_1223`·`test_env_example_contract`·`test_voice_api`·`test_voice_luna_chat`·`test_live_model_request`·`test_graph`·`test_account_delete`·`test_personal_host` | 289 passed, 7 skipped(로컬 Postgres 없음) |
 | 백엔드 전체 | `pytest -q` | 3,544 passed, 224 skipped, 1 failed(`test_voice_hardening.py::test_concurrent_requests_never_exceed_budget` — 실행 환경 `can't start new thread`, 단독 재실행 1 passed) |
 | 프런트 | `npm test` · `npm run lint` · `npm run build` | 339 passed · 오류 없음 · 빌드 성공 |
-| 브라우저·LIVE | 실행하지 않음 | 유료 호출·실배포·음성 복제 모델 호출 0. CI가 백엔드·프런트를 다시 돌린다 |
+| CI (PR #36) | backend · frontend(lint·build) · final-integration · validate · Vercel | 통과 — 백엔드 **3,766 passed·3 skipped**, PM 128 passed, browser skipped |
+| 브라우저·LIVE | 실행하지 않음 | 유료 호출·실배포·음성 복제 모델 호출 0 |
 
 ## 한계
 
