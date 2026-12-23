@@ -519,6 +519,62 @@ def list_market_partner_offers(store: Market, include_hidden: bool = False):
     return community.list_partner_offers(store, include_hidden=include_hidden)
 
 
+# ---------------------------------------------------------------- 제휴 전환 (B15)
+
+
+class PartnerEventBody(BaseModel):
+    """제휴 클릭·예약 기록 본문. 개인정보는 받지 않는다(방문자 식별자는 임의 문자열)."""
+
+    model_config = ConfigDict(extra="forbid")
+    visitor_id: str | None = Field(default=None, max_length=120)
+    source: str | None = Field(default=None, max_length=80)
+    idempotency_key: str | None = Field(default=None, max_length=120)
+    note: str | None = Field(default=None, max_length=200)
+
+
+@router.post("/market/partner-offers/{offer_id}/clicks", status_code=201)
+def market_partner_offer_click(offer_id: str, store: Market, body: PartnerEventBody | None = None):
+    """제휴 링크 클릭 기록. 같은 방문자·출처·날은 1건으로 합쳐요."""
+    req = body or PartnerEventBody()
+    try:
+        out = community.record_partner_event(
+            store, offer_id, "click", visitor_id=req.visitor_id, source=req.source
+        )
+    except MarketError as e:
+        return _err(e.status, e.code, e.detail)
+    return JSONResponse(out, status_code=201 if out.get("created") else 200)
+
+
+@router.post("/market/partner-offers/{offer_id}/bookings", status_code=201)
+def market_partner_offer_booking(
+    offer_id: str, store: Market, body: PartnerEventBody | None = None
+):
+    """제휴 예약 기록. 같은 방문자·멱등키는 1건으로 합쳐요."""
+    req = body or PartnerEventBody()
+    try:
+        out = community.record_partner_event(
+            store,
+            offer_id,
+            "booking",
+            visitor_id=req.visitor_id,
+            source=req.source,
+            idempotency_key=req.idempotency_key,
+            note=req.note,
+        )
+    except MarketError as e:
+        return _err(e.status, e.code, e.detail)
+    return JSONResponse(out, status_code=201 if out.get("created") else 200)
+
+
+@router.get("/market/partner-offers/{offer_id}/stats")
+def market_partner_offer_stats(offer_id: str, store: Market):
+    """제휴 항목 1건의 클릭·예약 수와 전환율."""
+    try:
+        return community.partner_offer_stats(store, offer_id)
+    except MarketError as e:
+        return _err(e.status, e.code, e.detail)
+
+
 @router.get("/market/offers")
 def list_market_offers(
     store: Market,

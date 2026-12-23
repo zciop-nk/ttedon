@@ -148,6 +148,7 @@ export function MarketClient() {
         <Link className="v2-btn v2-btn--outline v2-btn--sm" href="/market/deals">내 거래</Link>
         <Link className="v2-btn v2-btn--outline v2-btn--sm" href="/market/saved">찜한 매물</Link>
         <Link className="v2-btn v2-btn--outline v2-btn--sm" href="/check/listing">양도받기 전 점검</Link>
+        <Link className="v2-btn v2-btn--outline v2-btn--sm" href="/market/partners">제휴 혜택</Link>
       </div>
 
       {tab !== "matches" ? (

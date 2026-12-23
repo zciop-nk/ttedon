@@ -34,6 +34,7 @@ from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from app.approval.store import now
+from app.billing import refund_rules
 from app.billing import service as billing_service
 from app.billing.providers import provider_readiness
 from app.check import extensions as check_ext
@@ -459,7 +460,28 @@ def get_check(check_id: str, request: Request):
     record, error = _resolve_record(request, check_id)
     if error is not None:
         return error
-    return _account_view(request, record)
+    view = _account_view(request, record)
+    if view.get("paid") and not view.get("preview"):
+        # B05·P-11: 유료 항목이 열린 공개본을 내려 줬으면 열람으로 기록한다(환불 규칙 판정 근거)
+        _record_paid_view(request, record, channel="check_view")
+    return view
+
+
+def _record_paid_view(request: Request, record: dict[str, Any], *, channel: str) -> None:
+    """유료 결과 열람 기록을 결제에 남긴다. 기록에 실패해도 조회는 돌려준다."""
+    payment_id = record.get("payment_id")
+    reg = _billing_registry(request)
+    if not payment_id or reg is None:
+        return
+    try:
+        refund_rules.record_content_view(
+            reg,
+            payment_id=str(payment_id),
+            principal=record.get("payment_principal"),
+            channel=channel,
+        )
+    except Exception:  # noqa: BLE001 — 열람 기록 실패가 리포트 조회를 막지 않는다
+        pass
 
 
 def _mutate_record(
@@ -545,6 +567,14 @@ def _mark_payment_unlocked(
         "real_payment": mode == "real",
     }
     updated["paid_by_payment"] = True
+    # B05·P-11: 이 결제가 어떤 유료 결과(점검 리포트)를 열었는지 결제 기록에 묶어 둔다
+    refund_rules.link_content(
+        reg,
+        payment_id=payment_id,
+        principal=principal,
+        kind="check_report",
+        content_id=str(record["check_id"]),
+    )
     return updated
 
 
@@ -880,6 +910,8 @@ def _pdf_response(check_id: str, request: Request):
         data = render_check_report_pdf(record)
     except Exception as e:  # noqa: BLE001
         return _err(500, "pdf_generation_failed", f"PDF를 만들지 못했어요 ({type(e).__name__})")
+    # B05·P-11: 유료 PDF를 내려 준 것도 유료 결과 열람이다
+    _record_paid_view(request, record, channel="report_pdf")
     return Response(
         content=data,
         media_type="application/pdf",

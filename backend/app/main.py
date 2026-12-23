@@ -7,6 +7,7 @@ from fastapi.responses import JSONResponse
 
 from app.agents.main_agent import make_main_model
 from app.api import (
+    analytics,
     approvals,
     auth,
     billing,
@@ -232,6 +233,7 @@ for r in (
     receipt.router,
     billing.router,
     tasks_ext.router,
+    analytics.router,
 ):
     app.include_router(r)
 

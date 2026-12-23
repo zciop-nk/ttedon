@@ -4,6 +4,7 @@
  * GET /api/admin/support · POST /api/support/tickets/{id}/status · POST /api/reports/{id}/status.
  * 관리자 키는 이 화면의 메모리에만 둔다. 저장하거나 주소에 넣지 않으므로 새로고침하면 다시 넣는다.
  */
+import Link from "next/link";
 import { useState, type FormEvent } from "react";
 import { V2Shell } from "@/components/v2";
 import { ErrorNotice, useMarketAction } from "@/components/market/market-parts";
@@ -68,6 +69,7 @@ export function AdminSupportClient() {
         <div className="v2-row v2-mt12">
           <button type="button" className="v2-btn v2-btn--outline v2-btn--sm" disabled={busy} onClick={() => void load(key)}>새로 불러오기</button>
           <button type="button" className="v2-btn v2-btn--outline v2-btn--sm" onClick={leave}>나가기</button>
+          <Link className="v2-btn v2-btn--outline v2-btn--sm" href="/admin/analytics">운영 분석 보기</Link>
         </div>
       </header>
 

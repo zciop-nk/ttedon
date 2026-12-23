@@ -7,8 +7,11 @@
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { CheckItemBlock, DisclaimerLine, LedgerCard, SignalBadge, V2Shell } from "@/components/v2";
+import { SHARE_CTA_EXPERIMENT, shareCtaCopy, variantFromAssignment, type ExperimentVariant } from "@/lib/experiments";
+import { recordSharedView } from "@/lib/share-funnel";
 import { describeV2Error, v2Api, type SharedReport, type V2ErrorInfo } from "@/lib/v2-api";
 import { formatDateKo, formatDateShort } from "@/lib/v2-format";
+import { browserVisitorId } from "@/lib/visitor";
 
 type LoadState =
   | { kind: "loading" }
@@ -18,13 +21,17 @@ type LoadState =
 export function SharedReportClient({ token }: { token: string }) {
   const [state, setState] = useState<LoadState>({ kind: "loading" });
   const [attempt, setAttempt] = useState(0);
+  const [variant, setVariant] = useState<ExperimentVariant>("A");
 
   useEffect(() => {
     const controller = new AbortController();
     v2Api
       .getSharedReport(token, { signal: controller.signal })
       .then((report) => {
-        if (!controller.signal.aborted) setState({ kind: "ready", report });
+        if (controller.signal.aborted) return;
+        setState({ kind: "ready", report });
+        // B09 공유 유입: 확인서를 연 방문자를 click → free → (유료면) paid로 기록한다(실패해도 화면은 그대로).
+        void recordSharedView(v2Api, token, report, browserVisitorId());
       })
       .catch((err) => {
         if (controller.signal.aborted) return;
@@ -32,6 +39,20 @@ export function SharedReportClient({ token }: { token: string }) {
       });
     return () => controller.abort();
   }, [token, attempt]);
+
+  // B10 전환 실험: 확인서 CTA 문구를 서버가 고정 배정한 군으로 바꾸고 노출을 기록한다.
+  useEffect(() => {
+    let live = true;
+    void v2Api
+      .getExperimentAssignment(SHARE_CTA_EXPERIMENT)
+      .then((assignment) => {
+        if (!live) return;
+        setVariant(variantFromAssignment(assignment));
+        void v2Api.recordExperimentExposure(SHARE_CTA_EXPERIMENT, { context: "shared_report" }).catch(() => {});
+      })
+      .catch(() => {});
+    return () => { live = false; };
+  }, []);
 
   const retry = useCallback(() => {
     setState({ kind: "loading" });
@@ -82,12 +103,13 @@ export function SharedReportClient({ token }: { token: string }) {
         </div>
       )}
 
-      {state.kind === "ready" && <ReportView report={state.report} />}
+      {state.kind === "ready" && <ReportView report={state.report} variant={variant} />}
     </V2Shell>
   );
 }
 
-function ReportView({ report }: { report: SharedReport }) {
+function ReportView({ report, variant }: { report: SharedReport; variant: ExperimentVariant }) {
+  const cta = shareCtaCopy(variant);
   const sealDate = formatDateShort(report.as_of ?? report.created_at);
   const sealTone = report.summary.overall === "red" ? "due" : "brand";
   const itemCount = report.items.length;
@@ -160,10 +182,16 @@ function ReportView({ report }: { report: SharedReport }) {
       </p>
 
       <div className="v2-row v2-mt24">
-        <Link className="v2-btn v2-btn--outline v2-btn--sm" href="/check">
-          내 계약서도 무료로 점검하기
+        <Link
+          className="v2-btn v2-btn--outline v2-btn--sm"
+          href="/check"
+          data-experiment={cta.variant}
+          onClick={() => { void v2Api.recordExperimentConversion(SHARE_CTA_EXPERIMENT).catch(() => {}); }}
+        >
+          {cta.label}
         </Link>
       </div>
+      <p className="v2-micro v2-mt8">{cta.note}</p>
     </>
   );
 }

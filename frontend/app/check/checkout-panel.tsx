@@ -11,8 +11,9 @@
  *   성공/실패 URL(/check/payment/success|fail/[checkId]) 순서로 진행한다.
  * - 실제 PG 호출은 서버가 연결됐다고 알려 준 경우에만, 브라우저의 PG SDK를 통해서만 일어난다.
  */
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { formatKrw } from "@/lib/v2-format";
+import { CHECKOUT_EXPERIMENT, checkoutCopy, variantFromAssignment, type ExperimentVariant } from "@/lib/experiments";
 import {
   BUSINESS_INFO_FIELDS,
   CHECKOUT_PLANS,
@@ -95,8 +96,23 @@ export function CheckoutPanel({
   const [connected, setConnected] = useState(paymentConnected);
   const [busy, setBusy] = useState<BusyPhase>("idle");
   const [error, setError] = useState<CheckoutErrorInfo | null>(null);
+  // B10 전환 실험: 결제 패널이 보일 때 서버가 고정 배정한 군(A/B)을 받아 문구에 적용하고 노출을 기록한다.
+  const [variant, setVariant] = useState<ExperimentVariant>("A");
+  useEffect(() => {
+    let live = true;
+    void v2Api
+      .getExperimentAssignment(CHECKOUT_EXPERIMENT)
+      .then((assignment) => {
+        if (!live) return;
+        setVariant(variantFromAssignment(assignment));
+        void v2Api.recordExperimentExposure(CHECKOUT_EXPERIMENT, { context: "checkout_panel" }).catch(() => {});
+      })
+      .catch(() => {});
+    return () => { live = false; };
+  }, []);
   const attemptRef = useRef<{ planId: CheckoutPlanId; key: string } | null>(null);
   const plan = findCheckoutPlan(planId);
+  const copy = checkoutCopy(variant, plan.price_krw, lockedCount);
   const view = checkoutViewState({ paymentConnected: connected, withdrawalAgreed });
   const providerName = PROVIDER_LABEL[billingProvider] ?? "";
 
@@ -195,8 +211,8 @@ export function CheckoutPanel({
         </h2>
         <span className="v2-badge">{view.badgeText}</span>
       </div>
-      <p className="v2-p">
-        잠긴 항목 {lockedCount}건을 모두 열고 양도 비용을 정리하려면 유료 리포트를 선택해 주세요.{" "}
+      <p className="v2-p" data-experiment={copy.variant} data-experiment-highlight={copy.highlight}>
+        {copy.heading}{" "}
         {connected
           ? `${providerName || "결제사"} 결제창으로 결제를 진행해요.`
           : "지금은 결제를 받지 않아요."}

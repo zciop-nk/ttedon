@@ -42,6 +42,7 @@ from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
 from pydantic import AliasChoices, BaseModel, ConfigDict, Field
 
+from app.billing import refund_rules
 from app.billing import service as billing_service
 from app.billing.providers import (
     CheckoutRequest,
@@ -175,6 +176,14 @@ class PaymentProviderCancelIn(BaseModel):
     amount_krw: int | None = Field(
         default=None, ge=0, validation_alias=AliasChoices("amount_krw", "amount")
     )
+    idempotency_key: str | None = Field(default=None, max_length=120)
+
+
+class RefundRequestIn(BaseModel):
+    """환불 신청 본문. amount_krw는 받지 않는다 — 규칙이 정한 남은 금액 전액만 환불한다."""
+
+    model_config = ConfigDict(extra="forbid")
+    reason: str | None = Field(default=None, max_length=120)
     idempotency_key: str | None = Field(default=None, max_length=120)
 
 
@@ -709,6 +718,135 @@ def get_billing_payment_provider_status(payment_id: str, request: Request):
     }
 
 
+@router.get("/billing/payments/{payment_id}/refund-eligibility")
+def get_billing_refund_eligibility(payment_id: str, request: Request):
+    """환불 신청 화면이 보여 줄 판정(읽기 전용). 열람 여부·결제 후 5분 창·차단 사유를 내려 준다."""
+    principal, _sid = _who(request)
+    if principal is None:
+        return _err(401, "session_required", NO_SESSION)
+    reg = _registry(request)
+    try:
+        record = billing_service.get_payment_record(reg, payment_id, principal=principal)
+    except BillingError as e:
+        return _fail(e)
+    verdict = refund_rules.evaluate_refund(record)
+    return {
+        **verdict,
+        "eligibility_endpoint": f"/api/billing/payments/{payment_id}/refund-eligibility",
+        "request_endpoint": f"/api/billing/payments/{payment_id}/refund-request",
+    }
+
+
+@router.post("/billing/payments/{payment_id}/refund-request")
+def request_billing_refund(payment_id: str, request: Request, body: RefundRequestIn | None = None):
+    """환불 신청 — 규칙(열람 전 + 결제 후 5분 이내)을 서버가 먼저 확인한다.
+
+    - 열람 뒤: 409 ``refund_blocked_after_view`` (사유·열람 시각 포함) — 결제한 본인이어도 막는다.
+    - 5분 창이 닫힘: 409 ``refund_window_expired``
+    - 허용: 남은 금액 전액을 환불한다. 실제 PG 결제는 PG 취소 API로 확인한 뒤에만 기록한다.
+    """
+    principal, _sid = _who(request)
+    if principal is None:
+        return _err(401, "session_required", NO_SESSION)
+    req = body or RefundRequestIn()
+    reg = _registry(request)
+    try:
+        record = billing_service.get_payment_record(reg, payment_id, principal=principal)
+    except BillingError as e:
+        return _fail(e)
+    # 같은 멱등키로 다시 신청하면 이미 처리한 환불 결과를 그대로 돌려준다(이중 환불 없음)
+    replay_key = (req.idempotency_key or "").strip() or None
+    if replay_key:
+        hit = next(
+            (r for r in record.get("refunds") or [] if r.get("idempotency_key") == replay_key),
+            None,
+        )
+        if hit is not None:
+            replayed = billing_service.refund_payment(
+                reg,
+                payment_id,
+                principal=principal,
+                amount_krw=int(hit.get("amount_krw") or 0),
+                reason=hit.get("reason"),
+                idempotency_key=replay_key,
+                real_refund=bool(hit.get("real_refund")),
+                provider_cancel_id=hit.get("provider_cancel_id"),
+            )
+            return {
+                **replayed,
+                "refund_request": {
+                    "allowed": True,
+                    "decision": "full_refund_allowed",
+                    "amount_krw": int(hit.get("amount_krw") or 0),
+                    "policy_version": refund_rules.POLICY_VERSION,
+                    "real_refund": bool(hit.get("real_refund")),
+                    "provider": record.get("pg_provider") if hit.get("real_refund") else None,
+                    "idempotent_replay": True,
+                },
+            }
+    verdict = refund_rules.evaluate_refund(record)
+    if not verdict["allowed"]:
+        return _err(
+            int(verdict["http_status"]),
+            str(verdict["reason_code"]),
+            str(verdict["reason"]),
+            decision=verdict["decision"],
+            viewed=verdict["content"]["viewed"],
+            viewed_at=verdict["content"]["viewed_at"],
+            window_minutes=verdict["window_minutes"],
+            window_closes_at=verdict["window_closes_at"],
+            paid_at=verdict["paid_at"],
+            refundable_krw=verdict["refundable_krw"],
+            policy_version=verdict["policy_version"],
+        )
+    amount = int(verdict["refund_amount_krw"])
+    real = bool(record.get("real_payment")) and not bool(record.get("test_mode"))
+    provider_cancel_id = None
+    provider_name = None
+    if real:
+        try:
+            provider = _provider(request)
+        except PaymentProviderError as e:
+            return _provider_fail(e)
+        order = StoredOrder.from_payment(record)
+        try:
+            result = provider.cancel_payment(
+                order,
+                tx_id=record.get("pg_tx_id"),
+                cancel_amount_krw=amount,
+                reason=req.reason or "user_requested_refund",
+                idempotency_key=req.idempotency_key,
+            )
+        except PaymentProviderError as e:
+            return _provider_fail(e)
+        provider_cancel_id = result.cancellation_id
+        provider_name = provider.name
+    try:
+        out = billing_service.refund_payment(
+            reg,
+            payment_id,
+            principal=principal,
+            amount_krw=amount,
+            reason=req.reason or "user_requested_refund",
+            idempotency_key=req.idempotency_key,
+            real_refund=real,
+            provider_cancel_id=provider_cancel_id,
+        )
+    except BillingError as e:
+        return _fail(e)
+    return {
+        **out,
+        "refund_request": {
+            "allowed": True,
+            "decision": "full_refund_allowed",
+            "amount_krw": amount,
+            "policy_version": verdict["policy_version"],
+            "real_refund": real,
+            "provider": provider_name,
+        },
+    }
+
+
 @router.post("/billing/payments/{payment_id}/pg-cancel")
 def pg_cancel_billing_payment(
     payment_id: str, request: Request, body: PaymentProviderCancelIn | None = None
@@ -716,6 +854,9 @@ def pg_cancel_billing_payment(
     """PG 취소 API로 전액·부분 취소를 확인한 뒤 환불 상태로 전이한다.
 
     PG 취소가 먼저 성공해야 로컬 상태를 바꾼다(로컬 먼저 환불 기록 → 가짜 환불 없음).
+    P-11: PG 취소 API를 부르기 전에 환불 규칙(열람 여부·5분 창)을 확인한다. 유료 결과를
+    이미 열람한 결제는 결제한 본인이어도 409 ``refund_blocked_after_view``로 막고 PG를 부르지
+    않는다.
     """
     principal, _sid = _who(request)
     if principal is None:
@@ -739,6 +880,11 @@ def pg_cancel_billing_payment(
             payment_id=payment_id,
             from_status=status,
         )
+    # P-11: 열람 뒤에는 PG 취소 API를 부르지 않는다(409 + 사유·열람 시각)
+    try:
+        refund_rules.assert_refund_allowed(record)
+    except BillingError as e:
+        return _fail(e)
     remaining = int(record.get("amount_krw") or 0) - int(record.get("refunded_krw") or 0)
     if remaining <= 0:
         return _err(409, "already_refunded", "이미 전액 환불된 결제예요", refundable_krw=0)

@@ -33,9 +33,12 @@ CHAT_MESSAGE = "market_chat_message"
 NEGOTIATION = "market_negotiation"
 HANDOVER = "market_handover"
 IDENTITY = "market_identity"
+# 제휴 항목·제휴 클릭/예약 기록 (B14·B15). 제휴 항목은 공개 목록이고, 이벤트는 운영 집계용이다.
+PARTNER_OFFER = "market_partner_offer"
+PARTNER_EVENT = "market_partner_event"
 
 DEAL_COLLECTIONS = (APPLICATION, CHAT, CHAT_MESSAGE, NEGOTIATION, HANDOVER)
-SHARED_COLLECTIONS = (LISTING, WANTED, *DEAL_COLLECTIONS)
+SHARED_COLLECTIONS = (LISTING, WANTED, *DEAL_COLLECTIONS, PARTNER_OFFER)
 
 MARKET_SCHEMA = """
 CREATE TABLE IF NOT EXISTS market_store (
@@ -225,6 +228,9 @@ class MarketStore:
     def _visible(
         self, collection: str, rows: list[tuple[str, dict[str, Any]]]
     ) -> list[tuple[str, dict[str, Any]]]:
+        if collection == PARTNER_OFFER:
+            # B14: 제휴 항목은 모든 사용자에게 공개한다(숨김은 등록한 사람에게만 보인다)
+            return [(k, r) for k, r in rows if not r.get("hidden") or self.is_mine(r)]
         if collection in DEAL_COLLECTIONS:
             return [(k, r) for k, r in rows if self.role_in(r) is not None]
         consent = "publish_consent" if collection == LISTING else "match_consent"
