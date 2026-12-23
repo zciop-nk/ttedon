@@ -255,6 +255,18 @@ def recompute_prevention_plans(store, as_of: datetime, *, notify: bool = True) -
     }
 
 
+def check_price_alerts(store, as_of: datetime) -> int:
+    """목표 가격 알림(F07-05)을 다시 비교해 도달한 알림마다 한 번만 만든다 (외부 호출 없음)."""
+    from app.market.community import evaluate_price_alerts
+
+    try:
+        out = evaluate_price_alerts(store, as_of=as_of.astimezone(KST).date())
+    except Exception:  # 가격 비교 실패가 기한·환불 확인을 막지 않는다
+        log.exception("목표 가격 알림 확인 실패")
+        return 0
+    return int(out["notifications_created"])
+
+
 def nudge_unfinished_intakes(
     store, as_of: datetime, *, now: Callable[[], datetime] = loans.now
 ) -> int:
@@ -300,6 +312,7 @@ def tick_store(
         refund_events = run_refund_checks(store, as_of=as_of, replay_id=replay_id, now_fn=now)
         followup_events = check_prepay_followup_events(store, as_of, replay_id=replay_id, now=now)
         intake_nudges = nudge_unfinished_intakes(store, as_of, now=now)
+        price_alerts = check_price_alerts(store, as_of)
         # 맡긴 일: 하루 한 번 다시 관측해 다음 단계·재계획 (모델은 쓰지 않음 — 비용 방지)
         from app.tasks.lifecycle import advance_all
 
@@ -353,10 +366,12 @@ def tick_store(
         "refund_check_events": len(refund_events),
         "prepay_followup_events": len(followup_events),
         "intake_nudges_new": intake_nudges,
+        "price_alerts_new": price_alerts,
         "events_new": events_new,
         "events_scanned": routed["events_scanned"],
         "notifications_new": routed["notifications_new"]
         + intake_nudges
+        + price_alerts
         + len(prevention["notifications"]),
         "prevention_plans_checked": prevention["checked"],
         "prevention_plans_changed": prevention["changed"],
@@ -396,6 +411,7 @@ def run_tick(
         "refund_check_events": 0,
         "prepay_followup_events": 0,
         "intake_nudges_new": 0,
+        "price_alerts_new": 0,
         "prevention_plans_checked": 0,
         "prevention_plans_changed": 0,
         "prevention_notifications_new": 0,

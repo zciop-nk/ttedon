@@ -1083,3 +1083,45 @@ def test_abuse_report_and_dispute_flow_with_sla_notifications(env):
         headers={"x-admin-token": "test-admin-token"},
     ).json()
     assert upd2["status"] == "reviewing"
+
+
+def _watch_price(c) -> None:
+    body = {"industry": "필라테스", "region": "마포구", "target_price": 900_000}
+    assert c.post("/api/market/price-alerts", json=body).json()["created"] is True
+
+
+def test_tick_checks_price_alerts_once(env, monkeypatch):
+    from datetime import datetime
+
+    from app.market import community
+    from app.scheduler import tick
+    from app.scheduler.tick import KST
+
+    as_of = datetime(2026, 12, 23, 10, 0, tzinfo=KST)
+    c = _guest()
+    _watch_price(c)
+    assert tick.run_tick(app.state.sessions, as_of=as_of)["price_alerts_new"] == 0
+    # 사용자가 화면을 열지 않아도, 시세가 내려간 뒤의 tick이 한 번만 알린다
+    monkeypatch.setattr(community, "_observed_price", lambda *a, **k: (800_000, 3))
+    first = tick.run_tick(app.state.sessions, as_of=as_of)
+    assert first["price_alerts_new"] == 1 and first["notifications_new"] >= 1
+    assert tick.run_tick(app.state.sessions, as_of=as_of)["price_alerts_new"] == 0
+    assert c.get("/api/market/price-alerts").json()["items"][0]["status"] == "triggered"
+
+
+def test_tick_survives_price_alert_failure(env, monkeypatch):
+    from datetime import datetime
+
+    from app.market import community
+    from app.scheduler import tick
+    from app.scheduler.tick import KST
+
+    _watch_price(_guest())
+
+    def boom(*_a, **_k):
+        raise RuntimeError("시세 계산 실패")
+
+    monkeypatch.setattr(community, "_observed_price", boom)
+    rep = tick.run_tick(app.state.sessions, as_of=datetime(2026, 12, 23, 10, 0, tzinfo=KST))
+    assert rep["price_alerts_new"] == 0
+    assert all("error" not in d for d in rep["details"])
