@@ -125,6 +125,12 @@ export type CheckUnlock = {
   note: string;
 };
 
+/** 업체에 물어볼 질문. 잠긴 항목이면 why에 결론 대신 잠금 안내가 온다. */
+export type CheckQuestion = { id: string; question: string; why: string; related_item_id: string | null };
+
+/** 지금 서버가 문서를 읽는 방식. external이면 원본이 외부 AI로 나가서 동의가 먼저 필요하다. */
+export type CheckReader = { parser: string; external: boolean; model: string | null };
+
 export type CheckView = {
   check_id: string;
   created_at: string | null;
@@ -135,6 +141,7 @@ export type CheckView = {
   locked_count: number;
   summary: CheckSummary;
   items: CheckItem[];
+  questions: CheckQuestion[];
   privacy: CheckPrivacy;
   ocr: Record<string, unknown>;
   disclaimer: string;
@@ -905,6 +912,23 @@ function parseCheckSummary(v: unknown): CheckSummary {
   };
 }
 
+function parseCheckQuestion(data: unknown): CheckQuestion[] {
+  if (!isObj(data) || typeof data.question !== "string" || !data.question) return [];
+  return [
+    {
+      id: typeof data.id === "string" ? data.id : data.question,
+      question: data.question,
+      why: typeof data.why === "string" ? data.why : "",
+      related_item_id: typeof data.related_item_id === "string" ? data.related_item_id : null,
+    },
+  ];
+}
+
+function parseCheckReader(data: unknown): CheckReader {
+  if (!isObj(data) || typeof data.parser !== "string") invalid("문서 읽기 방식");
+  return { parser: data.parser, external: data.external === true, model: typeof data.model === "string" ? data.model : null };
+}
+
 function parseCheckView(data: unknown): CheckView {
   if (!isObj(data) || typeof data.check_id !== "string" || !Array.isArray(data.items) || !isObj(data.summary)) {
     invalid("점검");
@@ -920,6 +944,7 @@ function parseCheckView(data: unknown): CheckView {
     locked_count: typeof data.locked_count === "number" ? data.locked_count : 0,
     summary: parseCheckSummary(data.summary),
     items: data.items.map(parseCheckItem),
+    questions: Array.isArray(data.questions) ? data.questions.flatMap(parseCheckQuestion) : [],
     privacy: isObj(data.privacy) ? (data.privacy as CheckPrivacy) : {},
     ocr: isObj(data.ocr) ? data.ocr : {},
     disclaimer: typeof data.disclaimer === "string" ? data.disclaimer : "",
@@ -1830,8 +1855,11 @@ export function createV2Api(options: V2ClientOptions = {}) {
       }
       headers["X-Admin-Token"] = opts.adminToken;
     }
-    let body: string | undefined;
-    if (opts.body !== undefined) {
+    let body: string | FormData | undefined;
+    if (opts.body instanceof FormData) {
+      // 파일은 브라우저가 boundary를 붙이도록 Content-Type을 비워 둔다
+      body = opts.body;
+    } else if (opts.body !== undefined) {
       headers["Content-Type"] = "application/json";
       body = JSON.stringify(opts.body);
     }
@@ -1883,6 +1911,20 @@ export function createV2Api(options: V2ClientOptions = {}) {
         { method: "POST", body: { ...input, mask_pii: input.mask_pii ?? true }, signal: opts.signal },
         parseCheckView,
       ),
+    /** 사진·PDF 점검. consentExternal은 이용자가 외부 AI 전송에 동의했을 때만 true로 보낸다. */
+    analyzeCheckFile: (
+      file: File,
+      input: { mask_pii?: boolean; consentExternal?: boolean } = {},
+      opts: { signal?: AbortSignal } = {},
+    ) => {
+      const form = new FormData();
+      form.append("file", file);
+      form.append("mask_pii", String(input.mask_pii ?? true));
+      if (input.consentExternal) form.append("consent_external", "true");
+      return request<CheckView>("/api/check/analyze", { method: "POST", body: form, signal: opts.signal }, parseCheckView);
+    },
+    getCheckReader: (opts: { signal?: AbortSignal } = {}) =>
+      request<CheckReader>("/api/ocr/capability", { signal: opts.signal }, parseCheckReader),
     getCheck: (checkId: string, opts: { signal?: AbortSignal } = {}) =>
       request<CheckView>(`/api/check/${encodeURIComponent(checkId)}`, { signal: opts.signal }, parseCheckView),
     shareCheck: (checkId: string, opts: { signal?: AbortSignal } = {}) =>
@@ -2257,6 +2299,11 @@ const CODE_TITLE: Record<string, { title: string; detail?: string }> = {
   share_expired: { title: "공유 링크가 만료됐어요", detail: "공유 링크는 만든 날부터 30일 동안만 열려요." },
   check_not_found: { title: "점검 기록을 찾을 수 없어요", detail: "주소가 바뀌었거나 만료된 점검이에요." },
   check_expired: { title: "점검 보관 시간이 지났어요", detail: "로그인하지 않은 점검은 잠시만 보관해요. 다시 점검해 주세요." },
+  no_text: { title: "이 파일은 점검하지 못했어요" },
+  file_too_large: { title: "파일이 너무 커요" },
+  empty_file: { title: "빈 파일이에요" },
+  unsupported_file_type: { title: "읽을 수 없는 파일이에요" },
+  external_ocr_consent_required: { title: "외부 AI 전송에 동의가 필요해요" },
   pdf_generation_failed: { title: "PDF를 만들지 못했어요", detail: "잠시 뒤 다시 시도해 주세요." },
   pass_not_found: { title: "이용권을 찾을 수 없어요", detail: "이용권을 등록한 뒤 다시 시도해 주세요." },
   payment_not_configured: { title: "결제가 아직 연결되지 않았어요", detail: "지금은 잠금 해제를 처리하지 않아요. 돈이 빠지지 않았어요." },

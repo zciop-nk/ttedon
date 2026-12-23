@@ -63,6 +63,17 @@ _STANDARD_QUESTIONS = (
 )
 
 
+# 점검 항목마다 업체에 그대로 물어볼 질문.
+# 조항이 있든 없든 말이 되고, 잠긴 항목의 결론은 드러내지 않는 문장만 쓴다.
+_ITEM_QUESTIONS = {
+    "penalty": "중간에 해지하면 위약금과 공제액이 얼마이고, 어떻게 계산하나요?",
+    "transfer": "다른 사람에게 양도할 수 있나요? 동의 절차와 수수료도 알려 주세요.",
+    "pause": "휴회는 몇 번, 얼마나 할 수 있고 그만큼 만료일이 늘어나나요?",
+    "expiry": "이용 기간은 언제 끝나고, 그때까지 못 쓴 횟수는 어떻게 되나요?",
+    "auto_renewal": "기간이 끝나면 자동으로 다시 결제되나요? 막으려면 언제까지 알려야 하나요?",
+}
+
+
 def _h(*parts: str) -> str:
     return hashlib.sha256("|".join(parts).encode("utf-8")).hexdigest()
 
@@ -88,7 +99,10 @@ def report_questions(record: dict[str, Any], *, paid: bool) -> list[dict[str, An
         out.append(
             {
                 "id": f"q_{it.get('id') or len(out) + 1}",
-                "question": f"'{label}' 항목이 내 계약서에 적힌 그대로인지 확인했나요?",
+                "question": _ITEM_QUESTIONS.get(
+                    str(it.get("id") or ""),
+                    f"'{label}' 조건을 계약서에 어떻게 적어 주시나요?",
+                ),
                 "why": (
                     str(it.get("summary") or it.get("headline") or "점검에서 확인한 항목이에요")
                     if paid or i == 0
