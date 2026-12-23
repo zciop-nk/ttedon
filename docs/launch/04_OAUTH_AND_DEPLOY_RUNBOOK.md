@@ -44,7 +44,7 @@ gh run list -R zciop-nk/ttedon --commit <배포할 SHA>                 # CI · 
 
 - `APP_BASE_URL`, `AUTH_SUCCESS_REDIRECT`, `CONNECTOR_SUCCESS_REDIRECT`는 전부 **화면 주소** 기준입니다(Vercel rewrite로 `/api`가 같은 사이트에 보임): `APP_BASE_URL=https://ttedon-dun.vercel.app`, `AUTH_SUCCESS_REDIRECT=https://ttedon-dun.vercel.app/`, `CONNECTOR_SUCCESS_REDIRECT=https://ttedon-dun.vercel.app/settings`. `deploy/aws/setup.sh`가 이 값으로 자동 작성합니다.
 - 12-22 배포 기록(`deploy/aws/DEPLOY_LOG_1222.md`)에 **Google 로그인이 `redirect_uri_mismatch`로 막혀 있었음**이 남아 있습니다. 위 두 URI를 추가한 뒤 재확인이 필요합니다.
-- 공개 사이트 상태(2026-12-23 15시대 KST 실측): `GET https://ttedon-dun.vercel.app/api/auth/providers` → **404**(화면 HTML). `BACKEND_ORIGIN` 없이 빌드된 배포라 `/api/*`가 백엔드로 넘어가지 않습니다. §2.3을 끝내야 로그인할 수 있습니다. (같은 날 예전 주소 `ttedon.vercel.app`은 200 `{"google":true,"kakao":false,"stub":false}`)
+- 공개 사이트 상태(2026-12-23 15시대 KST 실측): `GET https://ttedon-dun.vercel.app/api/auth/providers` → **404**(화면 HTML). `BACKEND_ORIGIN` 없이 빌드된 배포라 `/api/*`가 백엔드로 넘어가지 않습니다. §2.3을 끝내야 로그인할 수 있습니다. **같은 날 18:01 KST 무렵 다시 재니 200**이고, 로그인 시작 주소의 `redirect_uri`도 위 URI와 같습니다. 로그인 완료는 확인하지 못했습니다. (같은 날 예전 주소 `ttedon.vercel.app`은 200 `{"google":true,"kakao":false,"stub":false}`)
 - 예전 주소용 리디렉션 URI만 등록돼 있으면 `redirect_uri_mismatch`가 납니다. 위 두 URI를 **글자까지 똑같이** 추가합니다.
 
 ### 1.2 요청 스코프와 Google 분류 (공식 문서 기준)
@@ -205,7 +205,7 @@ EC2 Instance Connect 터미널에서 순서대로 실행합니다.
 2. Vercel에서 `ttedon-dun.vercel.app`을 쓰는 **개인 프로젝트** → Settings → Environment Variables(**Production**)에 넣습니다.
    - `BACKEND_ORIGIN` = `https://<IP-dash>.sslip.io` (예: `https://1-2-3-4.sslip.io`, 끝에 경로 없음)
    - `NEXT_PUBLIC_API_URL` = `/`
-   - `BACKEND_ORIGIN`이 없으면 `/api/*`가 모두 404이고, `NEXT_PUBLIC_API_URL`이 없으면 화면이 `http://localhost:8000`을 부릅니다. 2026-12-23에 확인한 `ttedon-dun.vercel.app`이 이 상태입니다.
+   - `BACKEND_ORIGIN`이 없으면 `/api/*`가 모두 404이고, `NEXT_PUBLIC_API_URL`이 없으면 화면이 `http://localhost:8000`을 부릅니다. 2026-12-23 15시대의 `ttedon-dun.vercel.app`이 이 상태였고, 18:01 KST 무렵에는 연결돼 있었습니다.
 3. **최신 `main` 커밋으로 새 배포를 만듭니다.** Deployments → **Create Deployment** → §0에서 확인한 SHA 입력 → Create Deployment.
    - ⚠️ 옛 배포의 `⋯` → **Redeploy는 쓰지 않습니다.** 고른 기존 배포를 다시 빌드하는 기능이라 옛 커밋이 다시 올라갑니다. 환경변수만 바꾸고 커밋은 그대로일 때만 씁니다.
    - `vercel.json`의 `git.deploymentEnabled.main=false` 때문에 `main`에 푸시·머지해도 자동 배포되지 않습니다.
