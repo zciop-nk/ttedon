@@ -12,6 +12,7 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { SignalBadge, V2Shell } from "@/components/v2";
+import { ReportPdfButton } from "../../../report-pdf-button";
 import { describeCheckoutError, parsePaymentReturn, type CheckoutErrorInfo } from "@/lib/checkout-flow";
 import { describeV2Error, v2Api, V2ApiError, type CheckView } from "@/lib/v2-api";
 import { formatDateKo } from "@/lib/v2-format";
@@ -170,6 +171,7 @@ export function PaymentSuccessClient({ checkId }: { checkId: string }) {
               영수증과 결제 내역은 결제사(토스페이먼츠·포트원)에서도 확인할 수 있어요. 환불·청약철회 문의는 안내
               화면의 연락처로 보내 주세요.
             </p>
+            <ReportPdfButton checkId={checkId} />
           </section>
 
           <div className="v2-row v2-mt24">
