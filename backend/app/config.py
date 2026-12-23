@@ -235,6 +235,24 @@ class Settings(BaseSettings):
     toss_payments_webhook_secret: str = ""
     # 포트원 V2 웹훅 시크릿(whsec_...). 비우면 /api/billing/webhook/portone은 503 fail-closed
     portone_webhook_secret: str = ""
+    # 실제 PG 결제 어댑터 선택: none(기본·미연결) | toss | portone.
+    # none이면 PAYMENT_TEST_MODE=true 모의 결제만 동작하고, 실제 PG 결제 요청은
+    # 503 payment_provider_not_configured로 거절한다(가짜 승인 없음).
+    billing_provider: Literal["none", "toss", "portone"] = "none"
+    # 토스페이먼츠 REST v1 시크릿 키(test_sk_/live_sk_). 서버 전용 — 응답·로그에 내보내지 않는다
+    toss_payments_secret_key: str = ""
+    # 토스페이먼츠 브라우저 결제창 클라이언트 키(test_ck_/live_ck_)
+    toss_payments_client_key: str = ""
+    # 포트원 V2 REST API Secret (Authorization: PortOne <secret>). 서버 전용
+    portone_api_secret: str = ""
+    # 포트원 V2 브라우저 SDK storeId · channelKey
+    portone_store_id: str = ""
+    portone_channel_key: str = ""
+    # 결제창 성공·실패 리다이렉트 주소(비우면 요청 본문의 값을 쓴다)
+    billing_success_url: str = ""
+    billing_fail_url: str = ""
+    # PG REST 호출 타임아웃(초)
+    billing_provider_timeout_s: float = Field(default=10.0, ge=1.0, le=60.0)
     # GET /api/usage/summary 관리자 전체 집계용 X-Admin-Token 값. 비우면 관리자 조회 비활성
     usage_admin_token: str = ""
     pending_confirmation_ttl_s: int = 600  # 확인 카드 유효 시간(10분)
@@ -313,6 +331,11 @@ class Settings(BaseSettings):
             raise RuntimeError("ALLOW_INCOMPLETE_APPROVAL must be false in production")
         if self.payment_test_mode:
             raise RuntimeError("PAYMENT_TEST_MODE must be false in production")
+        # 실제 PG를 켠 채 서버 키가 비어 있으면 운영에서 결제가 영영 실패하므로 시작 시 막는다
+        if self.billing_provider == "toss" and not self.toss_payments_secret_key.strip():
+            raise RuntimeError("TOSS_PAYMENTS_SECRET_KEY required when BILLING_PROVIDER=toss")
+        if self.billing_provider == "portone" and not self.portone_api_secret.strip():
+            raise RuntimeError("PORTONE_API_SECRET required when BILLING_PROVIDER=portone")
         # SCHEDULER_ENABLED=true인데 내부 tick 토큰이 없으면 누구나 전체 tick을 부를 수 있다
         if self.scheduler_enabled and len(self.internal_tick_token.strip()) < 16:
             raise RuntimeError("INTERNAL_TICK_TOKEN (16+ chars) required when scheduler is enabled")
