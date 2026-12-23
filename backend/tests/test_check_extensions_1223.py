@@ -66,6 +66,21 @@ def test_report_view_has_five_questions_and_persists_on_get():
     assert [q["id"] for q in got["questions"]] == [q["id"] for q in qs]
 
 
+def test_questions_ask_the_vendor_and_do_not_reveal_whether_clause_was_found():
+    """질문은 항목별로 다르고, 조항이 있을 때와 없을 때가 같다(잠긴 결론을 드러내지 않는다)."""
+    found = _analyze(_guest())
+    missing = _guest().post("/api/check/analyze", json={"text": "연락 주세요"}).json()
+
+    def by_item(view):
+        return {q["related_item_id"]: q["question"] for q in view["questions"]}
+
+    asked = by_item(found)
+    assert set(asked) == {it["id"] for it in found["items"]}
+    assert len(set(asked.values())) == 5
+    assert asked == by_item(missing)
+    assert not [q for q in asked.values() if "적힌 그대로" in q]
+
+
 def test_share_revoke_makes_link_404_and_invalidates_cache():
     c = _guest()
     cid = _analyze(c)["check_id"]

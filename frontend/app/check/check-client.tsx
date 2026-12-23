@@ -1,7 +1,7 @@
 "use client";
 /**
  * /check — 비회원 안심 점검 (2.0 B01~B08)
- * 입력 → (실제 요청 상태를 반영한) 단계형 분석 → 무료 미리보기(주의 건수 + 1건 공개 + 나머지 잠김)
+ * 글 또는 사진·파일 입력 → (실제 요청 상태를 반영한) 단계형 분석 → 무료 미리보기(주의 건수 + 1건 공개 + 나머지 잠김)
  * → 공유 링크 발급·철회 · 내 계정에 저장 · 이 일 맡기기(초안) · PDF 저장(잠금 해제한 경우).
  * API가 연결되지 않았거나 501이면 성공처럼 보이지 않고 미연결 안내를 보여 준다. 적은 내용은 지우지 않는다.
  */
@@ -11,9 +11,12 @@ import { DisclaimerLine, LedgerCard, SignalBadge, V2Shell } from "@/components/v
 import { CheckItemBlock } from "@/components/v2/CheckItemBlock";
 import { Button, Sheet } from "@/components/ui";
 import { CheckoutPanel } from "./checkout-panel";
+import { CheckFileInput } from "./check-file-input";
+import { CheckQuestions } from "./check-questions";
 import { DelegateDraft, ReportPdf, SaveToAccount } from "./check-actions";
 import { checkHref, clearPendingClaim, readPendingClaim } from "@/lib/check-claim";
-import { describeV2Error, v2Api, type CheckView, type ShareLink, type V2ErrorInfo } from "@/lib/v2-api";
+import { checkFileProblem, readNote } from "@/lib/check-input";
+import { describeV2Error, V2ApiError, v2Api, type CheckReader, type CheckView, type ShareLink, type V2ErrorInfo } from "@/lib/v2-api";
 import { formatDateKo } from "@/lib/v2-format";
 
 const MAX_CHARS = 50_000;
@@ -52,6 +55,10 @@ function analysisSteps(phase: Phase, failed: boolean): Step[] {
 
 export function CheckClient() {
   const [text, setText] = useState("");
+  const [mode, setMode] = useState<"text" | "file">("text");
+  const [file, setFile] = useState<File | null>(null);
+  const [reader, setReader] = useState<CheckReader | null>(null);
+  const [consent, setConsent] = useState(false);
   const [maskPii, setMaskPii] = useState(true);
   const [phase, setPhase] = useState<Phase>("idle");
   const [view, setView] = useState<CheckView | null>(null);
@@ -123,10 +130,24 @@ export function CheckClient() {
     return () => controller.abort();
   }, []);
 
+  // 파일 입력을 고르면 서버가 문서를 어떻게 읽는지(외부 전송 여부) 먼저 확인한다.
+  // 실패해도 막지 않는다. 동의가 필요하면 서버가 428로 알려 준다.
+  useEffect(() => {
+    if (mode !== "file" || reader) return;
+    const controller = new AbortController();
+    v2Api
+      .getCheckReader({ signal: controller.signal })
+      .then((next) => { if (!controller.signal.aborted) setReader(next); })
+      .catch(() => {});
+    return () => controller.abort();
+  }, [mode, reader]);
+
+  const needConsent = mode === "file" && reader?.external === true && !consent;
   const trimmed = text.trim();
   const tooLong = text.length > MAX_CHARS;
 
   function validate(): string {
+    if (mode === "file") return checkFileProblem(file);
     if (!trimmed) return "점검할 계약서나 판매글 문장을 입력해 주세요.";
     if (text.length > MAX_CHARS) return `텍스트는 ${MAX_CHARS.toLocaleString("ko-KR")}자 이하로 넣어 주세요.`;
     return "";
@@ -134,7 +155,7 @@ export function CheckClient() {
 
   async function analyze(e?: FormEvent) {
     e?.preventDefault();
-    if (inFlight.current) return;
+    if (inFlight.current || needConsent) return;
     const invalid = validate();
     if (invalid) {
       setError({ status: 0, code: "invalid_input", title: "입력한 내용을 다시 확인해 주세요", detail: invalid, disconnected: false });
@@ -155,7 +176,10 @@ export function CheckClient() {
     const controller = new AbortController();
     inFlight.current = controller;
     try {
-      const result = await v2Api.analyzeCheck({ text, mask_pii: maskPii }, { signal: controller.signal });
+      const result =
+        mode === "file" && file
+          ? await v2Api.analyzeCheckFile(file, { mask_pii: maskPii, consentExternal: consent }, { signal: controller.signal })
+          : await v2Api.analyzeCheck({ text, mask_pii: maskPii }, { signal: controller.signal });
       if (controller.signal.aborted) return;
       setView(result);
       setPhase("done");
@@ -164,11 +188,20 @@ export function CheckClient() {
     } catch (err) {
       if (controller.signal.aborted) return;
       setPhase("idle");
+      if (err instanceof V2ApiError && err.code === "external_ocr_consent_required") {
+        const policy = err.data.policy as { external_target?: unknown } | undefined;
+        setReader({ parser: "external", external: true, model: typeof policy?.external_target === "string" ? policy.external_target : null });
+      }
       setError(describeV2Error(err));
       setNotice("");
     } finally {
       if (inFlight.current === controller) inFlight.current = null;
     }
+  }
+
+  function switchMode(next: "text" | "file") {
+    setMode(next);
+    setError(null);
   }
 
   async function issueShare() {
@@ -256,6 +289,8 @@ export function CheckClient() {
     inFlight.current?.abort();
     inFlight.current = null;
     setText("");
+    setFile(null);
+    setConsent(false);
     setView(null);
     setError(null);
     setNotice("");
@@ -282,7 +317,7 @@ export function CheckClient() {
         <span className="v2-eyebrow">로그인 없이 · 무료 점검</span>
         <h1 className="v2-h1">계약서, 서명 전에 위험 조항부터 볼까요?</h1>
         <p className="v2-lead">
-          계약서나 양도 글의 문장을 붙여넣으면 위약금, 양도 제한, 자동갱신, 휴회, 만료 위험을 확인해요. 무료로는 주의 건수와 1건을
+          계약서나 양도 글을 붙여넣거나 파일로 올리면 위약금, 양도 제한, 자동갱신, 휴회, 만료 위험을 확인해요. 무료로는 주의 건수와 1건을
           먼저 보여 드려요.
         </p>
         <div className="v2-row" style={{ marginTop: 12, flexWrap: "wrap" }}>
@@ -300,7 +335,23 @@ export function CheckClient() {
 
       {!view && !restoring && (
         <form className="v2-form" onSubmit={analyze} noValidate>
-          <div className="v2-field">
+          <div className="seg" role="group" aria-label="점검할 내용을 넣는 방법">
+            <button type="button" aria-pressed={mode === "text"} disabled={phase === "analyzing"} onClick={() => switchMode("text")}>글 붙여넣기</button>
+            <button type="button" aria-pressed={mode === "file"} disabled={phase === "analyzing"} onClick={() => switchMode("file")}>사진·파일</button>
+          </div>
+
+          {mode === "file" && (
+            <CheckFileInput
+              file={file}
+              onPick={(next) => { setFile(next); setError(null); }}
+              reader={reader}
+              consent={consent}
+              onConsent={(agreed) => { setConsent(agreed); setError(null); }}
+              busy={phase === "analyzing"}
+            />
+          )}
+
+          {mode === "text" && <div className="v2-field">
             <label className="v2-label" htmlFor="check-text">
               계약서·판매글 문장
             </label>
@@ -326,7 +377,7 @@ export function CheckClient() {
                 텍스트는 {MAX_CHARS.toLocaleString("ko-KR")}자 이하로 넣어 주세요.
               </p>
             )}
-          </div>
+          </div>}
 
           <label className="v2-check">
             <input type="checkbox" checked={maskPii} onChange={(e) => setMaskPii(e.target.checked)} />
@@ -335,8 +386,8 @@ export function CheckClient() {
 
           {phase === "analyzing" && (
             <div className="v2-notice v2-notice--info" role="status" aria-live="polite">
-              <b>계약서 문장을 점검하고 있어요</b>
-              <span>요청이 끝나면 이 화면에 결과가 바로 나와요. 적은 내용은 그대로 두었어요.</span>
+              <b>{mode === "file" ? "파일을 읽고 점검하고 있어요" : "계약서 문장을 점검하고 있어요"}</b>
+              <span>요청이 끝나면 이 화면에 결과가 바로 나와요. {mode === "file" ? "고른 파일은" : "적은 내용은"} 그대로 두었어요.</span>
             </div>
           )}
 
@@ -358,11 +409,14 @@ export function CheckClient() {
             <div className="v2-notice" role="alert">
               <b>{error.title}</b>
               <span>{error.detail}</span>
+              {error.code === "no_text" && (
+                <button type="button" className="v2-btn v2-btn--outline v2-btn--sm v2-mt8" onClick={() => switchMode("text")}>글로 붙여넣기</button>
+              )}
             </div>
           )}
 
-          <button type="submit" className="v2-btn v2-btn--block" disabled={phase === "analyzing" || tooLong}>
-            {phase === "analyzing" ? "점검 중…" : error ? "다시 시도" : "무료로 점검하기"}
+          <button type="submit" className="v2-btn v2-btn--block" disabled={phase === "analyzing" || needConsent || (mode === "text" && tooLong)}>
+            {phase === "analyzing" ? "점검 중…" : needConsent ? "외부 전송 동의가 필요해요" : error ? "다시 시도" : "무료로 점검하기"}
           </button>
           <p className="v2-micro">
             이 점검은 계약서 문구와 입력값을 정해진 기준으로 대조하는 사전 점검이에요. 법률 자문이나 거래 보증이 아니에요.
@@ -401,6 +455,8 @@ export function CheckClient() {
               </span>
             </div>
           </div>
+
+          {readNote(view) && <p className="v2-cap v2-mt12" data-check-read="file">{readNote(view)}</p>}
 
           <div className="v2-mt16">
             <LedgerCard
@@ -445,6 +501,7 @@ export function CheckClient() {
             </div>
           )}
 
+          <CheckQuestions key={`ask-${view.check_id}`} view={view} />
           <SaveToAccount key={`save-${view.check_id}`} view={view} initialError={claimError} onSaved={onSaved} />
           <DelegateDraft key={`draft-${view.check_id}`} view={view} />
           <ReportPdf key={`pdf-${view.check_id}`} view={view} onPaymentRequired={refreshView} />

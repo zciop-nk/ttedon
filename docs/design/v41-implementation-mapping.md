@@ -43,10 +43,10 @@
 
 | # | 화면ID | 영역 | 화면명 | v4.1 라우트(원본) | Next.js 라우트 | 상태 | 근거·비고 |
 |---:|---|---|---|---|---|---|---|
-| 1 | UI01-01 | 비회원 /check | 계약 점검 | `/check` | /check | 적용 | 텍스트 입력→분석→무료 결과·공유. 사진→확인 흐름은 /register/upload |
+| 1 | UI01-01 | 비회원 /check | 계약 점검 | `/check` | /check | 적용 | 글·사진·파일 입력→분석→무료 결과·확인 질문·공유. 이용권으로 등록하는 사진 흐름은 /register/upload |
 | 2 | UI01-02 | 비회원 /check | 매물 점검 | `/check/listing` | /check/listing | 적용 | 양도 매물 점검 — 매물 유형·판매글 입력 → 기존 POST /api/check/analyze 무료 결과(1건 공개·잠김 N건) |
 | 3 | UI01-03 | 비회원 /check | 손실 예측 | `/check/risk` | /check/risk | 적용 | 손실 예측 — check_id의 주의 건수·꼭 확인할 조건(열린 항목만) + 잠긴 상세 1줄. 예상 손실 금액은 결제액·횟수 확인 전 계산 안 함 |
-| 4 | UI01-04 | 비회원 /check | 입력 | `/check/input` | /check (입력 폼) | 적용 | 계약서·판매글 문장 입력·가리기 체크 |
+| 4 | UI01-04 | 비회원 /check | 입력 | `/check/input` | /check (입력 폼) | 적용 | 계약서·판매글 문장 또는 사진·PDF 입력·가리기 체크. 원본이 외부 AI로 나가면 동의 먼저 |
 | 5 | UI01-05 | 비회원 /check | OCR 확인 | `/check/verify` | /register/upload (읽은 내용 확인) | 적용 | 원문↔추출 항목 대조·수정. 실제 OCR bbox 좌표는 API 응답에 없어 위치 강조 없음 |
 | 6 | UI01-06 | 비회원 /check | 무료 결과 | `/check/result` | /check (무료 결과) | 적용 | 주의 건수 + 1건 공개 + 나머지 잠김 |
 | 7 | UI01-07 | 비회원 /check | 상세 리포트 | `/check/report` | /check (안심 점검 결과 장부) | 토큰 | Paper형 장부·인장 적용. PDF 저장은 `GET /api/check/{id}/report.pdf` 연결(잠금 해제한 점검만, 미결제·환불이면 잠김 안내). '이 일 맡기기'는 `POST /api/check/{id}/goal-draft` 초안까지 만들고 약속 등록으로 연결 |

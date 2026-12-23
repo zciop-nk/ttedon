@@ -955,6 +955,13 @@
   line-height: 1.6;
   color: var(--v2-ink-2);
 }
+.v2-asks {
+  display: grid;
+  gap: 16px;
+}
+.v2-asks b {
+  overflow-wrap: anywhere;
+}
 .v2-quote__tag {
   display: inline-block;
   margin-bottom: 4px;
