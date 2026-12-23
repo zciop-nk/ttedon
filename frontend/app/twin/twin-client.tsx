@@ -311,6 +311,15 @@ export function TwinClient() {
           </section>
         </>;
       })()}
+
+      <section className="v2-sec" aria-labelledby="twin-family">
+        <h2 className="v2-h3" id="twin-family">가족과 나눠 보기</h2>
+        <p className="v2-micro">동의한 항목만 공유해요. 결제 금액·카드·계좌는 공유하지 않아요.</p>
+        <div className="v2-row v2-mt8" style={{ flexWrap: "wrap" }}>
+          <Link className="v2-btn v2-btn--outline v2-btn--sm" href="/family/share">가족 공유 범위</Link>
+          <Link className="v2-btn v2-btn--outline v2-btn--sm" href="/family/alias">가족 별칭·초대</Link>
+        </div>
+      </section>
     </V2Shell>
   );
 }

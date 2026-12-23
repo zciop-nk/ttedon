@@ -357,7 +357,10 @@ export type MarketListing = {
   price?: number | null;
   asking_price?: number | null;
   original_price?: number | null;
+  /** 실거래가(거래 성사 가격). 있으면 희망가와 분리해 보여 준다 */
+  actual_price?: number | null;
   price_per_session?: number | null;
+  price_per_month?: number | null;
   expires_on?: string | null;
   days_left?: number | null;
   transfer_fee?: number | null;
@@ -453,6 +456,147 @@ export type MarketQuery = {
   maxPrice?: number;
   minRemainingSessions?: number;
   hasCheck?: boolean;
+};
+
+/* ────────────────────────────── 가족 공유 타입 ────────────────────────────── */
+/** 백엔드 app/api/family.py · app/family/service.py 의 응답 모양과 1:1. */
+
+export type FamilyScope = "business_name" | "product_name" | "expires_on" | "remaining_sessions" | "used_sessions" | "last_used_on";
+export type FamilyPermission = "read_only" | "read_usage";
+
+export type FamilyMember = {
+  member_id: string;
+  family_id: string;
+  alias: string | null;
+  relationship: string | null;
+  role: string;
+  status: string;
+  joined_at?: string | null;
+  updated_at?: string | null;
+  removed_at?: string | null;
+};
+
+export type FamilyShare = {
+  share_id: string;
+  family_id: string;
+  pass_id: string;
+  owner_member_id?: string | null;
+  member_id: string;
+  permission: FamilyPermission;
+  scopes: FamilyScope[];
+  status: string;
+  version: number;
+  created_at?: string | null;
+  updated_at?: string | null;
+  revoked_at?: string | null;
+  can_record_usage?: boolean;
+};
+
+export type FamilyGroup = {
+  family_id: string;
+  name: string | null;
+  role: string;
+  my_member_id: string;
+  my_alias: string | null;
+  owner_member_id?: string | null;
+  created_at?: string | null;
+  updated_at?: string | null;
+  member_count: number;
+  members: FamilyMember[];
+  shares: FamilyShare[];
+  shared_with_me?: Record<string, unknown>[];
+};
+
+export type FamilyOverview = { count: number; groups: FamilyGroup[]; as_of?: string | null };
+
+export type FamilyShareInput = {
+  pass_id: string;
+  member_id: string;
+  permission?: FamilyPermission;
+  scopes?: FamilyScope[];
+};
+
+/* ────────────────────────────── 결제·구독 타입 ────────────────────────────── */
+/** 백엔드 app/api/billing.py · app/billing/service.py 의 응답 모양과 1:1. */
+
+export type BillingPlan = {
+  plan_id: string;
+  name: string;
+  kind: "one_time" | "subscription" | string;
+  price_krw: number;
+  period: string | null;
+  tier?: string | null;
+  hypothesis?: boolean;
+  includes?: string[];
+  note?: string | null;
+  max_members?: number;
+};
+
+export type BillingPlans = {
+  plans: BillingPlan[];
+  plan_count: number;
+  currency?: string;
+  payment_test_mode?: boolean;
+  real_pg_connected?: boolean;
+  billing_provider?: string | null;
+  payment_gate?: { payment_configured?: boolean; real_pg_connected?: boolean; note?: string };
+  prices_are_hypothesis?: boolean;
+  note?: string | null;
+};
+
+export type BillingPayment = {
+  payment_id: string;
+  plan_id: string;
+  plan_name?: string | null;
+  kind?: string | null;
+  amount_krw: number;
+  currency?: string;
+  status: string;
+  status_label?: string | null;
+  refunded_krw?: number;
+  refundable_krw?: number;
+  test_mode?: boolean;
+  real_payment?: boolean;
+  pg_provider?: string | null;
+  created_at?: string | null;
+  paid_at?: string | null;
+  cancelled_at?: string | null;
+  refunded_at?: string | null;
+  note?: string | null;
+};
+
+export type BillingPaymentList = {
+  count: number;
+  payments: BillingPayment[];
+  total_paid_krw: number;
+  total_refunded_krw: number;
+  net_paid_krw: number;
+  note?: string | null;
+  payment_test_mode?: boolean;
+  real_pg_connected?: boolean;
+};
+
+export type BillingSubscription = {
+  subscription_id: string;
+  plan_id: string;
+  plan_name?: string | null;
+  status: string;
+  monthly_price_krw?: number | null;
+  started_on?: string | null;
+  current_period_end?: string | null;
+  next_billing_on?: string | null;
+  access_until?: string | null;
+  cancel_at_period_end?: boolean;
+  cancelled_at?: string | null;
+  test_mode?: boolean;
+  created_at?: string | null;
+};
+
+export type BillingSubscriptionList = {
+  count: number;
+  subscriptions: BillingSubscription[];
+  payment_test_mode?: boolean;
+  real_pg_connected?: boolean;
 };
 
 /* ────────────────────────────── 응답 검증 ────────────────────────────── */
@@ -696,7 +840,9 @@ function parseListing(v: unknown): MarketListing {
     price: optNum(v.price),
     asking_price: optNum(v.asking_price),
     original_price: optNum(v.original_price),
+    actual_price: optNum(v.actual_price),
     price_per_session: optNum(v.price_per_session),
+    price_per_month: optNum(v.price_per_month),
     expires_on: optStr(v.expires_on),
     days_left: optNum(v.days_left),
     transfer_fee: optNum(v.transfer_fee),
@@ -796,6 +942,183 @@ function parseMarketPrices(data: unknown): MarketPrices {
     as_of: data.as_of,
     groups: data.groups.map(parsePriceGroup),
     note: optStr(data.note),
+  };
+}
+
+/* ────────────────────────────── 가족·결제 응답 정리 ────────────────────────────── */
+
+const FAMILY_SCOPES: FamilyScope[] = ["business_name", "product_name", "expires_on", "remaining_sessions", "used_sessions", "last_used_on"];
+
+function parseFamilyScopes(v: unknown): FamilyScope[] {
+  if (!Array.isArray(v)) return [];
+  return v.filter((s): s is FamilyScope => typeof s === "string" && (FAMILY_SCOPES as string[]).includes(s));
+}
+
+function parseFamilyMember(v: unknown): FamilyMember {
+  if (!isObj(v) || typeof v.member_id !== "string" || typeof v.family_id !== "string") invalid("가족 구성원");
+  return {
+    member_id: v.member_id,
+    family_id: v.family_id,
+    alias: optStr(v.alias),
+    relationship: optStr(v.relationship),
+    role: optStr(v.role) ?? "member",
+    status: optStr(v.status) ?? "active",
+    joined_at: optStr(v.joined_at),
+    updated_at: optStr(v.updated_at),
+    removed_at: optStr(v.removed_at),
+  };
+}
+
+function parseFamilyShare(v: unknown): FamilyShare {
+  if (!isObj(v) || typeof v.share_id !== "string" || typeof v.pass_id !== "string" || typeof v.member_id !== "string") {
+    invalid("가족 공유");
+  }
+  const permission = v.permission === "read_usage" ? "read_usage" : "read_only";
+  return {
+    share_id: v.share_id,
+    family_id: typeof v.family_id === "string" ? v.family_id : "",
+    pass_id: v.pass_id,
+    owner_member_id: optStr(v.owner_member_id),
+    member_id: v.member_id,
+    permission,
+    scopes: parseFamilyScopes(v.scopes),
+    status: optStr(v.status) ?? "active",
+    version: typeof v.version === "number" ? v.version : 1,
+    created_at: optStr(v.created_at),
+    updated_at: optStr(v.updated_at),
+    revoked_at: optStr(v.revoked_at),
+    can_record_usage: v.can_record_usage === true,
+  };
+}
+
+function parseFamilyGroup(v: unknown): FamilyGroup {
+  if (!isObj(v) || typeof v.family_id !== "string" || typeof v.my_member_id !== "string") invalid("가족 그룹");
+  return {
+    family_id: v.family_id,
+    name: optStr(v.name),
+    role: optStr(v.role) ?? "member",
+    my_member_id: v.my_member_id,
+    my_alias: optStr(v.my_alias),
+    owner_member_id: optStr(v.owner_member_id),
+    created_at: optStr(v.created_at),
+    updated_at: optStr(v.updated_at),
+    member_count: typeof v.member_count === "number" ? v.member_count : Array.isArray(v.members) ? v.members.length : 0,
+    members: Array.isArray(v.members) ? v.members.map(parseFamilyMember) : [],
+    shares: Array.isArray(v.shares) ? v.shares.map(parseFamilyShare) : [],
+    shared_with_me: Array.isArray(v.shared_with_me) ? (v.shared_with_me.filter(isObj) as Record<string, unknown>[]) : [],
+  };
+}
+
+function parseFamilyOverview(data: unknown): FamilyOverview {
+  if (!isObj(data) || !Array.isArray(data.groups)) invalid("가족 요약");
+  const groups = data.groups.map(parseFamilyGroup);
+  return { count: typeof data.count === "number" ? data.count : groups.length, groups, as_of: optStr(data.as_of) };
+}
+
+function parseBillingPlans(data: unknown): BillingPlans {
+  if (!isObj(data) || !Array.isArray(data.plans)) invalid("요금제");
+  const plans: BillingPlan[] = data.plans.map((p) => {
+    if (!isObj(p) || typeof p.plan_id !== "string" || typeof p.name !== "string" || typeof p.price_krw !== "number") {
+      invalid("요금제");
+    }
+    return {
+      plan_id: p.plan_id,
+      name: p.name,
+      kind: optStr(p.kind) ?? "one_time",
+      price_krw: p.price_krw,
+      period: optStr(p.period),
+      tier: optStr(p.tier),
+      hypothesis: p.hypothesis === true,
+      includes: Array.isArray(p.includes) ? p.includes.filter((x): x is string => typeof x === "string") : [],
+      note: optStr(p.note),
+      max_members: optNum(p.max_members) ?? undefined,
+    };
+  });
+  return {
+    plans,
+    plan_count: typeof data.plan_count === "number" ? data.plan_count : plans.length,
+    currency: optStr(data.currency) ?? undefined,
+    payment_test_mode: data.payment_test_mode === true,
+    real_pg_connected: data.real_pg_connected === true,
+    billing_provider: optStr(data.billing_provider),
+    payment_gate: isObj(data.payment_gate)
+      ? {
+          payment_configured: data.payment_gate.payment_configured === true,
+          real_pg_connected: data.payment_gate.real_pg_connected === true,
+          note: optStr(data.payment_gate.note) ?? undefined,
+        }
+      : undefined,
+    prices_are_hypothesis: data.prices_are_hypothesis === true,
+    note: optStr(data.note),
+  };
+}
+
+function parseBillingPayment(v: unknown): BillingPayment {
+  if (!isObj(v) || typeof v.payment_id !== "string" || typeof v.amount_krw !== "number") invalid("결제 내역");
+  return {
+    payment_id: v.payment_id,
+    plan_id: optStr(v.plan_id) ?? "",
+    plan_name: optStr(v.plan_name),
+    kind: optStr(v.kind),
+    amount_krw: v.amount_krw,
+    currency: optStr(v.currency) ?? undefined,
+    status: optStr(v.status) ?? "pending",
+    status_label: optStr(v.status_label),
+    refunded_krw: optNum(v.refunded_krw) ?? 0,
+    refundable_krw: optNum(v.refundable_krw) ?? 0,
+    test_mode: v.test_mode === true,
+    real_payment: v.real_payment === true,
+    pg_provider: optStr(v.pg_provider),
+    created_at: optStr(v.created_at),
+    paid_at: optStr(v.paid_at),
+    cancelled_at: optStr(v.cancelled_at),
+    refunded_at: optStr(v.refunded_at),
+    note: optStr(v.note),
+  };
+}
+
+function parseBillingPaymentList(data: unknown): BillingPaymentList {
+  if (!isObj(data) || !Array.isArray(data.payments)) invalid("결제 내역");
+  const payments = data.payments.map(parseBillingPayment);
+  return {
+    count: typeof data.count === "number" ? data.count : payments.length,
+    payments,
+    total_paid_krw: optNum(data.total_paid_krw) ?? 0,
+    total_refunded_krw: optNum(data.total_refunded_krw) ?? 0,
+    net_paid_krw: optNum(data.net_paid_krw) ?? 0,
+    note: optStr(data.note),
+    payment_test_mode: data.payment_test_mode === true,
+    real_pg_connected: data.real_pg_connected === true,
+  };
+}
+
+function parseBillingSubscription(v: unknown): BillingSubscription {
+  if (!isObj(v) || typeof v.subscription_id !== "string") invalid("구독");
+  return {
+    subscription_id: v.subscription_id,
+    plan_id: optStr(v.plan_id) ?? "",
+    plan_name: optStr(v.plan_name),
+    status: optStr(v.status) ?? "active",
+    monthly_price_krw: optNum(v.monthly_price_krw),
+    started_on: optStr(v.started_on),
+    current_period_end: optStr(v.current_period_end),
+    next_billing_on: optStr(v.next_billing_on),
+    access_until: optStr(v.access_until),
+    cancel_at_period_end: v.cancel_at_period_end === true,
+    cancelled_at: optStr(v.cancelled_at),
+    test_mode: v.test_mode === true,
+    created_at: optStr(v.created_at),
+  };
+}
+
+function parseBillingSubscriptionList(data: unknown): BillingSubscriptionList {
+  if (!isObj(data) || !Array.isArray(data.subscriptions)) invalid("구독");
+  const subscriptions = data.subscriptions.map(parseBillingSubscription);
+  return {
+    count: typeof data.count === "number" ? data.count : subscriptions.length,
+    subscriptions,
+    payment_test_mode: data.payment_test_mode === true,
+    real_pg_connected: data.real_pg_connected === true,
   };
 }
 
@@ -1009,6 +1332,106 @@ export function createV2Api(options: V2ClientOptions = {}) {
           signal: opts.signal,
         },
         parseMarketPrices,
+      ),
+
+    /* 가족 공유 (세션 필요 · 백엔드 app/api/family.py 1:1) */
+    getFamilyOverview: (opts: { signal?: AbortSignal } = {}) =>
+      request<FamilyOverview>("/api/family/overview", { session: true, signal: opts.signal }, parseFamilyOverview),
+    createFamilyGroup: (name: string, opts: { signal?: AbortSignal } = {}) =>
+      request<FamilyGroup>(
+        "/api/family/groups",
+        { method: "POST", session: true, body: { name }, signal: opts.signal },
+        parseFamilyGroup,
+      ),
+    createFamilyInvite: (familyId: string, opts: { expiresInDays?: number; signal?: AbortSignal } = {}) =>
+      request<{ token: string; expires_at?: string | null; ttl_days?: number; one_time?: boolean; path?: string | null }>(
+        `/api/family/groups/${encodeURIComponent(familyId)}/invites`,
+        { method: "POST", session: true, body: { ...(opts.expiresInDays ? { expires_in_days: opts.expiresInDays } : {}) }, signal: opts.signal },
+        (data) => {
+          if (!isObj(data) || typeof data.token !== "string") invalid("가족 초대");
+          return {
+            token: data.token,
+            expires_at: optStr(data.expires_at),
+            ttl_days: optNum(data.ttl_days) ?? undefined,
+            one_time: data.one_time === true,
+            path: optStr(data.path),
+          };
+        },
+      ),
+    acceptFamilyInvite: (token: string, body: { alias?: string; relationship?: string } = {}, opts: { signal?: AbortSignal } = {}) =>
+      request<{ family_id: string; member_id: string; alias: string | null; role: string; family?: FamilyGroup | null }>(
+        `/api/family/invites/${encodeURIComponent(token)}/accept`,
+        { method: "POST", session: true, body, signal: opts.signal },
+        (data) => {
+          if (!isObj(data) || typeof data.family_id !== "string" || typeof data.member_id !== "string") invalid("가족 초대 수락");
+          return {
+            family_id: data.family_id,
+            member_id: data.member_id,
+            alias: optStr(data.alias),
+            role: optStr(data.role) ?? "member",
+            family: isObj(data.family) ? parseFamilyGroup(data.family) : null,
+          };
+        },
+      ),
+    updateFamilyAlias: (
+      familyId: string,
+      memberId: string,
+      alias: string,
+      relationship?: string | null,
+      opts: { signal?: AbortSignal } = {},
+    ) =>
+      request<FamilyMember>(
+        `/api/family/groups/${encodeURIComponent(familyId)}/members/${encodeURIComponent(memberId)}/alias`,
+        { method: "PUT", session: true, body: { alias, ...(relationship ? { relationship } : {}) }, signal: opts.signal },
+        parseFamilyMember,
+      ),
+    listFamilyShares: (familyId: string, opts: { signal?: AbortSignal } = {}) =>
+      request<{ count?: number; shares: FamilyShare[] }>(
+        `/api/family/groups/${encodeURIComponent(familyId)}/shares`,
+        { session: true, signal: opts.signal },
+        (data) => {
+          const rows = isObj(data) && Array.isArray(data.shares) ? data.shares : Array.isArray(data) ? data : [];
+          const shares = rows.map(parseFamilyShare);
+          return { count: shares.length, shares };
+        },
+      ),
+    createFamilyShare: (familyId: string, input: FamilyShareInput, opts: { signal?: AbortSignal } = {}) =>
+      request<FamilyShare>(
+        `/api/family/groups/${encodeURIComponent(familyId)}/shares`,
+        { method: "POST", session: true, body: input, signal: opts.signal },
+        parseFamilyShare,
+      ),
+    updateFamilyShare: (
+      shareId: string,
+      patch: { permission?: FamilyPermission; scopes?: FamilyScope[] },
+      opts: { signal?: AbortSignal } = {},
+    ) =>
+      request<FamilyShare>(
+        `/api/family/shares/${encodeURIComponent(shareId)}`,
+        { method: "PATCH", session: true, body: patch, signal: opts.signal },
+        parseFamilyShare,
+      ),
+    revokeFamilyShare: (shareId: string, opts: { signal?: AbortSignal } = {}) =>
+      request<FamilyShare>(
+        `/api/family/shares/${encodeURIComponent(shareId)}`,
+        { method: "DELETE", session: true, signal: opts.signal },
+        parseFamilyShare,
+      ),
+
+    /* 결제·구독 (읽기 전용 — 결제 요청은 보내지 않는다) */
+    getBillingPlans: (opts: { signal?: AbortSignal } = {}) =>
+      request<BillingPlans>("/api/billing/plans", { signal: opts.signal }, parseBillingPlans),
+    listBillingPayments: (opts: { signal?: AbortSignal } = {}) =>
+      request<BillingPaymentList>(
+        "/api/billing/payments",
+        { session: true, signal: opts.signal },
+        parseBillingPaymentList,
+      ),
+    listBillingSubscriptions: (opts: { signal?: AbortSignal } = {}) =>
+      request<BillingSubscriptionList>(
+        "/api/billing/subscriptions",
+        { session: true, signal: opts.signal },
+        parseBillingSubscriptionList,
       ),
   };
 }
