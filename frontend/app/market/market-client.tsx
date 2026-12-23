@@ -331,6 +331,9 @@ function PricesView({ data }: { data: MarketPrices }) {
   const empty = data.status === "insufficient_data" || data.sample_count === 0 || data.groups.length === 0;
   return (
     <section aria-label="시세">
+      <div className="v2-row" style={{ marginBottom: 12, flexWrap: "wrap" }}>
+        <Link className="v2-btn v2-btn--outline v2-btn--sm" href="/market/prices">가격 알림·기록·보고서</Link>
+      </div>
       <div className="v2-row">
         <SignalBadge
           level={empty ? "neutral" : data.sample_count < 5 ? "amber" : "green"}
