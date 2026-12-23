@@ -826,9 +826,9 @@ test("listPrices: 표본이 있으면 그룹 통계를 읽고, insufficient_data
   assert.equal(prices.status, "ok");
   assert.equal(prices.sample_count, 1);
   assert.equal(prices.groups[0].region, "서울 금천구");
-  assert.equal(prices.groups[0].price_per_session.median, 7500);
+  assert.equal(prices.groups[0].price_per_session?.median, 7500);
   assert.equal(prices.groups[0].asking_price.median, 150000);
-  assert.deepEqual(prices.groups[0].range_price_per_session, { min: 7500, max: 7500 });
+  assert.equal(prices.groups[0].price_per_day, null);
 
   const insufficient = {
     status: "insufficient_data",
@@ -1154,4 +1154,18 @@ test("parseCheckView: 예전 응답(billing_provider·payment_test_mode 없음)�
   assert.equal(view.unlock.payment_connected, false);
   assert.equal(view.unlock.billing_provider, "none");
   assert.equal(view.unlock.payment_test_mode, false);
+});
+
+test("listPrices: 횟수 없이 기간만 적힌 매물 그룹이 섞여도 나머지 시세를 그대로 읽는다", async () => {
+  const empty = { median: null, min: null, max: null, sample_count: 0 };
+  const day = { median: 1500, min: 1500, max: 1500, sample_count: 1 };
+  const periodOnly = { ...pricesOk.groups[0], region: "마포구", price_per_session: empty, median_price_per_session: null, range_price_per_session: null, price_per_day: day };
+  const { fetch } = mockFetch((url, init) => {
+    if (url.endsWith("/api/session") && init.method === "POST") return okSession();
+    return jsonResponse({ ...pricesOk, sample_count: 2, groups: [...pricesOk.groups, periodOnly] });
+  });
+  const { groups } = await createV2Api({ baseUrl: "http://backend.test", fetch }).listPrices({});
+  assert.equal(groups[0].price_per_session?.median, 7500);
+  assert.equal(groups[1].price_per_session, null);
+  assert.equal(groups[1].price_per_day?.median, 1500);
 });

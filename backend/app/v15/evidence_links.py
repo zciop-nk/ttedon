@@ -155,7 +155,7 @@ def _item_from_intake(
         "source": source,
         "source_ref": source_ref,
         "intake_id": intake.get("intake_id"),
-        "filename": intake.get("filename"),
+        "filename": ocr_guard.mask_filename(intake.get("filename")),
         "content_type": intake.get("content_type"),
         "content_hash": chash,
         "logical_key": logical_key(kind, ident),
@@ -214,8 +214,12 @@ def register_evidence(
             if kind:
                 item["kind"] = kind
         else:
+            raw_text, raw_filename = text, filename
+            # 저장하는 값은 길이와 상관없이 가린다. 값 추출·중복 판정만 원래 입력으로 한다
+            text = ocr_guard.mask_pii(text)[0] if text else text
+            filename = ocr_guard.mask_filename(filename)
             clean = {k: (v if v is not None else None) for k, v in (identifiers or {}).items()}
-            ident = extract_identifiers({}, text)
+            ident = extract_identifiers({}, raw_text)
             for k in ident:
                 if k in clean and clean[k] is not None:
                     ident[k] = clean[k]
@@ -226,8 +230,10 @@ def register_evidence(
                 ident["signed_on"] = d.isoformat() if d else None
             if ident.get("amount") is not None:
                 ident["amount"] = parse_won(ident["amount"])
-            chash = content_hash("manual", sorted(ident.items()), compact(text or ""), filename)
-            item_kind = kind or classify_kind(filename=filename, text=text or "")
+            chash = content_hash(
+                "manual", sorted(ident.items()), compact(raw_text or ""), raw_filename
+            )
+            item_kind = kind or classify_kind(filename=raw_filename, text=raw_text or "")
             item = {
                 "evidence_id": new_id("evd"),
                 "kind": item_kind,

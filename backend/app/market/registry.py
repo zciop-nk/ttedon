@@ -302,6 +302,7 @@ def purge_identities(registry: MarketRegistry, identities: Iterable[str]) -> dic
         "deals_anonymized": 0,
         "messages_deleted": 0,
         "match_logs_deleted": 0,
+        "partner_events_anonymized": 0,
     }
     if not ids:
         return out
@@ -355,6 +356,14 @@ def purge_identities(registry: MarketRegistry, identities: Iterable[str]) -> dic
             ):
                 registry.delete(MATCH_LOG, key)
                 out["match_logs_deleted"] += 1
+        # 제휴 클릭·예약은 건수만 남기고, 누가 남겼는지와 메모는 지운다
+        for key, row in registry.list(PARTNER_EVENT):
+            if row.get("owner_id") in ids:
+                row.update(
+                    owner_id=None, visitor_id=f"deleted-{key}", idempotency_key=None, note=None
+                )
+                registry.put(PARTNER_EVENT, key, row)
+                out["partner_events_anonymized"] += 1
         for identity in ids:
             registry.delete(IDENTITY, identity)
     return out

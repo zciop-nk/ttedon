@@ -175,7 +175,7 @@ function PartnerOfferCard({ offer }: { offer: PartnerOffer }) {
             placeholder="예) 토요일 오전 10시 예약"
             onChange={(e) => setNote(e.target.value)}
           />
-          <p className="v2-help">개인정보(연락처 등)는 적지 마세요. 메모는 예약 기록에만 붙어요.</p>
+          <p className="v2-help">개인정보(연락처 등)는 적지 마세요. 메모는 다른 사용자에게 보이지 않아요.</p>
         </div>
       </details>
 

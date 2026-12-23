@@ -147,6 +147,7 @@ def test_overview_aggregates_payments_funnel_experiments_support_and_partners(an
     # 제휴 항목 + 클릭 + 예약
     offer = owner.post(
         "/api/market/partner-offers",
+        headers=ADMIN,
         json={
             "vendor_name": "연남 필라테스",
             "title": "체험권",

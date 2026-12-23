@@ -18,6 +18,7 @@ import re
 import unicodedata
 from typing import Any
 
+from app.p0b import ocr_guard
 from app.v15 import evidence_links as ev
 from app.v15.evidence_bundle import KIND_LABEL, STATUS_LABEL, evidence_text_for_search
 
@@ -70,7 +71,7 @@ def _meta_text(item: dict[str, Any], linked_pass: dict[str, Any] | None) -> tupl
         value = ident.get(key)
         if value is not None and str(value).strip():
             ident_parts.append(str(value))
-    filename = str(item.get("filename") or "")
+    filename = ocr_guard.mask_filename(item.get("filename")) or ""
     ident_text = " ".join(ident_parts)
     if linked_pass and linked_pass.get("place"):
         ident_text = f"{ident_text} {linked_pass['place']}".strip()
@@ -224,7 +225,7 @@ def search_evidence(
                 "evidence_id": item.get("evidence_id"),
                 "kind": item.get("kind"),
                 "kind_label": KIND_LABEL.get(str(item.get("kind")), str(item.get("kind"))),
-                "filename": item.get("filename"),
+                "filename": filename or None,
                 "status": item.get("status"),
                 "status_label": STATUS_LABEL.get(str(item.get("status")), str(item.get("status"))),
                 "pass_id": item.get("pass_id"),
