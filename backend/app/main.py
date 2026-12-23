@@ -1,3 +1,4 @@
+import logging
 import os
 from functools import partial
 
@@ -153,6 +154,10 @@ if _pool is not None:
 # UI-06 차용 상대방 공유 링크 · UI-12 장기 업무 이벤트 로그 저장소(같은 pool 사용)
 app.state.share_registry = LoanShareRegistry(_pool)
 app.state.event_log_registry = EventLogRegistry(_pool)
+try:  # 예전에 지워진 세션이 남긴 이벤트(차용 링크 주소·잔액)를 정리한다
+    app.state.event_log_registry.delete_orphans()
+except Exception:
+    logging.getLogger(__name__).exception("남은 진행 이벤트를 정리하지 못했습니다")
 # Phase 5: 가족 이용권 공유·결제 상태 머신 저장소(계정 간 레코드, 같은 pool에 영속)
 app.state.family_registry = FamilyRegistry(_pool)
 app.state.billing_registry = BillingRegistry(_pool)
@@ -170,6 +175,7 @@ app.state.sessions.on_guest_expired = expired_hooks(
     lambda session_ids: ingest_service.purge_owner(
         app.state.ingest_registry, session_ids=session_ids
     ),
+    lambda session_ids: app.state.event_log_registry.delete_scopes(session_ids),
 )
 # 장터 매물·신청·대화·협의·인계 — 두 사용자가 함께 보는 공용 저장소
 app.state.market_registry = MarketRegistry(_pool)

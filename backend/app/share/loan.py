@@ -293,6 +293,12 @@ def _append_sync_event(
         return None
 
 
+def _drop_owner_events(event_log, share: dict[str, Any]) -> None:
+    """소유자 데이터가 지워진 뒤에 방금 적힌 이벤트가 남지 않게 한다."""
+    if event_log is not None:
+        event_log.delete_scopes([share.get("owner_session_id")])
+
+
 def respond_share(
     registry: LoanShareRegistry,
     sessions_reg,
@@ -435,6 +441,7 @@ def respond_share(
         },
     )
     if updated is None:  # 응답하는 사이 소유자가 지웠다
+        _drop_owner_events(event_log, share)
         raise ShareError(404, "share_not_found", "공유 링크를 찾을 수 없어요")
     return {
         "duplicate": False,
@@ -500,6 +507,8 @@ def cancel_share(
         out["event_id"] = event_id
     if updated is not None:
         out["share"] = public_view(updated)
+    else:  # 취소하는 사이 소유자가 지웠다
+        _drop_owner_events(event_log, share)
     return out
 
 

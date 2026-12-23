@@ -12,6 +12,7 @@ import copy
 import re
 import threading
 import time
+from collections.abc import Iterable
 from datetime import datetime
 from typing import Any
 
@@ -230,6 +231,33 @@ class EventLogRegistry:
         if limit is not None:
             rows = rows[: max(0, int(limit))]
         return rows
+
+    def delete_scopes(self, scope_ids: Iterable[str | None]) -> int:
+        """세션이 지워지면 그 세션의 이벤트를 모두 지운다. 지운 이벤트 수를 돌려준다."""
+        scopes = {str(s) for s in scope_ids if s}
+        if not scopes:
+            return 0
+        if self.pool is None:
+            with self.lock:
+                gone = [k for k in self._events if k[0] in scopes]
+                count = sum(len(self._events.pop(k)) for k in gone)
+                self._last = {k: v for k, v in self._last.items() if k[0] not in scopes}
+                self._idem = {k: v for k, v in self._idem.items() if k[0] not in scopes}
+            return count
+        ids = list(scopes)
+        with self.lock, self.pool.connection() as conn:
+            # 스트림 행을 먼저 지운다: 기록 중인 쪽이 잡은 행 잠금을 기다린 뒤 그 이벤트까지 지운다
+            conn.execute("DELETE FROM sse_streams WHERE scope_id = ANY(%s)", (ids,))
+            return conn.execute("DELETE FROM sse_events WHERE scope_id = ANY(%s)", (ids,)).rowcount
+
+    def delete_orphans(self) -> int:
+        """이미 지워진 세션이 남긴 이벤트를 지운다 (삭제 연결 전에 쌓인 기록 정리, Postgres만)."""
+        if self.pool is None:
+            return 0
+        gone = " WHERE NOT EXISTS (SELECT 1 FROM sessions s WHERE s.session_id = scope_id)"
+        with self.lock, self.pool.connection() as conn:
+            conn.execute("DELETE FROM sse_streams" + gone)
+            return conn.execute("DELETE FROM sse_events" + gone).rowcount
 
     def clear(self) -> None:
         if self.pool is None:

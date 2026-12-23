@@ -12,7 +12,13 @@ from app.market.registry import identities_of, purge_identities
 from app.session import COOKIE, CapacityFull
 from app.support import service as support_service
 
-from .deps import ingest_registry, market_registry, share_registry, support_registry
+from .deps import (
+    event_log_registry,
+    ingest_registry,
+    market_registry,
+    share_registry,
+    support_registry,
+)
 
 log = logging.getLogger(__name__)
 router = APIRouter(prefix="/api", tags=["session"])
@@ -152,6 +158,8 @@ def end(request: Request, response: Response) -> Response:
             user_ids=[user.user_id if user else None],
             session_ids=[data_sid],
         )
+        # 차용 진행·공유 이벤트(링크 주소·잔액)도 지운다
+        event_log_registry(request).delete_scopes([data_sid])
         # 점검 공유 링크(/r/{token})도 즉시 파기한다 (S-16)
         from app.check import service as check_service
 
