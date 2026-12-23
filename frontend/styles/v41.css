@@ -90,6 +90,10 @@ body { font-family: var(--v41-font); font-feature-settings: "tnum" 1; }
 .td .cap { font-size: 13px; font-weight: 550; line-height: 1.5; color: var(--ink-3); }
 .td .eyebrow { font-size: 14px; font-weight: 800; color: var(--brand); letter-spacing: 0; }
 .td .lbl-s, .td .tt h2, .td .body h2.lbl-s, .td .body h2.grp { font-size: 20px; font-weight: 800; letter-spacing: -.018em; color: var(--ink); }
+/* 구역 안의 작은 제목은 구역 제목(20px)보다 작게 */
+.td .body h3.lbl-s { font-size: 16px; }
+/* 버튼 바로 아래에 뜨는 결과 상자가 버튼 그림자에 붙지 않게 */
+.td .body [aria-live] > .guard, .td .body .btn-row + .guard { margin-top: 12px; }
 .td .sec-t { margin: 34px 0 6px; align-items: center; }
 .td .sec-t h2, .td .body .sec-t h2 { font-size: 20px; font-weight: 800; letter-spacing: -.018em; gap: 9px; }
 .td .sec-t .more { font-size: 14px; font-weight: 700; color: var(--ink-2); }
