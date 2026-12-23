@@ -166,7 +166,7 @@ export function errorMessage(error: unknown): string {
     not_editable: "이 요청서는 수정할 수 없어요.", banned_words: "쓸 수 없는 문구가 있어요. 요청서 문구를 다시 확인해 주세요.",
     invalid_terms: "금액·날짜를 다시 확인해 주세요.", invalid_repayment: "받은 금액과 날짜, 증빙 위치를 확인해 주세요.",
     invalid_installment_no: "분할 회차 번호를 다시 확인해 주세요.", duplicate_installment: "이미 기록한 회차예요. 다른 회차를 골라 주세요.",
-    no_installment_plan: "분할 상환으로 정하지 않은 약속이에요.", invalid_duplicate_check: "업종·기간을 다시 확인해 주세요.", invalid_period: "만료일이 이용 시작일보다 빨라요.",
+    no_installment_plan: "분할 상환으로 정하지 않은 약속이에요.", invalid_duplicate_check: "업종·기간을 다시 확인해 주세요.",
     already_revoked: "이미 취소한 기록이에요.", nothing_to_confirm: "확인할 상환 기록이 아직 없어요.", overpaid: "남은 금액보다 많아요. 금액을 다시 확인해 주세요.",
     not_active: "진행 중인 약속에만 기록할 수 있어요.", invalid_name: "이름은 1~20자로 적어 주세요.",
     // v1.5 Wave 1~4 화면 (기억·설정·환불 확인·등록·대화)
@@ -202,7 +202,9 @@ export function errorMessage(error: unknown): string {
     // PRD 129 Track A (복합 이용권 · 휴회·연장 · 업체 비교 · 증빙 검색·묶음)
     pause_overlap: "이미 기록한 휴회 기간과 겹쳐요. 날짜를 바꿔 주세요.", pause_not_active: "이미 끝난 휴회예요.",
     expires_on_required: "만료일이 적혀 있어야 휴회·연장을 기록할 수 있어요.", period_required: "휴회 기간을 골라 주세요.",
-    period_mismatch: "적어 주신 기간과 날짜가 달라요.", invalid_period: "휴회·연장 기간을 다시 확인해 주세요.",
+    period_mismatch: "적어 주신 기간과 날짜가 달라요.",
+    // invalid_period는 휴회·연장(passes/pauses.py)과 중복 구매 만료일(passes/duplicate.py)이 함께 쓰는 코드라 두 경우를 모두 안내해요.
+    invalid_period: "기간을 다시 확인해 주세요. 만료일이 시작일보다 빠르거나 휴회·연장 기간이 올바르지 않아요.",
     days_required: "연장할 날수를 골라 주세요.", mixed_industries: "같은 업종 업체끼리만 비교할 수 있어요.",
     industry_required: "비교할 업종을 골라 주세요.", vendor_not_found: "업체를 찾지 못했어요.",
     query_required: "찾을 키워드를 입력해 주세요.", query_too_long: "키워드는 200자까지 입력할 수 있어요.",
