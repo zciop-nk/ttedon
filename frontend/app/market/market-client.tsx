@@ -143,11 +143,10 @@ export function MarketClient() {
         <p className="v2-micro">금액은 모두 판매자가 적은 희망가라 실제 거래 가격이 아니에요. 연락처는 보여 주지 않고, 신청이 수락되면 거래 대화로 이야기해요.</p>
       </div>
 
-      <div className="v2-row" style={{ marginBottom: 8, flexWrap: "wrap" }}>
+      <div className="v2-row" style={{ marginBottom: 20, flexWrap: "wrap" }}>
         <Link className="v2-btn v2-btn--sm" href="/market/new">매물 올리기</Link>
         <Link className="v2-btn v2-btn--outline v2-btn--sm" href="/market/deals">내 거래</Link>
         <Link className="v2-btn v2-btn--outline v2-btn--sm" href="/market/saved">찜한 매물</Link>
-        <Link className="v2-btn v2-btn--outline v2-btn--sm" href="/market/cases">양도 이야기</Link>
         <Link className="v2-btn v2-btn--outline v2-btn--sm" href="/check/listing">양도받기 전 점검</Link>
       </div>
 
@@ -176,7 +175,7 @@ export function MarketClient() {
               </select>
             </div>
           </form>
-          <div className="v2-row">
+          <div className="v2-row v2-mt12">
             <button type="button" className="v2-btn v2-btn--outline v2-btn--sm" onClick={() => applyRegion()}>
               지역 적용
             </button>
@@ -309,8 +308,8 @@ function ListingsView({ data }: { data: { items: MarketListing[]; count: number;
                   <span className="v2-cap">원래 결제가 {formatKrw(item.original_price)}</span>
                 )}
               </div>
-              {item.description && <p className="v2-micro v2-mt4">{item.description}</p>}
-              <div className="v2-row v2-mt8" style={{ flexWrap: "wrap" }}>
+              {item.description && <p className="v2-micro v2-mt8">{item.description}</p>}
+              <div className="v2-row v2-mt12" style={{ flexWrap: "wrap" }}>
                 <Link className="v2-btn v2-btn--outline v2-btn--sm" href={`/market/listings/${encodeURIComponent(item.listing_id)}`}>판매글 보기</Link>
                 <Link className="v2-btn v2-btn--sec v2-btn--sm" href={`/market/listings/${encodeURIComponent(item.listing_id)}/detail`}>매물 상세</Link>
               </div>

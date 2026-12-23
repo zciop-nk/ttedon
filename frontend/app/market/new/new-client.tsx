@@ -54,7 +54,7 @@ export function ListingNewClient() {
       <header className="v2-pagehead">
         <span className="v2-eyebrow">장터 · 매물 올리기</span>
         <h1 className="v2-h1">넘길 이용권을 알려 주세요</h1>
-        <p className="v2-lead">모르는 칸은 비워 두세요. 비운 칸은 장터에 ‘확인 필요’로 보여요.</p>
+        <p className="v2-lead">모르는 칸은 비워 두세요. 비운 칸에는 장터에서 ‘확인 필요’ 표시가 붙어요.</p>
       </header>
 
       <form className="v2-form" onSubmit={submit} noValidate>

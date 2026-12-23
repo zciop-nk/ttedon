@@ -320,8 +320,10 @@
   cursor: pointer;
   transition: background 120ms ease-out;
 }
-.v2-btn:hover {
-  background: var(--v2-brand-strong);
+@media (hover: hover) {
+  .v2-btn:hover {
+    background: var(--v2-brand-strong);
+  }
 }
 .v2-btn:disabled,
 .v2-btn[aria-disabled="true"] {
@@ -333,16 +335,20 @@
   background: var(--v2-brand-tint);
   color: var(--v2-brand);
 }
-.v2-btn--sec:hover {
-  background: var(--v2-mint-100);
+@media (hover: hover) {
+  .v2-btn--sec:hover {
+    background: var(--v2-mint-100);
+  }
 }
 .v2-btn--outline {
   background: var(--v2-card);
   color: var(--v2-brand);
   border-color: var(--v2-brand);
 }
-.v2-btn--outline:hover {
-  background: var(--v2-mint-50);
+@media (hover: hover) {
+  .v2-btn--outline:hover {
+    background: var(--v2-mint-50);
+  }
 }
 .v2-btn--sm {
   min-height: 46px;
