@@ -7,11 +7,12 @@ from fastapi import APIRouter, HTTPException, Request, Response
 from pydantic import BaseModel
 
 from app.config import get_settings
+from app.ingest import service as ingest_service
 from app.market.registry import identities_of, purge_identities
 from app.session import COOKIE, CapacityFull
 from app.support import service as support_service
 
-from .deps import market_registry, share_registry, support_registry
+from .deps import ingest_registry, market_registry, share_registry, support_registry
 
 log = logging.getLogger(__name__)
 router = APIRouter(prefix="/api", tags=["session"])
@@ -144,6 +145,12 @@ def end(request: Request, response: Response) -> Response:
         # 상대에게 보낸 차용 확인 링크도 닫고 내용을 지운다
         share_registry(request).delete_owned(
             user_ids=[user.user_id if user else None], session_ids=[data_sid]
+        )
+        # 자동 수집 수신 토큰·이벤트·타임라인도 즉시 파기한다
+        ingest_service.purge_owner(
+            ingest_registry(request),
+            user_ids=[user.user_id if user else None],
+            session_ids=[data_sid],
         )
         # 점검 공유 링크(/r/{token})도 즉시 파기한다 (S-16)
         from app.check import service as check_service

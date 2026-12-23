@@ -127,6 +127,7 @@ export default function Settings() {
     </section>
 
     <section aria-labelledby="link"><h2 className="grp" id="link">연결</h2>
+      <RowLink href="/settings/automation" title="자동 수집" sub="iOS 단축어 · Android 알림으로 온 돈 얘기를 사람별로 쌓아 둬요" />
       <PushSettings />
       <div className="tgl"><span className="t"><b>Google 계정</b>
         <span>{data.conn == null ? "연결 상태를 불러오지 못했어요." : google?.connected ? google.needs_reauth ? "연결이 만료됐어요. 다시 연결해 주세요" : "연결됨 · 공지 메일과 일정을 읽기만 해요" : stub ? "지금 서버에는 Google이 연결되어 있지 않아요" : "연결 안 함"}</span></span>

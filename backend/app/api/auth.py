@@ -32,11 +32,12 @@ from app.config import get_settings
 from app.connectors import tokens as connector_tokens
 from app.family import service as family_service
 from app.family.store import FamilyRegistry
+from app.ingest import service as ingest_service
 from app.market.registry import identities_of, purge_identities
 from app.session import COOKIE
 from app.support import service as support_service
 
-from .deps import Store, market_registry, share_registry, support_registry
+from .deps import Store, ingest_registry, market_registry, share_registry, support_registry
 
 log = logging.getLogger(__name__)
 router = APIRouter(prefix="/api", tags=["auth"])
@@ -227,6 +228,15 @@ def _callback(request: Request, provider, name: str):
             )
         except Exception:
             log.exception("게스트 차용 공유 링크를 계정으로 옮기지 못했습니다")
+        try:
+            ingest_service.transfer_guest(
+                ingest_registry(request),
+                guest_session_id=guest_sid,
+                user_id=user.user_id,
+                session_id=reg.session_id_for_cookie(session_id) or guest_sid,
+            )
+        except Exception:
+            log.exception("게스트 자동 수집 기록을 계정으로 옮기지 못했습니다")
 
     s = get_settings()
     target = s.auth_success_redirect or f"{_base_url(request)}/api/me"
@@ -249,6 +259,8 @@ def logout(request: Request):
             support_service.anonymize_owner(support_registry(request), session_ids=[sid])
             # 상대에게 보낸 차용 확인 링크도 닫고 내용을 지운다
             share_registry(request).delete_owned(session_ids=[sid])
+            # 자동 수집 토큰·이벤트·타임라인도 게스트 세션과 함께 버린다
+            ingest_service.purge_owner(ingest_registry(request), session_ids=[sid])
         sessions.logout(sid)
     response = JSONResponse({"logged_out": True})
     _clear_cookie(response, COOKIE)
@@ -326,6 +338,7 @@ def delete_account(request: Request):
     - 장터(market_store)의 내 매물·희망·메시지는 지우고, 상대방의 거래 기록에서는 식별자를 뺀다
     - 문의·신고(support_store)는 접수 번호·분류·처리 상태·시각만 남기고 식별자와 내용을 지운다
     - 차용 공유 링크(loan_share_links)는 상대 별칭·답과 함께 지워 더 열리지 않는다
+    - 자동 수집(ingest)의 수신 토큰·이벤트·사람별 타임라인도 즉시 파기한다
     - 점검 공유 링크(check_registry의 share)도 즉시 지워 더 열리지 않는다 (S-16)
     - 음성 등록(F11-05) 문서는 세션 저장소와 함께 지워지고, 지운 개수를 응답에 남긴다
     - 다른 사용자의 데이터는 건드리지 않는다
@@ -366,6 +379,9 @@ def delete_account(request: Request):
     links_deleted = share_registry(request).delete_owned(
         user_ids=[result["user_id"]], session_ids=[data_sid]
     )
+    ingest_purged = ingest_service.purge_owner(
+        ingest_registry(request), user_ids=[result["user_id"]], session_ids=[data_sid]
+    )
     from app.check import service as check_service
 
     check_shares = check_service.purge_owned_shares(
@@ -387,6 +403,7 @@ def delete_account(request: Request):
             "market": market_summary,
             "support": support_summary,
             "loan_shares": {"links_deleted": links_deleted},
+            "ingest": ingest_purged,
             "check_shares": check_shares,
             "voice_registrations": {"deleted": voice_registrations},
         }

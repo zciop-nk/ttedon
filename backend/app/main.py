@@ -20,6 +20,7 @@ from app.api import (
     event_log,
     family,
     goals,
+    ingest,
     internal,
     law,
     loans,
@@ -66,6 +67,8 @@ from app.graph.classify import make_classifier
 from app.graph.drafting import make_writer
 from app.graph.evidence import EvidenceFinder
 from app.graph.personal_step import make_personal_model
+from app.ingest import service as ingest_service
+from app.ingest.store import IngestRegistry
 from app.market.registry import MarketRegistry
 from app.passes.ocr import make_parser
 from app.scheduler.runner import install as install_scheduler
@@ -152,6 +155,8 @@ app.state.event_log_registry = EventLogRegistry(_pool)
 # Phase 5: 가족 이용권 공유·결제 상태 머신 저장소(계정 간 레코드, 같은 pool에 영속)
 app.state.family_registry = FamilyRegistry(_pool)
 app.state.billing_registry = BillingRegistry(_pool)
+# 자동 수집(수신 토큰·이벤트·사람별 타임라인) 저장소 — 세션·계정이 지워지면 바로 파기한다
+app.state.ingest_registry = IngestRegistry(_pool)
 # 고객 문의·신고 접수(B17) 저장소 — 세션과 별도의 공용 저장소
 app.state.support_registry = SupportRegistry(_pool)
 # 게스트 세션이 만료되면 문의·신고는 식별자와 내용을, 차용·점검 공유 링크는 통째로 지운다
@@ -160,6 +165,9 @@ app.state.sessions.on_guest_expired = expired_hooks(
     lambda session_ids: app.state.share_registry.delete_owned(session_ids=session_ids),
     lambda session_ids: check_service.purge_owned_shares(
         app.state.check_registry, session_ids=session_ids
+    ),
+    lambda session_ids: ingest_service.purge_owner(
+        app.state.ingest_registry, session_ids=session_ids
     ),
 )
 # 장터 매물·신청·대화·협의·인계 — 두 사용자가 함께 보는 공용 저장소
@@ -252,6 +260,7 @@ for r in (
     billing.router,
     tasks_ext.router,
     analytics.router,
+    ingest.router,
 ):
     app.include_router(r)
 
