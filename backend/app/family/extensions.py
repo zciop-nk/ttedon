@@ -211,7 +211,7 @@ def refresh_family_alerts(
                         **base,
                         "type": "expired",
                         "severity": "high",
-                        "message": f"{alias}의 {p.get('business_name') or '이용권'}이 "
+                        "message": f"{alias}의 {p.get('business_name') or '이용권'}: "
                         f"{abs(days)}일 전 만료됐어요",
                     }
                 )
@@ -221,7 +221,7 @@ def refresh_family_alerts(
                         **base,
                         "type": "expiring_soon",
                         "severity": "high" if days <= 7 else "medium",
-                        "message": f"{alias}의 {p.get('business_name') or '이용권'}이 "
+                        "message": f"{alias}의 {p.get('business_name') or '이용권'}: "
                         f"{days}일 뒤 만료돼요",
                     }
                 )
@@ -388,12 +388,12 @@ def family_optimization(
             name = p.get("business_name") or p.get("product_name") or "이용권"
             if days is not None and days < 0:
                 suggestions.append(
-                    f"{alias}의 {name}이 이미 만료됐는데 남은 {remaining}회가 있어요 — "
+                    f"{alias}의 {name}: 이미 만료됐는데 남은 {remaining}회가 있어요 — "
                     "센터에 환불·연장을 문의하세요"
                 )
             elif days is not None and days <= EXPIRING_SOON_DAYS:
                 suggestions.append(
-                    f"{alias}의 {name}(남은 {remaining}회)이 {days}일 뒤 만료돼요 — 먼저 사용하세요"
+                    f"{alias}의 {name}(남은 {remaining}회): {days}일 뒤 만료돼요 — 먼저 사용하세요"
                 )
         if recipient.get("is_minor") and not any(
             s.startswith(f"미성년 구성원 {alias}") for s in suggestions

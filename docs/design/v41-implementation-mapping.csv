@@ -95,7 +95,7 @@
 94,SC-C20,기존,알림함,/notifications,/notifications,토큰,알림함
 95,SC-C21,기존,설정,/settings,/settings,토큰,설정
 96,SC-C22,기존,기억하는 것,/memory,/memory,토큰,기억하는 것
-97,SC-C23,기존,로그인,/login,/login,적용,로그인 — 워드마크 + 떼콩 심볼
+97,SC-C23,기존,로그인,/login,/login,적용,로그인 — 워드마크 + 떼돈 캐릭터 심볼
 98,SC-C24,기존,내 정보,/me,/me,토큰,내 정보 — 아바타 링크 연결
 99,SC-C25,기존,양도 검토,/transfers,/transfers,토큰,양도 검토 — 하드코딩 색을 v4.1 토큰으로 교체
 100,SC-C26,기존,결과,/results,/results,토큰,결과

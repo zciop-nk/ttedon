@@ -24,9 +24,9 @@
 
 - `frontend/app/fonts/SUIT-Variable.woff2` + `SUIT-OFL.txt`, `frontend/app/layout.tsx` — Pretendard 정적 4종 → **SUIT Variable(100~900)** 1종. Pretendard 파일은 롤백용으로 보관만 하고 불러오지 않음. Playwright에서 `document.fonts` 로드 확인: `suit 100 900`.
 - `frontend/styles/tokens.v41.css` (확정 토큰 그대로) + `frontend/styles/v41.css` (v4.1 적용 층) — 기존 `.td`·`.v2`·`.sj` 클래스 위에 활자(본문 16/600, 제목 26/850, 히어로 32/850), 1.5px 먹 테두리, 하드 섀도, 56px 주 버튼, 종이(#FCFBF6) 면, 4px 간격을 덧씌움. `app/globals.css`에서 모든 기존 스타일 뒤에 import해 `rc5.css`의 색 덮어쓰기를 v4.1 토큰으로 되돌림.
-- `frontend/components/td/brand.tsx` — 떼콩이 함께 있는 그림 **워드마크**(`BrandWordmark`, `public/brand/ttedon-wordmark.webp`). 앱바·로그인·공유 점검서 앱바에 적용. 파비콘은 `app/icon.png`·`favicon.ico`·`apple-icon.png`. 2026-12-23에 도장체 SVG와 `BrandSymbol`을 대신했다.
+- `frontend/components/td/brand.tsx` — 떼돈 캐릭터가 함께 있는 그림 **워드마크**(`BrandWordmark`, `public/brand/ttedon-wordmark.webp`). 앱바·로그인·공유 점검서 앱바에 적용. 파비콘은 `app/icon.png`·`favicon.ico`·`apple-icon.png`. 2026-12-23에 도장체 SVG와 `BrandSymbol`을 대신했다.
 - `frontend/components/td/v41.tsx` — `Sticker`(화면당 1개)·`NumBadge`(01~)·`Seal`·`Paper`·`SecHead` 프리미티브.
-- `frontend/components/product-shell.tsx` — 5탭 IA `홈 · 내 돈 · 떼돈(/agent, 가운데 떼콩 원 58px) · 장터 · 맡긴 일`, 앱바 워드마크·알림·아바타(→`/me`), 본문 최대 740px.
+- `frontend/components/product-shell.tsx` — 5탭 IA `홈 · 내 돈 · 떼돈(/agent, 가운데 떼돈 캐릭터 원 58px) · 장터 · 맡긴 일`, 앱바 워드마크·알림·아바타(→`/me`), 본문 최대 740px.
 - `frontend/components/v2/V2Shell.tsx` — `/twin`·`/market`·`/check`는 5탭 `ProductShell` 안으로 넣고, `/r/[token]`만 문서용 앱바(워드마크+화면 이름) 유지. "2.0" 배지 제거.
 - 홈(`app/page.tsx`) 히어로·스티커·승인 전 안내·01 챙기는 중 / 맡긴 일(`app/goals/page.tsx`) 5상태 범례·상태 묶음·요청서 CTA / 내 돈(`app/twin/twin-client.tsx`) 요약 3열·범례·분야 칩·번호 목록 / 장터(`app/market/market-client.tsx`) seg4·스티커·리스트 / `/check`(`app/check/check-client.tsx`) 뒤로가기 앱바·무료 칩·Paper 장부·결제 초안 유지 / 사진 등록(`app/register/upload/page.tsx`) 스티커·리드 문구 / 로그인·환불 달력·양도 검토 색을 v4.1 토큰으로.
 
@@ -139,7 +139,7 @@
 | 94 | SC-C20 | 기존 | 알림함 | `/notifications` | /notifications | 토큰 | 알림함 |
 | 95 | SC-C21 | 기존 | 설정 | `/settings` | /settings | 토큰 | 설정 |
 | 96 | SC-C22 | 기존 | 기억하는 것 | `/memory` | /memory | 토큰 | 기억하는 것 |
-| 97 | SC-C23 | 기존 | 로그인 | `/login` | /login | 적용 | 로그인 — 워드마크 + 떼콩 심볼 |
+| 97 | SC-C23 | 기존 | 로그인 | `/login` | /login | 적용 | 로그인 — 워드마크 + 떼돈 캐릭터 심볼 |
 | 98 | SC-C24 | 기존 | 내 정보 | `/me` | /me | 토큰 | 내 정보 — 아바타 링크 연결 |
 | 99 | SC-C25 | 기존 | 양도 검토 | `/transfers` | /transfers | 토큰 | 양도 검토 — 하드코딩 색을 v4.1 토큰으로 교체 |
 | 100 | SC-C26 | 기존 | 결과 | `/results` | /results | 토큰 | 결과 |

@@ -400,10 +400,19 @@ export function TwinClient() {
         </>;
       })()}
 
+      <section className="v2-sec" aria-labelledby="twin-plan">
+        <h2 className="v2-h3" id="twin-plan">이용 계획</h2>
+        <p className="v2-micro">이용 습관을 보고 일정을 만들어요. 새로 사기 전에 다 쓸 수 있을지도 확인해요.</p>
+        <div className="v2-row v2-mt8" style={{ flexWrap: "wrap" }}>
+          <Link className="v2-btn v2-btn--outline v2-btn--sm" href="/twin/plan">이용 계획 보기</Link>
+        </div>
+      </section>
+
       <section className="v2-sec" aria-labelledby="twin-family">
         <h2 className="v2-h3" id="twin-family">가족과 나눠 보기</h2>
         <p className="v2-micro">동의한 항목만 공유해요. 결제 금액·카드·계좌는 공유하지 않아요.</p>
         <div className="v2-row v2-mt8" style={{ flexWrap: "wrap" }}>
+          <Link className="v2-btn v2-btn--outline v2-btn--sm" href="/family">가족 만료·이용 보기</Link>
           <Link className="v2-btn v2-btn--outline v2-btn--sm" href="/family/share">가족 공유 범위</Link>
           <Link className="v2-btn v2-btn--outline v2-btn--sm" href="/family/alias">가족 별칭·초대</Link>
         </div>

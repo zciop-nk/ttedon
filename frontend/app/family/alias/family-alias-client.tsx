@@ -80,6 +80,10 @@ export function FamilyAliasClient() {
                 setState({ ...state, overview: { ...overview, groups: overview.groups.map((g) => (g.family_id === group.family_id ? replaceMember(g, updated) : g)) } });
                 setMsg(`${updated.alias ?? "이름"}님을 ‘${updated.alias ?? "이름"}’으로 저장했어요.`);
                 setFail("");
+              }} onMinor={(updated, revoked) => {
+                setMsg(`${memberName(updated)}님을 ${updated.is_minor ? "미성년" : "성인"}으로 저장했어요.${revoked ? ` 보호자 동의가 없던 공유 ${revoked}건은 바로 철회했어요.` : ""}`);
+                setFail("");
+                setTick((n) => n + 1);
               }} onFail={(text) => { setFail(text); setMsg(""); }} busy={busy} setBusy={setBusy} />
             ))}
           </div>
@@ -130,8 +134,8 @@ function CreateGroup({ onDone, onFail, busy, setBusy }: { onDone: (g: FamilyGrou
   );
 }
 
-function EditMember({ group, member, onSaved, onFail, busy, setBusy }: {
-  group: FamilyGroup; member: FamilyMember; onSaved: (m: FamilyMember) => void; onFail: (s: string) => void; busy: string | null; setBusy: (s: string | null) => void;
+function EditMember({ group, member, onSaved, onMinor, onFail, busy, setBusy }: {
+  group: FamilyGroup; member: FamilyMember; onSaved: (m: FamilyMember) => void; onMinor: (m: FamilyMember, revoked: number) => void; onFail: (s: string) => void; busy: string | null; setBusy: (s: string | null) => void;
 }) {
   const [open, setOpen] = useState(false);
   const [alias, setAlias] = useState(member.alias ?? "");
@@ -153,13 +157,26 @@ function EditMember({ group, member, onSaved, onFail, busy, setBusy }: {
     } finally { setBusy(null); }
   }
 
+  async function toggleMinor() {
+    if (busy) return;
+    setBusy(`minor-${member.member_id}`); onFail("");
+    try {
+      const updated = await v2Api.setFamilyMinor(group.family_id, member.member_id, !member.is_minor);
+      setOpen(false);
+      onMinor(updated, updated.revoked_count);
+    } catch (err) {
+      const info = describeV2Error(err);
+      onFail(`${info.title} ${info.detail}`.trim());
+    } finally { setBusy(null); }
+  }
+
   return (
     <>
       <button type="button" className="v41-member-row" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
         <span className={`v41-avatar ${member.role === "owner" ? "lime" : ""}`} aria-hidden="true">{label.slice(0, 1)}</span>
         <span className="t">
           <b>{label}{member.role === "owner" ? " (대표)" : ""}</b>
-          <span>{member.relationship ? `${member.relationship} · ` : ""}{member.alias ? "별칭 있음" : "별칭 없음"}</span>
+          <span>{member.relationship ? `${member.relationship} · ` : ""}{member.alias ? "별칭 있음" : "별칭 없음"}{member.is_minor ? " · 미성년" : ""}</span>
         </span>
         <span className="e">{open ? "닫기" : "바꾸기"}</span>
       </button>
@@ -177,6 +194,16 @@ function EditMember({ group, member, onSaved, onFail, busy, setBusy }: {
             <button type="button" className="btn sec sm" disabled={busy !== null} onClick={() => { setAlias(member.alias ?? ""); setRel(member.relationship ?? ""); setOpen(false); }}>취소</button>
             <button type="button" className="btn pri sm" disabled={busy !== null || !alias.trim()} onClick={save}>{busy === `alias-${member.member_id}` ? "저장 중…" : "별칭 저장"}</button>
           </div>
+          {group.role === "owner" && member.role !== "owner" && (
+            <div className="mt-16">
+              <p className="cap">{member.is_minor
+                ? "미성년 가족이에요. 보호자가 동의한 이용권만 볼 수 있고, 이용 기록은 바꿀 수 없어요."
+                : "미성년으로 바꾸면 보호자 동의가 없는 공유와 이용 기록 권한이 있는 공유는 바로 철회돼요."}</p>
+              <button type="button" className="btn sec sm mt-8" disabled={busy !== null} onClick={toggleMinor}>
+                {busy === `minor-${member.member_id}` ? "저장 중…" : member.is_minor ? "성인으로 바꾸기" : "미성년으로 바꾸기"}
+              </button>
+            </div>
+          )}
         </div>
       )}
     </>

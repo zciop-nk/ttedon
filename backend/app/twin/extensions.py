@@ -209,9 +209,7 @@ def _summarize_pattern(events: list[dict[str, Any]], as_of: date) -> dict[str, A
     base.update(
         status="ok",
         reason=None,
-        message=(
-            f"요일별로는 {_WEEKDAY_LABEL[peak_wd]}요일, 시간대는 {peak_band}에 가장 많이 이용했어요"
-        ),
+        message=_pattern_message(wd, band),
         by_weekday=by_weekday,
         by_hour_band=by_band,
         by_hour=[{"hour": h, "count": hour[h]} for h in range(24)],
@@ -228,6 +226,20 @@ def _summarize_pattern(events: list[dict[str, Any]], as_of: date) -> dict[str, A
         ),
     )
     return base
+
+
+def _pattern_message(wd: list[int], band: dict[str, int]) -> str:
+    """가장 많은 요일·시간대가 하나일 때만 단정한다(동률이면 '가장 많다'고 말하지 않는다)."""
+    band_label = {key: label.split("(")[0] for key, label, _s, _e in _HOUR_BANDS}
+    parts = []
+    if wd.count(max(wd)) == 1:
+        parts.append(f"{_WEEKDAY_LABEL[wd.index(max(wd))]}요일")
+    top = [key for key, n in band.items() if n == max(band.values())]
+    if len(top) == 1:
+        parts.append(f"{band_label[top[0]]} 시간대")
+    if not parts:
+        return "아직 특별히 많이 이용한 요일이나 시간대는 없어요"
+    return f"{', '.join(parts)}에 가장 많이 이용했어요"
 
 
 # =============================================================== F02-04 생활 변화 시나리오

@@ -432,3 +432,16 @@ def test_new_life_change_kinds_available():
         changes=[{"kind": "business_trip"}, {"kind": "injury"}],
     )
     assert out["combined_weekly_factor"] == 0.15
+
+
+def test_usage_pattern_message_never_leaks_codes_or_claims_ties():
+    band = {"night": 0, "morning": 0, "afternoon": 0, "evening": 7}
+    # 요일이 모두 같으면 요일은 말하지 않고, 시간대는 한국어 이름으로 말한다
+    assert ext._pattern_message([1] * 7, band) == "저녁 시간대에 가장 많이 이용했어요"
+    assert ext._pattern_message([3, 1, 0, 0, 0, 0, 3], band) == "저녁 시간대에 가장 많이 이용했어요"
+    assert (
+        ext._pattern_message([3, 1, 0, 0, 0, 0, 0], band)
+        == "월요일, 저녁 시간대에 가장 많이 이용했어요"
+    )
+    tied = {"night": 0, "morning": 2, "afternoon": 0, "evening": 2}
+    assert "없어요" in ext._pattern_message([2, 2, 0, 0, 0, 0, 0], tied)

@@ -1,20 +1,20 @@
 # PRD 129개 요구사항 현황표
 
-기준: `main` `22af43f` (2026-12-23). 요구사항 번호와 이름은 PRD v1.1을 따랐고, 상태는 PRD에 적힌 값이 아니라 **지금 코드**를 보고 다시 판정했습니다.
+기준: `main` `22af43f` (2026-12-23)에서 전체를 판정했고, 아래 17개는 `feat/price-forecast-family-screens` 브랜치 기준으로 고쳤습니다: B06·B07·B08·B12·B17, E06, F02-01·06·07·08, F07-01·02·05·07·08, F08-03·05. 이 브랜치와 그 앞의 PR #25는 아직 `main`에 없습니다. 요구사항 번호와 이름은 PRD v1.1을 따랐고, 상태는 PRD에 적힌 값이 아니라 **지금 코드**를 보고 다시 판정했습니다.
 
 ## 한눈에 보기
 
 | 칸 | ✅ 됨 | 🟡 일부 | ❌ 없음 | – 해당 없음 |
 |---|---:|---:|---:|---:|
 | 서버 | 99 | 18 | 10 | 2 |
-| 화면 | 72 | 31 | 22 | 4 |
+| 화면 | 89 | 21 | 15 | 4 |
 | 테스트 | 110 | 8 | 11 | 0 |
 | 실제 환경 확인 | 0 | 8 | 121 | 0 |
 
 | 지금 상태 | 개수 | 다음에 할 일 |
 |---|---:|---|
-| 서버·화면·테스트가 모두 있음 | 71 | 배포 환경에서 확인 |
-| 서버는 있고 화면이 없거나 일부 | 29 | 화면 연결 |
+| 서버·화면·테스트가 모두 있음 | 88 | 배포 환경에서 확인 |
+| 서버는 있고 화면이 없거나 일부 | 12 | 화면 연결 |
 | 서버 기능이 일부 | 19 | 빠진 부분 채우기 |
 | 기능이 아직 없음 | 10 | 새로 만들기 (일부는 승인 먼저) |
 | **합계** | **129** | |
@@ -45,14 +45,14 @@
 
 | 번호 | 요구사항 | 서버 | 화면 | 테스트 | 실환경 | 남은 일 |
 |---|---|:-:|:-:|:-:|:-:|---|
-| F02-01 | 이용 패턴 | ✅ | 🟡 | ✅ | ❌ | 요일·시간대 패턴 화면 |
+| F02-01 | 이용 패턴 | ✅ | ✅ | ✅ | ❌ | 배포 환경 확인 |
 | F02-02 | 미래 소진 | ✅ | ✅ | ✅ | ❌ | 배포 환경 확인 |
 | F02-03 | 미사용 예측 | ✅ | ✅ | ✅ | ❌ | 배포 환경 확인 |
 | F02-04 | 생활 변화 시뮬레이션 | ✅ | ✅ | ✅ | ❌ | 배포 환경 확인 |
 | F02-05 | 대안 비교 | ✅ | ✅ | ✅ | ❌ | 배포 환경 확인 |
-| F02-06 | 통합 일정 최적화 | ✅ | 🟡 | ✅ | ❌ | 추천 일정 확정·내보내기 화면 |
-| F02-07 | 구매 전 과다 지출 | ✅ | 🟡 | ✅ | ❌ | 과다 지출 경고 화면 |
-| F02-08 | 예측 결과 비교 | ✅ | 🟡 | ✅ | ❌ | 예측과 실제를 비교하는 화면 |
+| F02-06 | 통합 일정 최적화 | ✅ | ✅ | ✅ | ❌ | 배포 환경 확인. 외부 캘린더에는 쓰지 않고 달력 파일로 받음 |
+| F02-07 | 구매 전 과다 지출 | ✅ | ✅ | ✅ | ❌ | 배포 환경 확인 |
+| F02-08 | 예측 결과 비교 | ✅ | ✅ | ✅ | ❌ | 배포 환경 확인 |
 
 ## F03 계약서·구매 전 확인
 
@@ -110,24 +110,24 @@
 
 | 번호 | 요구사항 | 서버 | 화면 | 테스트 | 실환경 | 남은 일 |
 |---|---|:-:|:-:|:-:|:-:|---|
-| F07-01 | 업체 탐색 | ✅ | 🟡 | ✅ | ❌ | 업체 목록 화면, 카카오 지역 키 확인 |
-| F07-02 | 공개 가격 | ✅ | 🟡 | ✅ | ❌ | 출처·기준일이 있는 가격 표본 등록 화면과 실제 자료 |
+| F07-01 | 업체 탐색 | ✅ | ✅ | ✅ | ❌ | 카카오 지역 키를 넣고 주변 업체 찾기 확인 |
+| F07-02 | 공개 가격 | ✅ | ✅ | ✅ | ❌ | 실제 공개 가격 자료 |
 | F07-03 | 희망가·실거래 구분 | ✅ | ✅ | ✅ | ❌ | 실제 거래 자료 |
 | F07-04 | 단위 가격 | 🟡 | 🟡 | 🟡 | ❌ | 기간제 이용권의 하루 단가 비교. 회당 가격은 있음 |
-| F07-05 | 가격 알림 | ✅ | ❌ | ✅ | ❌ | 목표가 알림 화면 |
+| F07-05 | 가격 알림 | ✅ | ✅ | ✅ | ❌ | 스케줄러를 켜고 배포 환경 확인 |
 | F07-06 | 사업자 상태 | ✅ | 🟡 | ✅ | 🟡 | 이용권·양도 화면에 사업자 상태 표시(지금은 선결제 체크리스트만), 실제 폐업 사례 확인 |
-| F07-07 | 개인 조사 | ✅ | ❌ | ✅ | ❌ | 가격 제보 화면 |
-| F07-08 | 보고서 | ✅ | ❌ | ✅ | ❌ | 가격 보고서 받기 화면 |
+| F07-07 | 개인 조사 | ✅ | ✅ | ✅ | ❌ | 증빙 파일 확인. 지금 화면의 제보는 시세에 넣지 않음 |
+| F07-08 | 보고서 | ✅ | ✅ | ✅ | ❌ | 배포 환경 확인 |
 
 ## F08 가족
 
 | 번호 | 요구사항 | 서버 | 화면 | 테스트 | 실환경 | 남은 일 |
 |---|---|:-:|:-:|:-:|:-:|---|
 | F08-01 | 별칭 | ✅ | ✅ | ✅ | ❌ | 개인정보 정책 문구 확정 |
-| F08-02 | 결제·이용 | ✅ | ❌ | ✅ | ❌ | 가족 결제·이용 귀속 화면 |
-| F08-03 | 일정·만료 | ✅ | 🟡 | ✅ | ❌ | 통합 만료 알림 화면. 만료 목록은 있음 |
+| F08-02 | 결제·이용 | ✅ | 🟡 | ✅ | ❌ | 가족 구독을 연결하는 버튼(결제 계약 뒤). 결제·이용 보기는 있음 |
+| F08-03 | 일정·만료 | ✅ | ✅ | ✅ | ❌ | 배포 환경 확인 |
 | F08-04 | 초대 | ✅ | ✅ | ✅ | ❌ | 개인정보 정책 문구 확정 |
-| F08-05 | 동의 공유 | ✅ | 🟡 | ✅ | ❌ | 미성년 보호자 동의 화면 |
+| F08-05 | 동의 공유 | ✅ | ✅ | ✅ | ❌ | 배포 환경 확인, 개인정보 정책 문구 확정 |
 | F08-06 | 읽기 권한 | ✅ | ✅ | ✅ | ❌ | 배포 환경 확인 |
 | F08-07 | 통합 최적화 | ✅ | ✅ | ✅ | ❌ | 배포 환경 확인 |
 | F08-08 | 철회 | ✅ | ✅ | ✅ | ❌ | 배포 환경 확인 |
@@ -193,18 +193,18 @@
 | B03 | 무료 안전 정보 | ✅ | ✅ | ✅ | ❌ | 영업 상태 실제 조회 연결 |
 | B04 | 유료 상세 리포트 | ✅ | ✅ | ✅ | ❌ | PG 계약, 실제 결제 확인 |
 | B05 | 결제·취소·환불 | ✅ | 🟡 | ✅ | ❌ | 환불 신청 화면, 환불 규칙, PG 계약·실결제 |
-| B06 | 마스킹 공유 | ✅ | 🟡 | ✅ | ❌ | 공유 철회 버튼(별도 작업 진행 중) |
-| B07 | PDF 재발급 | ✅ | ❌ | ✅ | ❌ | PDF 저장 버튼(별도 작업 진행 중) |
-| B08 | 계정 이전 | ✅ | ❌ | ✅ | ❌ | 로그인 뒤 저장 버튼(별도 작업 진행 중) |
+| B06 | 마스킹 공유 | ✅ | ✅ | ✅ | ❌ | 배포 환경 확인 |
+| B07 | PDF 재발급 | ✅ | ✅ | ✅ | ❌ | 배포 환경 확인 |
+| B08 | 계정 이전 | ✅ | ✅ | ✅ | ❌ | 배포 환경 확인 |
 | B09 | 공유 유입 분석 | ✅ | ❌ | ✅ | ❌ | 화면에서 유입 기록 보내기, 관리자 집계 |
 | B10 | 전환 실험 | ✅ | ❌ | ✅ | ❌ | 실제 화면에 실험 적용 |
 | B11 | 비용·남용 제한 | ✅ | – | ✅ | ❌ | 배포 서버의 프록시 설정(이용자별 한도), 화면 429 안내 확인 |
-| B12 | 업무 위임 연결 | ✅ | ❌ | ✅ | ❌ | 이 일 맡기기 버튼(별도 작업 진행 중) |
+| B12 | 업무 위임 연결 | ✅ | ✅ | ✅ | ❌ | 배포 환경 확인 |
 | B13 | 구독 | 🟡 | 🟡 | 🟡 | ❌ | 정기 결제(빌링키)·자동 갱신, PG 계약 |
 | B14 | 제휴 표시 | ✅ | ❌ | ✅ | ❌ | 제휴 표시 화면 |
 | B15 | 제휴 전환 | ❌ | ❌ | ❌ | ❌ | 제휴 클릭·예약 기록 전체 |
 | B16 | 정산 검토 | ❌ | ❌ | ❌ | ❌ | 정산 대사 전체. 법무·PG 승인 먼저 |
-| B17 | 고객 문의·신고 | ✅ | 🟡 | ✅ | ❌ | 담당자가 답변하는 관리자 화면 |
+| B17 | 고객 문의·신고 | ✅ | ✅ | ✅ | ❌ | 담당자 키를 넣고 배포 환경 확인 |
 | B18 | 운영 분석 | 🟡 | ❌ | ✅ | ❌ | 관리자 지표 화면과 일별 집계 |
 
 ## E 공통 엔진
@@ -216,7 +216,7 @@
 | E03 | 모델 라우팅 | 🟡 | – | 🟡 | ❌ | 요청 난도별 모델 선택. 지금은 규칙과 한 모델 |
 | E04 | 장기 기억 | ✅ | ✅ | ✅ | ❌ | 배포 환경 확인 |
 | E05 | 기억 정정·삭제 | ✅ | ✅ | ✅ | ❌ | 배포 환경 확인 |
-| E06 | 돈 시뮬레이션 | ✅ | 🟡 | ✅ | ❌ | 구매 전 조건을 넣어 보는 화면 |
+| E06 | 돈 시뮬레이션 | ✅ | ✅ | ✅ | ❌ | 배포 환경 확인 |
 | E07 | 최적 대안 | ✅ | ✅ | ✅ | ❌ | 배포 환경 확인 |
 | E08 | 계약 감시 | ✅ | ✅ | ✅ | ❌ | 스케줄러를 켠 배포 환경 확인 |
 | E09 | 기회 탐색 | ❌ | ❌ | ❌ | ❌ | 양도·환불·가격 기회 탐색 전체 |
@@ -229,37 +229,20 @@
 
 ## 채우는 순서
 
-### 1. 서버는 있으니 화면만 붙이기 (29개)
+### 1. 서버는 있으니 화면만 붙이기 (12개)
 
-- F02-01 이용 패턴: 요일·시간대 패턴 화면
-- F02-06 통합 일정 최적화: 추천 일정 확정·내보내기 화면
-- F02-07 구매 전 과다 지출: 과다 지출 경고 화면
-- F02-08 예측 결과 비교: 예측과 실제를 비교하는 화면
 - F03-06 확인 질문: 점검 결과별 질문 화면. 지금은 공통 질문 목록만
 - F05-02 약정: 저장한 약정을 화면에서 수정하기
 - F05-04 양측 확인: 상대방이 여는 확인 링크 화면
 - F05-06 기한 변경: 상대가 링크에서 날짜 변경을 요청하는 화면
-- F07-01 업체 탐색: 업체 목록 화면, 카카오 지역 키 확인
-- F07-02 공개 가격: 출처·기준일이 있는 가격 표본 등록 화면과 실제 자료
-- F07-05 가격 알림: 목표가 알림 화면
 - F07-06 사업자 상태: 이용권·양도 화면에 사업자 상태 표시(지금은 선결제 체크리스트만), 실제 폐업 사례 확인
-- F07-07 개인 조사: 가격 제보 화면
-- F07-08 보고서: 가격 보고서 받기 화면
-- F08-02 결제·이용: 가족 결제·이용 귀속 화면
-- F08-03 일정·만료: 통합 만료 알림 화면. 만료 목록은 있음
-- F08-05 동의 공유: 미성년 보호자 동의 화면
+- F08-02 결제·이용: 가족 구독을 연결하는 버튼(결제 계약 뒤). 결제·이용 보기는 있음
 - F11-06 음성 위임: 확인 카드에서 바로 맡긴 일로 저장
 - B02 외부 매물 입력: 점검 화면에서 사진·파일 올리기. 지금은 글만
 - B05 결제·취소·환불: 환불 신청 화면, 환불 규칙, PG 계약·실결제
-- B06 마스킹 공유: 공유 철회 버튼(별도 작업 진행 중)
-- B07 PDF 재발급: PDF 저장 버튼(별도 작업 진행 중)
-- B08 계정 이전: 로그인 뒤 저장 버튼(별도 작업 진행 중)
 - B09 공유 유입 분석: 화면에서 유입 기록 보내기, 관리자 집계
 - B10 전환 실험: 실제 화면에 실험 적용
-- B12 업무 위임 연결: 이 일 맡기기 버튼(별도 작업 진행 중)
 - B14 제휴 표시: 제휴 표시 화면
-- B17 고객 문의·신고: 담당자가 답변하는 관리자 화면
-- E06 돈 시뮬레이션: 구매 전 조건을 넣어 보는 화면
 
 ### 2. 일부만 된 기능 채우기 (19개)
 
@@ -325,7 +308,6 @@
 - 아래 근거의 API 경로, 화면 호출, 테스트 파일이 실제로 있는지 스크립트로 대조했습니다. 번호 129개가 빠짐없이 한 번씩 있는지도 확인했습니다.
 - ✅와 🟡의 구분은 코드를 읽고 판단한 것입니다. 129개 화면을 하나씩 눌러 보지는 않았습니다.
 - 테스트 칸은 테스트가 있다는 뜻이며, PRD 완료 조건을 전부 검사한다는 뜻은 아닙니다. 이 문서를 만들면서 전체 테스트를 새로 돌리지는 않았습니다. `22af43f`의 CI와 Final integration은 통과 상태입니다.
-- PR #20(탈퇴 때 문의·신고 정리)과 점검 화면 작업(B06·B07·B08·B12)은 `main`에 들어오기 전이라 반영하지 않았습니다.
 - 화면 디자인 완성도는 [화면 적용표](../design/v41-implementation-mapping.md)에서 따로 봅니다.
 
 <details>
@@ -341,14 +323,14 @@
 | F01-06 | `/api/passes/{}/usage`<br>`/api/passes/{}/usage-pace` | `/api/passes/{}/usage`<br>`/api/passes/{}/usage-pace` | `test_passes_api.py`<br>`test_p0b_prevention.py` |
 | F01-07 | `/api/passes/{}` | `휴회 기간만큼 (코드 검색)` | `test_passes_api.py` |
 | F01-08 | `/api/portfolio`<br>`/api/connectors/calendar/events` | `/api/portfolio` | `test_award_portfolio.py`<br>`test_connectors_api.py` |
-| F02-01 | `/api/twin/usage-pattern` | `/api/passes/{}/usage-pace` | `test_twin_extensions_1223.py` |
+| F02-01 | `/api/twin/usage-pattern` | `/api/twin/usage-pattern` | `test_twin_extensions_1223.py` |
 | F02-02 | `/api/twin/summary`<br>`/api/twin/simulate` | `/api/twin/summary`<br>`/api/twin/simulate` | `test_twin_api.py` |
 | F02-03 | `/api/twin/summary` | `/api/twin/summary` | `test_twin_api.py` |
 | F02-04 | `/api/twin/life-scenarios` | `/api/twin/life-scenarios` | `test_twin_extensions_1223.py` |
 | F02-05 | `/api/portfolio`<br>`/api/twin/simulate` | `/api/portfolio`<br>`/api/twin/simulate` | `test_award_portfolio.py`<br>`test_twin_api.py` |
-| F02-06 | `/api/twin/schedule`<br>`/api/twin/schedule/{}.ics`<br>`/api/goals/{}/calendar-draft` | `/api/goals/{}/calendar-draft` | `test_twin_extensions_1223.py`<br>`test_p0b_goal_tools.py` |
-| F02-07 | `/api/twin/spend-warnings`<br>`/api/twin/prepurchase-warning` | `/api/prepay/checklist` | `test_twin_extensions_1223.py` |
-| F02-08 | `/api/twin/predictions`<br>`/api/twin/predictions/match` | `/api/impact/summary` | `test_twin_extensions_1223.py` |
+| F02-06 | `/api/twin/schedule`<br>`/api/twin/schedule/{}.ics`<br>`/api/goals/{}/calendar-draft` | `/api/twin/schedule`<br>`/api/twin/schedule/{}/approve`<br>`/api/twin/schedule/{}.ics` | `test_twin_extensions_1223.py`<br>`test_p0b_goal_tools.py` |
+| F02-07 | `/api/twin/spend-warnings`<br>`/api/twin/prepurchase-warning` | `/api/twin/spend-warnings`<br>`/api/twin/prepurchase-warning` | `test_twin_extensions_1223.py` |
+| F02-08 | `/api/twin/predictions`<br>`/api/twin/predictions/match` | `/api/twin/predictions`<br>`/api/twin/predictions/match` | `test_twin_extensions_1223.py` |
 | F03-01 | `/api/passes/intake/uploads`<br>`/api/passes/intake/{}/confirm` | `/api/passes/intake/uploads`<br>`/api/passes/intake/{}/confirm` | `test_ocr_complete.py`<br>`test_p0b_ocr.py` |
 | F03-02 | `/api/passes/{}/clauses`<br>`/api/check/analyze` | `/api/passes/{}/clauses`<br>`/api/check/analyze` | `test_award_contract_terms.py`<br>`test_check_api.py` |
 | F03-03 | `/api/check/analyze` | `/api/check/analyze` | `test_check_api.py` |
@@ -381,19 +363,19 @@
 | F06-06 | `/api/market/negotiations`<br>`/api/market/negotiations/{}/approve` | `/api/market/negotiations`<br>`/api/market/negotiations/{}/approve` | `test_market_two_party.py` |
 | F06-07 | – | – | – |
 | F06-08 | `/api/market/handover`<br>`/api/market/handover/{}/confirm` | `/api/market/handover`<br>`/api/market/handover/{}/confirm` | `test_market_two_party.py` |
-| F07-01 | `/api/market/vendors`<br>`/api/public-data/local/search` | `/api/public-data/local/search` | `test_market_family_extensions.py`<br>`test_g02_publicdata.py` |
-| F07-02 | `/api/market/price-samples`<br>`/api/market/prices` | `/api/market/prices` | `test_market_family_extensions.py` |
+| F07-01 | `/api/market/vendors`<br>`/api/public-data/local/search` | `/api/market/vendors`<br>`/api/public-data/local/search` | `test_market_family_extensions.py`<br>`test_g02_publicdata.py` |
+| F07-02 | `/api/market/price-samples`<br>`/api/market/prices` | `/api/market/price-samples`<br>`/api/market/prices` | `test_market_family_extensions.py` |
 | F07-03 | `/api/market/prices` | `/api/market/prices` | `test_market_api.py` |
 | F07-04 | `/api/market/prices` | `/api/market/prices` | `test_market_api.py` |
-| F07-05 | `/api/market/price-alerts`<br>`/api/market/price-alerts/evaluate` | – | `test_market_family_extensions.py` |
+| F07-05 | `/api/market/price-alerts`<br>`/api/market/price-alerts/evaluate` | `/api/market/price-alerts`<br>`/api/market/price-alerts/evaluate` | `test_market_family_extensions.py` |
 | F07-06 | `/api/public-data/bizstatus/lookup`<br>`/api/bizstatus/scan` | `biz_status (코드 검색)` | `test_bizstatus.py`<br>`test_bizstatus_wiring.py` |
-| F07-07 | `/api/market/price-reports` | – | `test_market_family_extensions.py` |
-| F07-08 | `/api/market/price-report/pdf` | – | `test_market_family_extensions.py` |
+| F07-07 | `/api/market/price-reports` | `/api/market/price-reports` | `test_market_family_extensions.py` |
+| F07-08 | `/api/market/price-report/pdf` | `/api/market/price-report/pdf` | `test_market_family_extensions.py` |
 | F08-01 | `/api/family/groups/{}/members/{}/alias` | `/api/family/groups/{}/members/{}/alias` | `test_family_api.py` |
-| F08-02 | `/api/family/groups/{}/billing` | – | `test_market_family_extensions.py` |
-| F08-03 | `/api/family/groups/{}/alerts`<br>`/api/family/overview` | `/api/family/overview` | `test_market_family_extensions.py`<br>`test_family_api.py` |
+| F08-02 | `/api/family/groups/{}/billing` | `/api/family/groups/{}/billing` | `test_market_family_extensions.py` |
+| F08-03 | `/api/family/groups/{}/alerts`<br>`/api/family/overview` | `/api/family/groups/{}/alerts`<br>`/api/family/overview` | `test_market_family_extensions.py`<br>`test_family_api.py` |
 | F08-04 | `/api/family/groups/{}/invites`<br>`/api/family/invites/{}/accept` | `/api/family/groups/{}/invites`<br>`/api/family/invites/{}/accept` | `test_family_api.py` |
-| F08-05 | `/api/family/groups/{}/shares`<br>`/api/family/groups/{}/members/{}/minor-policy` | `/api/family/groups/{}/shares` | `test_family_api.py`<br>`test_market_family_extensions.py` |
+| F08-05 | `/api/family/groups/{}/shares`<br>`/api/family/groups/{}/members/{}/minor-policy` | `/api/family/groups/{}/shares`<br>`/api/family/groups/{}/members/{}/minor-policy` | `test_family_api.py`<br>`test_market_family_extensions.py` |
 | F08-06 | `/api/family/groups/{}/shares` | `/api/family/groups/{}/shares` | `test_family_api.py` |
 | F08-07 | `/api/family/groups/{}/optimization` | `/api/family/groups/{}/optimization` | `test_market_family_extensions.py` |
 | F08-08 | `/api/family/shares/{}` | `/api/family/shares/{}` | `test_family_api.py` |
@@ -434,25 +416,25 @@
 | B03 | `/api/check/{}` | `/api/check/{}` | `test_check_api.py` |
 | B04 | `/api/check/{}/unlock` | `/api/check/{}/unlock` | `test_check_api.py`<br>`test_checkout_pg_unlock_gate.py` |
 | B05 | `/api/billing/payments`<br>`/api/billing/payments/{}/pg-cancel`<br>`/api/billing/webhook/toss` | `/api/billing/payments`<br>`/api/billing/payments/{}/confirm` | `test_billing_state_machine.py`<br>`test_checkout_pg_unlock_gate.py`<br>`test_pg_webhook_adapters.py` |
-| B06 | `/api/check/{}/share`<br>`/api/check/{}/share/revoke` | `/api/check/{}/share`<br>`/api/r/{}` | `test_check_extensions_1223.py` |
-| B07 | `/api/check/{}/report.pdf` | – | `test_check_api.py` |
-| B08 | `/api/check/{}/claim` | – | `test_check_api.py` |
+| B06 | `/api/check/{}/share`<br>`/api/check/{}/share/revoke` | `/api/check/{}/share`<br>`/api/check/{}/share/revoke`<br>`/api/r/{}` | `test_check_extensions_1223.py` |
+| B07 | `/api/check/{}/report.pdf` | `/api/check/{}/report.pdf` | `test_check_api.py` |
+| B08 | `/api/check/{}/claim` | `/api/check/{}/claim` | `test_check_api.py` |
 | B09 | `/api/check/{}/funnel`<br>`/api/r/{}/events` | – | `test_check_extensions_1223.py` |
 | B10 | `/api/experiments/{}/assignment`<br>`/api/experiments/{}/metrics` | – | `test_check_extensions_1223.py` |
 | B11 | `/api/usage/summary` | – | `test_check_extensions_1223.py`<br>`test_track_c_safety.py` |
-| B12 | `/api/check/{}/goal-draft` | – | `test_check_extensions_1223.py` |
+| B12 | `/api/check/{}/goal-draft` | `/api/check/{}/goal-draft` | `test_check_extensions_1223.py` |
 | B13 | `/api/billing/subscriptions` | `/api/billing/subscriptions` | `test_billing_state_machine.py` |
 | B14 | `/api/market/partner-offers`<br>`/api/market/offers` | – | `test_market_family_extensions.py` |
 | B15 | – | – | – |
 | B16 | – | – | – |
-| B17 | `/api/support/tickets`<br>`/api/support/tickets/{}/status`<br>`/api/reports` | `/api/support/tickets`<br>`/api/reports` | `test_market_family_extensions.py` |
+| B17 | `/api/support/tickets`<br>`/api/support/tickets/{}/status`<br>`/api/reports` | `/api/support/tickets`<br>`/api/reports`<br>`/api/admin/support` | `test_market_family_extensions.py` |
 | B18 | `/api/usage/summary`<br>`/api/notifications/queue` | – | `test_track_c_safety.py`<br>`test_notification_wave3.py` |
 | E01 | `/api/session` | – | `test_sec_isolation.py`<br>`test_closed_store_writes.py` |
 | E02 | `/api/goals/{}/advance` | `/api/goals/{}/{}` | `test_goal_lifecycle.py`<br>`test_event_log_sse.py` |
 | E03 | `backend/app/config.py` | – | `test_personal_budget.py`<br>`test_live_model_request.py` |
 | E04 | `/api/memories` | `/api/memories` | `test_personal_api.py` |
 | E05 | `/api/memories/{}`<br>`/api/cases/{}/correction-impact` | `/api/memories/{}`<br>`/api/cases/{}/correction-impact` | `test_personal_api.py`<br>`test_correction_impact.py` |
-| E06 | `/api/twin/simulate`<br>`/api/twin/prepurchase-warning` | `/api/twin/simulate` | `test_twin_api.py`<br>`test_twin_extensions_1223.py` |
+| E06 | `/api/twin/simulate`<br>`/api/twin/prepurchase-warning` | `/api/twin/simulate`<br>`/api/twin/prepurchase-warning` | `test_twin_api.py`<br>`test_twin_extensions_1223.py` |
 | E07 | `/api/portfolio`<br>`/api/twin/simulate` | `/api/portfolio`<br>`/api/twin/simulate` | `test_award_portfolio.py`<br>`test_twin_api.py` |
 | E08 | `/api/internal/tick`<br>`/api/evidence/revalidations` | `/api/evidence/revalidations` | `test_p0b_evidence.py` |
 | E09 | – | – | – |
