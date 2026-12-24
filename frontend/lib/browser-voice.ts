@@ -66,22 +66,27 @@ export function browserEnv(serverSpeech = false, serverStt = false): VoiceEnv {
   return { hasSynthesis: typeof window !== "undefined" && "speechSynthesis" in window, hasRecognition: !!recognitionCtor(), serverSpeech, serverStt };
 }
 
-/** 한 번 듣기. 최종 결과 문자열, 말이 없으면 "", 거절·오류는 예외(코드). */
-export function listenOnce(opts: { onInterim?: (t: string) => void; signal?: AbortSignal } = {}): Promise<string> {
+/** 한 번 듣기. 최종 결과 문자열, 말이 없으면 "", 거절·오류는 예외(코드).
+ *  signal은 버리고 끝내기(취소), done은 지금까지 들은 말로 끝내기('다 말했어요'). */
+export function listenOnce(opts: { onInterim?: (t: string) => void; signal?: AbortSignal; done?: AbortSignal } = {}): Promise<string> {
   const Ctor = recognitionCtor();
   if (!Ctor) return Promise.reject(new Error("unsupported"));
   return new Promise((resolve, reject) => {
     const r = new Ctor();
     r.lang = "ko-KR"; r.interimResults = true; r.continuous = false; r.maxAlternatives = 1;
-    let final = "";
+    let final = "", partial = "";
     r.onresult = (e) => {
       let interim = "";
+      final = ""; // results에는 처음부터 지금까지가 모두 들어 있어요. 이어 붙이면 같은 말이 두 번 들어가요
       for (let i = 0; i < e.results.length; i++) { const res = e.results[i]; if (res.isFinal) final += res[0].transcript; else interim += res[0].transcript; }
-      if (interim) opts.onInterim?.(interim);
+      partial = interim;
+      if (final || interim) opts.onInterim?.(final + interim);
     };
     r.onerror = (e) => { if (e.error === "no-speech" || e.error === "aborted") resolve(""); else reject(new Error(e.error)); };
-    r.onend = () => resolve(final.trim());
+    r.onend = () => resolve(opts.signal?.aborted ? "" : (final + partial).trim());
     opts.signal?.addEventListener("abort", () => r.abort(), { once: true });
+    // 멈추라고 했는데 브라우저가 끝을 알려 주지 않으면 들은 데까지로 마쳐요
+    opts.done?.addEventListener("abort", () => { r.stop(); setTimeout(() => resolve((final + partial).trim()), 3000); }, { once: true });
     r.start();
   });
 }

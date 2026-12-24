@@ -6,8 +6,8 @@
 // - ReadableStream을 못 쓰는 환경이면 호출자가 기존 /api/agent/chat(비스트리밍)으로 내려간다.
 
 export type StreamStartEvent = { event: "start"; stream_id: string; provider: string; tts: boolean; max_chunks?: number; channel?: string };
-export type StreamTextEvent = { event: "text"; index: number; text: string; final?: boolean };
-export type StreamAudioEvent = { event: "audio"; index: number; content_type: string; provider: string; audio_base64: string; duration_s?: number };
+export type StreamTextEvent = { event: "text"; index: number; text: string; final?: boolean; emotion?: string; spoken?: string };
+export type StreamAudioEvent = { event: "audio"; index: number; content_type: string; provider: string; audio_base64: string; duration_s?: number; emotion?: string; filler?: boolean; spoken?: string };
 export type StreamDoneEvent = { event: "done"; stream_id?: string; reply: string; intent?: string; channel?: string; provider?: string;
   tool_calls?: unknown[]; data?: Record<string, unknown>; goals?: unknown[]; briefing?: unknown;
   pending_confirmation?: { confirmation_id?: string; [k: string]: unknown } | null; blocked?: { reason?: string; detail?: string } | null;
@@ -48,7 +48,9 @@ export function parseSseBuffer(buffer: string): { events: StreamEvent[]; rest: s
   return { events, rest };
 }
 
-export type PlaybackHandle = { promise: Promise<void>; stop: () => void };
+/** started는 실제로 소리가 나기 시작한 때(알 수 있을 때만). */
+export type PlaybackHandle = { promise: Promise<void>; stop: () => void; started?: Promise<void> };
+type QueueHooks = { onStart?: (index: number) => void; onPlayed?: (index: number) => void; onFailed?: (index: number, error: unknown) => void; onIdle?: () => void };
 export type PlaybackFn = (src: string) => PlaybackHandle;
 
 /** 문장별 오디오 청크 재생 큐. 순서 유지 · 중복 재생 방지 · 중단 시 남은 청크 폐기. */
@@ -63,8 +65,8 @@ export class AudioChunkQueue {
   played: number[] = [];
   discarded: number[] = [];
   private play: PlaybackFn;
-  private hooks: { onPlayed?: (index: number) => void; onIdle?: () => void };
-  constructor(play: PlaybackFn, hooks: { onPlayed?: (index: number) => void; onIdle?: () => void } = {}) {
+  private hooks: QueueHooks;
+  constructor(play: PlaybackFn, hooks: QueueHooks = {}) {
     this.play = play; this.hooks = hooks;
   }
 
@@ -97,9 +99,13 @@ export class AudioChunkQueue {
         const item = this.pending.shift()!;
         const handle = this.play(item.src);
         this.current = { index: item.index, handle };
-        try { await handle.promise; } catch { /* 재생 실패한 청크는 건너뛴다 */ }
+        const live = () => this.current?.handle === handle;
+        if (handle.started) handle.started.then(() => { if (live()) this.hooks.onStart?.(item.index); }, () => {});
+        else this.hooks.onStart?.(item.index);
+        let failed = false;
+        try { await handle.promise; } catch (e) { failed = true; if (live()) this.hooks.onFailed?.(item.index, e); } // 재생 실패한 청크는 건너뛴다
         if (this.current && this.current.handle === handle) this.current = null;
-        if (gen !== this.generation || this.discardedSet.has(item.index)) continue;
+        if (gen !== this.generation || this.discardedSet.has(item.index) || failed) continue;
         this.played.push(item.index); this.playedSet.add(item.index);
         this.hooks.onPlayed?.(item.index);
       }
@@ -249,19 +255,4 @@ export async function cancelVoiceStream(baseUrl: string, streamId: string | null
     });
     return res.ok;
   } catch { return false; }
-}
-
-/** 브라우저 Audio로 청크 하나 재생. stop()은 즉시 멈추고 promise를 resolve한다. */
-export function browserPlayback(src: string): PlaybackHandle {
-  const a = new Audio(src);
-  let stopFn: () => void = () => {};
-  const promise = new Promise<void>((resolve) => {
-    let settled = false;
-    const finish = () => { if (!settled) { settled = true; resolve(); } };
-    a.onended = finish;
-    a.onerror = finish;
-    stopFn = () => { try { a.pause(); a.currentTime = 0; } catch { /* ignore */ } finish(); };
-    void a.play().catch(finish);
-  });
-  return { promise, stop: stopFn };
 }

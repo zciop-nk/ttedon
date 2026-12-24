@@ -1,0 +1,12 @@
+.avatar { position: relative; display: block; flex: none; transform: translateY(var(--lift, 0)); }
+.avatar img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+.avatar img[data-open] { visibility: hidden; }
+.avatar[data-mouth="0"] img[data-open="0"],
+.avatar[data-mouth="1"] img[data-open="1"],
+.avatar[data-mouth="2"] img[data-open="2"] { visibility: visible; }
+/* 상태가 바뀐 순간에만 한 번 움직인다. 계속 도는 동작은 쓰지 않는다 */
+.avatar[data-state="interrupted"] { animation: startle .22s ease-out; }
+.avatar[data-state="success"], .avatar[data-state="welcome"] { animation: hop .36s ease-out; }
+@keyframes startle { 40% { transform: scale(1.06) rotate(-3deg); } }
+@keyframes hop { 45% { transform: translateY(-6px); } }
+@media (prefers-reduced-motion: reduce) { .avatar { animation: none !important; transform: none; } }

@@ -179,3 +179,15 @@ test("cancelVoiceStream posts cancel and tolerates failure", async () => {
   assert.equal(await cancelVoiceStream("http://api", "st-1", async () => { throw new Error("down"); }), false);
   assert.equal(streamSupported(), true);
 });
+
+test("재생이 시작된 때를 알리고, 막힌 소리는 재생한 것으로 세지 않는다", async () => {
+  const log: string[] = [];
+  const q = new AudioChunkQueue((src) => {
+    const bad = src === "bad";
+    return { promise: bad ? Promise.reject(new Error("blocked")) : new Promise<void>((r) => setTimeout(r, 5)), started: bad ? Promise.reject(new Error("blocked")) : Promise.resolve(), stop: () => {} };
+  }, { onStart: (i) => log.push(`start${i}`), onFailed: (i) => log.push(`fail${i}`), onPlayed: (i) => log.push(`played${i}`) });
+  q.enqueue(-1, "ok"); q.enqueue(0, "bad"); q.enqueue(1, "ok");
+  await new Promise((r) => setTimeout(r, 60));
+  assert.deepEqual(log, ["start-1", "played-1", "fail0", "start1", "played1"]);
+  assert.deepEqual(q.playedIndices, [-1, 1]);
+});

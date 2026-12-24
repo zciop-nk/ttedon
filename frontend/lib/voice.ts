@@ -53,6 +53,17 @@ export function sttErrorMessage(e: unknown): string {
   return "음성 인식 서버에 닿지 못했어요. 글로 입력해 주세요.";
 }
 
+/** 브라우저 음성 인식(SpeechRecognition) 오류 코드를 사람 말로. */
+export function recognitionErrorMessage(code: string): string {
+  if (code === "not-allowed" || code === "service-not-allowed") return "마이크 권한이 꺼져 있어요. 주소창 옆 자물쇠에서 마이크를 허용한 뒤 다시 눌러 주세요.";
+  if (code === "audio-capture") return "마이크를 찾지 못했어요. 마이크를 연결하고 다시 눌러 주세요.";
+  if (code === "network") return "이 브라우저의 음성 인식에 연결하지 못했어요. 다시 누르거나 글로 적어 주세요.";
+  return "음성 인식이 멈췄어요. 다시 누르거나 글로 적어 주세요.";
+}
+export const NO_EARS = "이 브라우저는 말을 알아듣지 못해요. 크롬으로 열거나 글로 적어 주세요.";
+export const BROWSER_EARS = "듣고 있어요. 음성이 브라우저 회사 서버를 거칠 수 있어요.";
+export const SWITCH_EARS = "서버 음성 인식을 쓸 수 없어요. 한 번 더 누르면 이 브라우저의 음성 인식으로 들을게요.";
+
 export type Transcription = { transcript: string; provider: string; warning?: string | null };
 /** 인식 결과 판정. 실제 서버(openai)가 글자를 준 경우만 real. stub·대체·빈 결과는 입력칸에 넣지 않는다. */
 export type TranscriptOutcome =
