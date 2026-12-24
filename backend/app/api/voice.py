@@ -30,12 +30,12 @@ from app.schemas import (
     VoiceTranscription,
 )
 from app.usage.service_budget import ServiceBudgetExceeded, record_user_usage
-from app.voice import assistant, audio, briefing, streaming, vad
+from app.voice import assistant, audio, briefing, characters, streaming, vad
 from app.voice import preferences as prefs
 from app.voice import registration as voice_reg
 from app.voice.capabilities import voice_capabilities
 from app.voice.errors import retry_after_from_window, voice_error
-from app.voice.provider import make_voice_provider
+from app.voice.provider import make_voice_provider, speak
 
 from .deps import Store
 
@@ -57,14 +57,18 @@ def _is_production(settings: Any) -> bool:
     )
 
 
-def _not_configured(provider: Any, settings: Any) -> JSONResponse | None:
+def _not_configured(
+    provider: Any, settings: Any, need: tuple[str, ...] = ("tts",)
+) -> JSONResponse | None:
     """운영에서 stub(키 없음)으로 답하지 않는다. 로컬·테스트는 stub 허용.
 
     local(오픈소스)인데 패키지가 없으면 어디서든 503 — 가짜 전사·무음으로 답하지 않는다."""
-    if getattr(provider, "name", "") == "local":
+    if getattr(provider, "name", "") in ("local", "supertonic", "pocket"):
         ready = provider.available()
-        if not all(ready.values()):
-            missing = [k for k, ok in ready.items() if not ok]
+        # 캐릭터 목소리는 말하기만 해도 쓸 수 있다. 듣기(STT)가 없으면 그 요청만 503
+        wanted = tuple(ready) if provider.name == "local" else need
+        missing = [k for k in wanted if not ready.get(k)]
+        if missing:
             return voice_error(
                 "voice_local_unavailable",
                 "로컬 음성 모델이 설치되지 않았어요. 브라우저 음성이나 글로 이용해 주세요",
@@ -140,7 +144,7 @@ def transcribe(request: Request, store: Store, file: Annotated[UploadFile, File(
     except audio.AudioRejected as e:
         return voice_error(e.code, e.detail, status_code=e.status, stage="upload")
     provider = _provider(request)
-    blocked = _not_configured(provider, settings)
+    blocked = _not_configured(provider, settings, ("stt",))
     if blocked is not None:
         return blocked
     # stt 앞 VAD 게이트: 무음이면 조용히 no_speech (stt 호출·음성 한도 차감 없음)
@@ -236,7 +240,13 @@ def voice_briefing(request: Request, store: Store, body: VoiceBriefingRequest | 
         if blocked is not None:
             return blocked
         try:
-            speech = provider.synthesize(script, voice=voice_id, instructions=instructions)
+            speech = speak(
+                provider,
+                script,
+                voice=voice_id,
+                instructions=instructions,
+                emotion=characters.emotion_for(script, base=characters.from_style(body.style)),
+            )
         except ServiceBudgetExceeded:
             raise
         except Exception:  # noqa: BLE001 — VoiceProviderError 포함
@@ -370,8 +380,12 @@ def voice_preview(body: VoicePreviewIn, request: Request, store: Store):
     if blocked is not None:
         return blocked
     try:
-        speech = provider.synthesize(
-            prefs.PREVIEW_SCRIPT, voice=voice_id, instructions=instructions
+        speech = speak(
+            provider,
+            prefs.PREVIEW_SCRIPT,
+            voice=voice_id,
+            instructions=instructions,
+            emotion=characters.from_style(body.style) or "welcome",
         )
     except ServiceBudgetExceeded:
         raise
@@ -584,7 +598,7 @@ def agent_chat_stream(body: ChatStreamIn, request: Request, store: Store):
     """
     settings = get_settings()
     provider = _provider(request)
-    if getattr(provider, "name", "") in ("openai", "local", "remote"):
+    if getattr(provider, "name", "") in streaming.SERVER_AUDIO:
         blocked = _not_configured(provider, settings) or _take_voice_budget(store, settings, now())
         if blocked is not None:
             return blocked

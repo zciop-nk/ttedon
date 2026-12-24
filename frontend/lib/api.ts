@@ -301,7 +301,9 @@ export type VoicePreview = { voice: string; script: string; provider: string; au
 export type VoiceRegistrationConsent = { given: boolean; version: string; agreed_at: string; purpose: string; scope: string; withdrawable: boolean; notice: string; notice_sha256: string };
 export type VoiceRegistrationSample = { filename: string; content_type: string; format: string; size_bytes: number; duration_s: number; sha256: string; stored: boolean; note: string };
 export type VoiceRegistration = { registration_id: string; status: string; created_at: string; updated_at: string; consent: VoiceRegistrationConsent; sample: VoiceRegistrationSample; validation: { format: string; accepted: boolean; warnings: string[] }; external_processing: { model: string | null; invoked: boolean; reason: string; note: string }; synthesis_ready: boolean; note: string };
-export type VoiceRegistrationList = { registrations: VoiceRegistration[]; consent_notice: string; consent_version: string; consent_notice_sha256: string; external_pending: boolean; status_note: string; max_registrations: number; accepted_formats: string[] }; 
+export type VoiceRegistrationList = { registrations: VoiceRegistration[]; consent_notice: string; consent_version: string; consent_notice_sha256: string; external_pending: boolean; status_note: string; max_registrations: number; accepted_formats: string[] };
+/** 서버가 지금 실제로 할 수 있는 음성. 화면은 이걸 보고 어떤 목소리로 말하는지 그대로 알린다. */
+export type VoiceCapabilities = { provider: { name: string; available: boolean; server_audio?: boolean }; server_stt: boolean };
 export type ProactiveVoice = { item: { notification_id: string; script: string; style: string; expression: string; privacy: "summary" | "full"; voice: string } | null; reason: string | null };
 export type Me = { authenticated: boolean; user: { email: string | null; name: string | null; provider: string } | null };
 export type ConnectorStatus = { connectors: { provider: string; connected: boolean; scopes: string[]; connected_at: string | null; needs_reauth: boolean; reauth_reason?: string | null; capabilities: string[] }[]; oauth_mode: string; mcp_servers: number };
@@ -356,6 +358,7 @@ export const wave = {
   // 음성 3·4단계: 목소리·능동 음성 설정 (목록에 있는 값만 서버가 받아요)
   voicePrefs: (signal?: AbortSignal) => request<VoicePrefs>("/api/voice/preferences", { signal }),
   saveVoicePrefs: (patch: VoicePrefsPatch, expected_version: number) => request<VoicePrefs>("/api/voice/preferences", send("PATCH", { ...patch, expected_version })),
+  voiceCapabilities: (signal?: AbortSignal) => request<VoiceCapabilities>("/api/voice/capabilities", { signal }),
   voicePreview: (voice: string) => request<VoicePreview>("/api/voice/preview", send("POST", { voice })),
   // 음성 등록(F11-05): 신청·동의·샘플 메타 검증·철회/삭제. 실제 복제 모델은 부르지 않아요.
   voiceRegistrations: (signal?: AbortSignal) => request<VoiceRegistrationList>("/api/voice/registrations", { signal }),

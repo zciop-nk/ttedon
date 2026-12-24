@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { ApiError } from "./api.ts";
-import { clock, formatFromMime, micErrorMessage, pickRecordingFormat, recordingBlocker, speechOutcome, sttErrorMessage, transcriptOutcome } from "./voice.ts";
+import { clock, formatFromMime, micErrorMessage, pickRecordingFormat, recognitionErrorMessage, recordingBlocker, speechOutcome, sttErrorMessage, transcriptOutcome } from "./voice.ts";
 
 test("stub or fallback transcripts are never treated as recognised speech", () => {
   assert.deepEqual(transcriptOutcome({ transcript: "안녕하세요", provider: "stub" }), { kind: "no_key" });
@@ -59,4 +59,11 @@ test("encodeWavPcm16 writes a mono 16bit RIFF/WAVE header and clips samples", as
   assert.equal(dv.getInt16(48, true), Math.round(-0.5 * 0x8000));
   assert.equal(dv.getInt16(50, true), 0x7fff); // clipped +2
   assert.equal(dv.getInt16(52, true), -0x8000); // clipped -2
+});
+
+test("browser recognition errors tell the user what to do next", () => {
+  assert.match(recognitionErrorMessage("not-allowed"), /권한/);
+  assert.match(recognitionErrorMessage("audio-capture"), /마이크를 찾지/);
+  assert.match(recognitionErrorMessage("network"), /다시 누르거나 글로/);
+  assert.match(recognitionErrorMessage(""), /다시 누르거나 글로/);
 });

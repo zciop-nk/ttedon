@@ -28,16 +28,23 @@ from datetime import datetime
 from typing import Any
 
 from app.approval.store import now as kst_now
-from app.voice import assistant
+from app.voice import assistant, characters
 from app.voice import preferences as prefs
 from app.voice.errors import retry_after_from_window
 from app.voice.privacy import filter_for_speech
+from app.voice.provider import speak
+from app.voice.spoken import to_spoken
 
 MAX_STREAM_CHUNKS = 6
 MAX_STREAM_CHARS = 600
 STREAM_TTL_S = 600
 MAX_JOBS = 64
 SENTENCE_MAX_CHARS = 140
+SHORT_CHARS = 8  # 이보다 짧은 문장은 옆 문장에 붙여 읽는다
+FIRST_CHUNK_CHARS = 40  # 첫 소리를 빨리 내려고 첫 문장이 길면 쉼표에서 한 번 더 나눈다
+SERVER_AUDIO = ("openai", "local", "remote", "supertonic", "pocket")
+FILLER_AFTER_S = 0.9  # 답이 이보다 늦으면 '확인해 볼게'를 먼저 말한다
+FILLERS = ("잠깐만, 확인해 볼게.", "응, 지금 찾아볼게.", "잠깐, 같이 살펴보자.")
 
 _SENTENCE_END = re.compile(r"(?<=[.!?。！？])(?!\d)\s*")
 
@@ -72,6 +79,31 @@ def split_sentences(
         chunks = [*head, " ".join(chunks[max_chunks - 1 :])[:max_chars]]
         truncated = True
     return [c for c in chunks if c], truncated
+
+
+def join_short(chunks: list[str], limit: int = SHORT_CHARS) -> list[str]:
+    """짧은 말("잠깐!", "안녕!")은 뒤 문장과 한 번에 읽는다. 따로 만들어 이으면 뚝뚝 끊겨 들린다."""
+    out: list[str] = []
+    for chunk in chunks:
+        if out and len(out[-1]) < limit and len(out[-1]) + len(chunk) < SENTENCE_MAX_CHARS:
+            out[-1] = f"{out[-1]} {chunk}"
+        else:
+            out.append(chunk)
+    if len(out) > 1 and len(out[-1]) < limit:
+        tail = out.pop()
+        out[-1] = f"{out[-1]} {tail}"
+    return out
+
+
+def front_load(chunks: list[str], limit: int = FIRST_CHUNK_CHARS) -> list[str]:
+    """첫 문장이 길면 쉼표 뒤에서 나눈다. 쉼표가 없으면 어색해지므로 그대로 둔다."""
+    if not chunks or len(chunks[0]) <= limit:
+        return chunks
+    first = chunks[0]
+    cut = first.rfind(", ", 8, limit)
+    if cut < 0:
+        return chunks
+    return [first[: cut + 1], first[cut + 2 :], *chunks[1:]]
 
 
 @dataclass
@@ -267,6 +299,36 @@ def _run(
         hub.finish(job)
 
 
+def _filler(
+    hub: StreamHub, job: StreamJob, provider: Any, voice: str | None, answered: threading.Event
+) -> None:
+    """답이 늦을 때만 짧은 말을 먼저 들려준다. 답이 먼저 오면 아무 말도 하지 않는다."""
+    if answered.wait(FILLER_AFTER_S):
+        return
+    line = FILLERS[int(job.stream_id[-2:], 16) % len(FILLERS)]
+    try:
+        speech = speak(provider, line, voice=voice, instructions=None, emotion="progress")
+    except Exception:  # noqa: BLE001 — 덤으로 하는 말이라 실패해도 답은 그대로 간다
+        return
+    with job.cond:
+        if job.cancelled or job.done or answered.is_set():
+            return
+        job.events.append(
+            {
+                "event": "audio",
+                "index": -1,
+                "filler": True,
+                "spoken": to_spoken(line),
+                "emotion": "progress",
+                "content_type": speech.content_type,
+                "provider": speech.provider,
+                "duration_s": speech.duration_s,
+                "audio_base64": base64.b64encode(speech.audio).decode("ascii"),
+            }
+        )
+        job.cond.notify_all()
+
+
 def _run_inner(
     hub: StreamHub,
     job: StreamJob,
@@ -279,7 +341,8 @@ def _run_inner(
     pass_id: str | None,
 ) -> None:
     provider_name = getattr(provider, "name", "stub")
-    server_audio = provider_name in ("openai", "local", "remote")
+    server_audio = provider_name in SERVER_AUDIO
+    expressive = server_audio and bool(getattr(provider, "supports_emotion", False))
     hub.publish(
         job,
         {
@@ -292,10 +355,19 @@ def _run_inner(
             "max_chunks": MAX_STREAM_CHUNKS,
         },
     )
+    answered = threading.Event()
+    if expressive and channel == "voice":
+        voice_now = prefs.current(store, settings)[1].get("voice")
+        threading.Thread(
+            target=_filler, args=(hub, job, provider, voice_now, answered), daemon=True
+        ).start()
     try:
-        resp = assistant.run_chat(
-            store, message, channel=channel, pass_id=pass_id, settings=settings
-        )
+        try:
+            resp = assistant.run_chat(
+                store, message, channel=channel, pass_id=pass_id, settings=settings
+            )
+        finally:
+            answered.set()
     except assistant.ChatBudgetExceeded as e:
         hub.publish(
             job,
@@ -326,6 +398,9 @@ def _run_inner(
     if len(reply) > MAX_STREAM_CHARS:
         reply = reply[:MAX_STREAM_CHARS].rstrip() + "…"
     chunks, truncated = split_sentences(reply)
+    if expressive:
+        chunks = front_load(join_short(chunks))
+    guarded = bool(resp.get("pending_confirmation") or resp.get("blocked"))
 
     voice_id = None
     instructions = None
@@ -344,14 +419,25 @@ def _run_inner(
             cancelled = job.cancelled
         if cancelled:
             break
+        emotion = characters.emotion_for(chunk, context=f"{message} {reply}", guarded=guarded)
         hub.publish(
             job,
-            {"event": "text", "index": idx, "text": chunk, "final": idx == len(chunks) - 1},
+            {
+                "event": "text",
+                "index": idx,
+                "text": chunk,
+                "final": idx == len(chunks) - 1,
+                "emotion": emotion,
+                # 화면이 자기 목소리를 걸러 낼 때 쓴다(글은 12회, 소리는 열두 번)
+                **({"spoken": to_spoken(chunk)} if expressive else {}),
+            },
         )
         if not server_audio:
             continue
         try:
-            speech = provider.synthesize(chunk, voice=voice_id, instructions=instructions)
+            speech = speak(
+                provider, chunk, voice=voice_id, instructions=instructions, emotion=emotion
+            )
             data = speech.audio
             if not data:
                 raise ValueError("empty audio")
@@ -369,6 +455,7 @@ def _run_inner(
                 "index": idx,
                 "content_type": speech.content_type,
                 "provider": speech.provider,
+                "emotion": emotion,
                 "duration_s": getattr(speech, "duration_s", 0.0),
                 "audio_base64": base64.b64encode(data).decode("ascii"),
             },

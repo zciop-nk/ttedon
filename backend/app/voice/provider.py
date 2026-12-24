@@ -258,6 +258,15 @@ class OpenAIVoiceProvider(STTProvider, TTSProvider):
         )
 
 
+def speak(
+    provider: Any, text: str, *, voice: str | None, instructions: str | None, emotion: str | None
+) -> SpeechResult:
+    """합성 한 곳. 감정을 아는 엔진에만 emotion을 넘긴다(다른 provider 계약은 그대로)."""
+    if getattr(provider, "supports_emotion", False):
+        return provider.synthesize(text, voice=voice, instructions=instructions, emotion=emotion)
+    return provider.synthesize(text, voice=voice, instructions=instructions)
+
+
 def _make_local(settings: Any) -> STTProvider & TTSProvider:
     from .local_provider import LocalVoiceProvider
 
@@ -280,6 +289,19 @@ def _voice_server_configured(settings: Any) -> bool:
     return bool(str(getattr(settings, "voice_server_url", "") or "").strip())
 
 
+def _character_ready(settings: Any) -> bool:
+    """캐릭터 목소리 모델 폴더가 갖춰졌는지 (내려받기는 하지 않는다)."""
+    from .character_provider import ready
+
+    return ready(getattr(settings, "voice_character_model_dir", ""))
+
+
+def _make_character(settings: Any):
+    from .character_provider import make_character_provider
+
+    return make_character_provider(settings)
+
+
 def _make_remote(settings: Any, *, chain: bool):
     """독립 음성 서버 Provider. ``chain=True``면 remote → local(설치됨) → stub.
 
@@ -298,6 +320,9 @@ def _make_remote(settings: Any, *, chain: bool):
     if not chain:
         return primary
     providers: list[tuple[str, Any]] = [("remote", primary)]
+    if _character_ready(settings):
+        character = _make_character(settings)
+        providers.append((character.name, character))
     if _local_available():
         providers.append(("local", _make_local(settings)))
     providers.append(("stub", StubVoiceProvider()))
@@ -313,6 +338,8 @@ def make_voice_provider(settings: Any) -> STTProvider & TTSProvider:
       OpenAI 키가 있어도 ``VOICE_ALLOW_PAID_FALLBACK=true``가 아니면
       유료 OpenAI를 자동 선택하지 않는다(기본 false → stub, 운영 API는 503 voice_not_configured).
       학교(학원) 키처럼 음성 모델이 404인 키여도, 로컬 패키지가 있으면 무료 로컬을 먼저 쓴다.
+      그 앞에 캐릭터 모델 폴더(VOICE_CHARACTER_MODEL_DIR)가 갖춰져 있으면 캐릭터 목소리를 쓴다.
+    - ``supertonic``: 캐릭터 목소리 4종(CPU·무료). 모델이 없으면 503 voice_local_unavailable
     - ``local``: 오픈소스 로컬만(패키지가 없으면 503 voice_local_unavailable → 화면은 브라우저 음성)
     - ``remote``: 독립 음성 서버만(URL이 없으면 stub; 운영에서는 503 voice_not_configured).
       실패하면 VoiceProviderError → 502 → 화면은 브라우저 TTS → 글.
@@ -330,6 +357,8 @@ def make_voice_provider(settings: Any) -> STTProvider & TTSProvider:
         return _make_remote(settings, chain=False)
     if choice == "auto" and _voice_server_configured(settings):
         return _make_remote(settings, chain=True)
+    if choice == "supertonic" or (choice == "auto" and _character_ready(settings)):
+        return _make_character(settings)
     if choice == "auto" and _local_available():
         return _make_local(settings)
     key = getattr(settings, "openai_api_key", "") or ""
