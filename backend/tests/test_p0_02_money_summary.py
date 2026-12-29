@@ -1,5 +1,5 @@
 import json
-from datetime import date
+from datetime import date, timedelta
 from types import SimpleNamespace
 from unittest.mock import Mock
 
@@ -113,3 +113,32 @@ def test_refund_summary_excludes_ambiguous_and_superseded(monkeypatch):
     assert body["refund_recorded_received"] == 600
     assert body["refund_unknown_remaining_count"] == 1
     assert body["refund_ambiguous_pass_count"] == 1
+
+
+def test_expiring_value_includes_today_and_day_30_only(monkeypatch):
+    store = InMemoryStore()
+    today = personal.now().astimezone(personal.KST).date()
+    dates = [
+        today - timedelta(days=1),
+        today,
+        today + timedelta(days=30),
+        today + timedelta(days=31),
+        None,
+    ]
+    entries = [
+        SimpleNamespace(
+            is_settled=lambda: False,
+            payment=SimpleNamespace(installment=None),
+            contract=SimpleNamespace(expires_on=expiry),
+        )
+        for expiry in dates
+    ]
+    monkeypatch.setattr(store, "list_passes", lambda: entries)
+    monkeypatch.setattr(
+        personal, "summarize", lambda _: SimpleNamespace(unused_value=1000)
+    )
+    body = json.loads(personal.money_summary(store).body)
+    assert body["unused_pass_value"] == 5000
+    assert body["expired_unused_value"] == 1000
+    assert body["expiring_within_30_days_value"] == 2000
+    assert body["expiry_unknown_value"] == 1000
