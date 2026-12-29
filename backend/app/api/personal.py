@@ -75,6 +75,7 @@ def money_summary(store: Store):
         "unused_pass_value": 0,
         "expired_unused_value": 0,
         "expiry_unknown_value": 0,
+        "expiring_within_30_days_value": 0,
         "remaining_installment_principal": 0,
         "unknown_pass_values": 0,
         "unknown_installment_values": 0,
@@ -98,6 +99,8 @@ def money_summary(store: Store):
                     result["expiry_unknown_value"] += money.unused_value
                 elif expiry < today:
                     result["expired_unused_value"] += money.unused_value
+                elif (expiry - today).days <= 30:
+                    result["expiring_within_30_days_value"] += money.unused_value
             if entry.payment.installment is not None:
                 if money.remaining_installment_principal is None:
                     result["unknown_installment_values"] += 1
