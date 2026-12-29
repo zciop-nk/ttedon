@@ -47,8 +47,7 @@ def test_graph_excludes_stale_cases_and_flags_ambiguity(monkeypatch):
     entry = Row(pass_id="a", is_settled=lambda: True)
     monkeypatch.setattr(store, "list_passes", lambda: [entry])
     checks = [
-        Row(pass_id="a", case_id=k, status=RefundCheckStatus.RECEIVED)
-        for k in ("z", "old", "a")
+        Row(pass_id="a", case_id=k, status=RefundCheckStatus.RECEIVED) for k in ("z", "old", "a")
     ]
     checks.append(Row(pass_id="a", case_id="void", status=RefundCheckStatus.SUPERSEDED))
     monkeypatch.setattr(personal, "list_checks", lambda _: checks)
