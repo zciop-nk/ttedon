@@ -130,13 +130,46 @@ def test_expiring_value_includes_today_and_day_30_only(monkeypatch):
             is_settled=lambda: False,
             payment=SimpleNamespace(installment=None),
             contract=SimpleNamespace(expires_on=expiry),
+            pass_id=str(expiry),
         )
         for expiry in dates
     ]
     monkeypatch.setattr(store, "list_passes", lambda: entries)
     monkeypatch.setattr(personal, "summarize", lambda _: SimpleNamespace(unused_value=1000))
+    monkeypatch.setattr(personal.prevention, "predict_pace", lambda *args: {})
     body = json.loads(personal.money_summary(store).body)
+    assert body["projection_unknown_count"] == 3
     assert body["unused_pass_value"] == 5000
     assert body["expired_unused_value"] == 1000
     assert body["expiring_within_30_days_value"] == 2000
     assert body["expiry_unknown_value"] == 1000
+
+
+def test_projection_caps_value_and_skips_paused_pass(monkeypatch):
+    store = InMemoryStore()
+    today = personal.now().astimezone(personal.KST).date()
+    entries = [
+        SimpleNamespace(
+            pass_id=key,
+            is_settled=lambda: False,
+            payment=SimpleNamespace(installment=None),
+            contract=SimpleNamespace(expires_on=today),
+        )
+        for key in ("active", "paused", "scheduled")
+    ]
+    monkeypatch.setattr(store, "list_passes", lambda: entries)
+    monkeypatch.setattr(personal, "summarize", lambda _: SimpleNamespace(unused_value=1000))
+    monkeypatch.setattr(
+        personal.pauses,
+        "pause_state",
+        lambda _, key, **kw: {
+            "paused": key == "paused",
+            "scheduled": [1] if key == "scheduled" else [],
+        },
+    )
+    predict = Mock(return_value={"projected_unused_value": 2000})
+    monkeypatch.setattr(personal.prevention, "predict_pace", predict)
+    body = json.loads(personal.money_summary(store).body)
+    assert body["projected_unused_value"] == 1000
+    assert body["projection_unknown_count"] == 2
+    assert predict.call_count == 1
