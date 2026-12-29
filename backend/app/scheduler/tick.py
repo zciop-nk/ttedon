@@ -389,6 +389,18 @@ def tick_store(
     }
 
 
+def _retry_pending(state, current: datetime) -> bool:
+    """손상된 이전 상태가 정상 작업을 영구 차단하지 않게 한다."""
+    raw = state.get("retry_after") if isinstance(state, dict) else None
+    if not isinstance(raw, str):
+        return False
+    try:
+        due = datetime.fromisoformat(raw)
+    except ValueError:
+        return False
+    return due.tzinfo is not None and current < due
+
+
 def run_tick(
     registry,
     *,
@@ -428,20 +440,22 @@ def run_tick(
             if replay_id is None and session_ids is None:
                 with store.lock:
                     previous = store.get_doc("scheduler_state", "execution")
-                retry_after = previous[1].get("retry_after") if previous else None
-                if retry_after and now() < datetime.fromisoformat(retry_after):
+                if previous and _retry_pending(previous[1], now()):
                     details.append({"session_id": sid, "retry_deferred": True})
                     continue
             rep = tick_store(store, as_of=as_of, replay_id=replay_id, now=now, billing=billing)
         except Exception as e:  # 한 세션의 오류가 다른 사용자 tick을 막지 않는다
-            # 게스트 세션 ID는 쿠키 값이라 로그에는 앞부분만 남긴다
-            log.exception("tick 실패: %s…", sid[:6])
+            # 예외 메시지와 세션 쿠키는 기록하지 않는다
+            log.error("tick 실패: %s", type(e).__name__)
             rep = {"error": type(e).__name__}
         if replay_id is None:
             try:
                 with store.lock:
                     previous = store.get_doc("scheduler_state", "execution")
-                    count = int(previous[1].get("consecutive_failures", 0)) if previous else 0
+                    state = previous[1] if previous else {}
+                    count = state.get("consecutive_failures") if isinstance(state, dict) else 0
+                    if not isinstance(count, int) or isinstance(count, bool) or count < 0:
+                        count = 0
                     failed = "error" in rep
                     store.put_doc(
                         "scheduler_state",

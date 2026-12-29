@@ -62,3 +62,47 @@ def test_automatic_retry_waits_until_persisted_deadline(monkeypatch):
     tick.run_tick(registry, as_of=due, now=lambda: due)
     assert run.call_count == 2
     assert store.get_doc("scheduler_state", "execution")[1]["retry_after"] is None
+
+
+def test_corrupt_retry_state_recovers_without_logging_private_data(monkeypatch, caplog):
+    store = InMemoryStore()
+    registry = SimpleNamespace(list_stores=lambda: [("SECRET", store)])
+    at = datetime(2026, 12, 29, tzinfo=UTC)
+    run = Mock(side_effect=[RuntimeError("PRIVATE"), {}, {}])
+    monkeypatch.setattr(tick, "tick_store", run)
+    for raw in ("invalid", "2026-12-30T00:00:00", 123):
+        state = {"retry_after": raw, "consecutive_failures": "invalid"}
+        store.put_doc("scheduler_state", "execution", state)
+        tick.run_tick(registry, as_of=at, now=lambda: at)
+        saved = store.get_doc("scheduler_state", "execution")[1]
+        assert saved["consecutive_failures"] == (1 if raw == "invalid" else 0)
+    assert run.call_count == 3
+    assert "SECRET" not in caplog.text
+    assert "PRIVATE" not in caplog.text
+
+
+def test_simulated_72_hours_retry_cap_and_session_isolation(monkeypatch):
+    first, second = InMemoryStore(), InMemoryStore()
+    registry = SimpleNamespace(list_stores=lambda: [("first", first), ("second", second)])
+    start = datetime(2026, 12, 29, tzinfo=UTC)
+    attempts = []
+    healthy = []
+
+    def simulate(store, *, as_of, **kwargs):
+        if store is first:
+            attempts.append(as_of)
+            if as_of < start + timedelta(hours=71):
+                raise RuntimeError("offline")
+        else:
+            healthy.append(as_of)
+        return {}
+
+    monkeypatch.setattr(tick, "tick_store", simulate)
+    for minute in range(72 * 60 + 1):
+        at = start + timedelta(minutes=minute)
+        tick.run_tick(registry, as_of=at, now=lambda at=at: at)
+    assert len(healthy) == 4321
+    assert attempts[:8] == [start + timedelta(minutes=m) for m in (0, 1, 3, 7, 15, 31, 63, 123)]
+    assert attempts[8:77] == [start + timedelta(minutes=123 + 60 * i) for i in range(1, 70)]
+    assert attempts[-2:] == [at - timedelta(minutes=1), at]
+    assert first.get_doc("scheduler_state", "execution")[1]["consecutive_failures"] == 0
