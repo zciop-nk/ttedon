@@ -1196,6 +1196,4 @@ def get_work_window(payment_id: str, request: Request):
         )
     except BillingError as exc:
         return _fail(exc)
-    return JSONResponse(
-        work_window(ent, datetime.now(KST)), headers={"Cache-Control": "no-store"}
-    )
+    return JSONResponse(work_window(ent, datetime.now(KST)), headers={"Cache-Control": "no-store"})
