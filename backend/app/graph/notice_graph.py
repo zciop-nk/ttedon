@@ -533,9 +533,11 @@ async def order(st: State, config: RunnableConfig) -> State:
                 return _finish(d, st, Decision.SILENT, [NEWER[0]], NEWER[1], classification=cls)
             store.set_relevant_notice(pass_id, notice_id)
             superseded = _invalidate_pending(store, pass_id, notice_id)
-            if superseded is None and n.corrects_notice_id:
-                # 원본 사건이 저장되기 전에 정정이 먼저 처리돼도 접수 기록에서 대상을 찾는다
-                superseded = store.prior_notice_case_id(pass_id, n.corrects_notice_id, notice_id)
+            if n.corrects_notice_id:
+                # 명시적 정정의 카드 대상은 다른 대기 요청서가 아니라 원본 공지 사건이다.
+                target = store.prior_notice_case_id(pass_id, n.corrects_notice_id, notice_id)
+                if target is not None:
+                    superseded = target
     if uncertain:
         return _finish(
             d,
