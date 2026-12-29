@@ -14,8 +14,8 @@ from pydantic import BaseModel, ConfigDict
 from app.approval.store import VersionConflict
 from app.loans import service as loans
 from app.personal import service as personal
-from app.schemas.loan import FundedStatus, LoanRole, LoanStatus
 from app.schemas import Tone
+from app.schemas.loan import FundedStatus, LoanRole, LoanStatus
 
 from .deps import Store
 
