@@ -46,7 +46,7 @@
 
 /* ── 적는 칸 ── */
 .td .inp, .td .body .field > :is(input.inp, select.inp), .sj .sj-input, .v2-input, .v2-select,
-.sj .sj-dd > button, .td .td-dd .sj-dd > button { min-height: 52px; border: 0; box-shadow: inset 0 0 0 1.5px var(--ink); border-radius: 12px; background: var(--brand-soft); font-size: 16px; font-weight: 600; }
+.sj .sj-dd > button, .td .td-dd .sj-dd > button { min-height: 52px; border: 1.5px solid var(--ink); border-radius: 12px; background: var(--card); font-size: 16px; font-weight: 600; }
 .sj .sj-textarea, .td .sj-textarea, .td textarea.inp, .v2-textarea { min-height: 120px; padding: 13px 14px; border: 1.5px solid var(--ink); border-radius: 12px; background: var(--card); font-size: 16px; font-weight: 600; line-height: 1.6; }
 .td .btn-row > .field { align-self: end; }
 .td .composer .box { border: 1.5px solid var(--ink); border-radius: 12px; background: var(--card); }
@@ -65,3 +65,13 @@
 
 /* 작은 폰에서 제목이 빈 칸과 자리를 나눠 갖느라 잘리지 않게 */
 .td .appbar.left h1 { flex: 0 1 auto; }
+
+/* 선택 단추는 입력란과 구분하고 작은 보조 글자도 명암 대비를 확보한다. */
+html body .sj-dd > button:not(:disabled) {
+  border: 0 !important;
+  background-color: #f8fcf9 !important;
+  box-shadow: inset 0 0 0 1.5px var(--ink);
+}
+html body .sj-dd > button:not(:disabled):hover {
+  background-color: #f5fbf7 !important;
+}

@@ -34,7 +34,7 @@ try {
     await step(`${w} 키보드만으로 Tab 이동·포커스 표시`, async () => {
       await go("/"); const seen = []; let ring = true;
       for (let i = 0; i < 14; i++) { await page.keyboard.press("Tab"); seen.push((await active(page)).text);
-        const visibleFocus = await page.evaluate(() => { const e = document.activeElement; if (!e || e === document.body) return true; const ring = getComputedStyle(e.closest(".composer .box") ?? e); return (ring.outlineStyle !== "none" && parseFloat(ring.outlineWidth) >= 2) || ring.boxShadow !== "none"; });
+        const visibleFocus = await page.evaluate(() => { const e = document.activeElement; if (!e || e === document.body) return true; const ring = getComputedStyle(e.matches(".composer input") ? e.closest(".box") ?? e : e); return (ring.outlineStyle !== "none" && parseFloat(ring.outlineWidth) >= 2) || ring.boxShadow !== "none"; });
         if (!visibleFocus) { ring = false; console.error("Missing focus ring", w, await active(page)); }
       }
       check(`${w} 키보드만으로 Tab 이동·포커스 표시`, ring && new Set(seen).size > 7, seen.join(" > "));
