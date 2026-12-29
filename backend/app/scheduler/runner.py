@@ -90,6 +90,12 @@ class TickRunner:
                     billing=self.billing,
                 )
             out = {"executed": True, **report}
+            details = report.get("details", [])
+            out["failed_sessions"] = sum("error" in row for row in details)
+            out["deferred_sessions"] = sum(bool(row.get("retry_deferred")) for row in details)
+            out["state_write_failures"] = sum(
+                row.get("execution_state_saved") is False for row in details
+            )
             self.last_report = out
             self.consecutive_failures = 0
             self.last_failure_at = None
