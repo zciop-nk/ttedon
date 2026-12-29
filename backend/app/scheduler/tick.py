@@ -430,6 +430,29 @@ def run_tick(
             # 게스트 세션 ID는 쿠키 값이라 로그에는 앞부분만 남긴다
             log.exception("tick 실패: %s…", sid[:6])
             rep = {"error": type(e).__name__}
+        if replay_id is None:
+            try:
+                with store.lock:
+                    previous = store.get_doc("scheduler_state", "execution")
+                    count = int(previous[1].get("consecutive_failures", 0)) if previous else 0
+                    failed = "error" in rep
+                    store.put_doc(
+                        "scheduler_state",
+                        "execution",
+                        {
+                            "status": "failed" if failed else "succeeded",
+                            "consecutive_failures": count + 1 if failed else 0,
+                            "as_of": as_of.isoformat(),
+                            "recorded_at": now().isoformat(),
+                            "error_type": rep.get("error"),
+                        },
+                        expected_version=previous[0] if previous else 0,
+                    )
+            except Exception:
+                log.exception("스케줄러 실행 상태 기록 실패")
+                rep["execution_state_saved"] = False
+            else:
+                rep["execution_state_saved"] = True
         rep["session_id"] = sid
         details.append(rep)
         for key in totals:
