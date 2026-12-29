@@ -166,7 +166,12 @@ class Settings(BaseSettings):
     #             없으면 로컬(faster-whisper+MeloTTS 설치됨) → OpenAI 키 → stub
     # local: 로컬만 / openai: OpenAI 오디오 API / stub: 로컬·테스트용
     # remote: 독립 음성 서버만(VOICE_SERVER_URL 필요, 실패 시 502 → 화면은 브라우저 음성)
-    voice_provider: Literal["auto", "openai", "local", "remote", "stub"] = "auto"
+    voice_provider: Literal["auto", "openai", "local", "remote", "supertonic", "stub"] = "auto"
+    # 캐릭터 목소리 4종(CPU·무료). 모델 폴더가 비어 있으면 쓰지 않는다
+    # 만들기·받기: docs/voice/CHARACTER_VOICES.md
+    voice_character_model_dir: str = ""
+    voice_character_threads: int = Field(default=2, ge=1, le=16)
+    voice_character_steps: int = Field(default=8, ge=2, le=16)
     # 독립 음성 서버(voice_server/) 연결. 서버 간 비밀은 백엔드 환경변수에만 둔다(브라우저 모름)
     voice_server_url: str = ""
     voice_server_token: str = ""

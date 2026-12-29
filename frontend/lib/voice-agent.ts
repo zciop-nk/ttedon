@@ -3,14 +3,20 @@
 // - 연속 대화의 발화 감지(VAD)는 마이크 음량(RMS) 상태 기계 (V5-03)
 // - 연속 대화는 시간·턴 상한이 있고, 서버 한도(세션·서비스 전체)는 별도로 강제 (V5-14)
 
-export type AgentVoiceState = "idle" | "listening" | "hearing" | "thinking" | "speaking" | "caution" | "check" | "success" | "relief" | "error";
+export type AgentVoiceState = "idle" | "welcome" | "listening" | "hearing" | "understanding" | "thinking" | "searching" | "speaking" | "interrupted"
+  | "caution" | "check" | "progress" | "success" | "relief" | "error";
 
 // 떼돈 캐릭터 표정 24종(components/td/ui FACE)에서 상태별로 하나씩
 export const VOICE_FACE: Record<AgentVoiceState, string> = {
   idle: "E16", // 대기 · 응답 대기
+  welcome: "E15", // 인사 · 대화 시작
   listening: "E06", // 궁금 · 듣는 중
-  hearing: "E12", // 탐색 · 말소리 들림
+  hearing: "E06", // 듣는 얼굴 그대로 (말할 때마다 얼굴이 바뀌면 깜빡여 보인다)
+  understanding: "E09", // 고민 · 들은 말 정리
   thinking: "E07", // 집중 · 읽는 중
+  searching: "E12", // 탐색 · 찾아보는 중
+  interrupted: "E08", // 놀람 · 사용자가 끼어듦
+  progress: "E17", // 결심 · 맡은 일 진행 중
   speaking: "E04", // 미소 · 이해했어요
   caution: "E13", // 걱정 · 주의 안내
   check: "E14", // 갸웃 · 다시 확인
@@ -21,12 +27,17 @@ export const VOICE_FACE: Record<AgentVoiceState, string> = {
 
 export const VOICE_STATE_LABEL: Record<AgentVoiceState, string> = {
   idle: "대화를 시작하면 듣기 시작해요",
+  welcome: "반가워요. 편하게 말해 주세요",
   listening: "듣고 있어요. 편하게 말해 주세요",
   hearing: "말소리가 들려요",
+  understanding: "들은 말을 정리하고 있어요",
+  searching: "내 약속에서 찾아보고 있어요",
+  interrupted: "멈췄어요. 말씀하세요",
+  progress: "맡은 일을 진행하고 있어요",
   thinking: "생각하는 중이에요. 약속을 살펴보고 있어요",
   speaking: "말하는 중이에요. 말을 시작하면 멈출게요",
   caution: "주의할 일이 있어요",
-  check: "다시 확인이 필요해요",
+  check: "카드를 보고 직접 눌러 주세요",
   success: "다 됐어요",
   relief: "다시 이어졌어요",
   error: "문제가 생겼어요",

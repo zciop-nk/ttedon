@@ -1,0 +1,30 @@
+{
+ "nova": {
+  "text": "안녕! 나는 떼돈이야. 네 돈이 어디 갔는지 내가 다 찾아 줄게. 어, 잠깐만, 이용권이 아직 열두 번이나 남았잖아?",
+  "design": "An excited cartoon mascot, youthful female, high pitch, sing-song intonation, laughs while talking. Natural Korean.",
+  "model": "Qwen/Qwen3-TTS-12Hz-1.7B-VoiceDesign",
+  "license": "Apache-2.0",
+  "seed": 7
+ },
+ "coral": {
+  "text": "괜찮아, 천천히 해도 돼. 내가 옆에서 같이 봐 줄게. 오늘도 고생 많았어. 우리 하나씩 차근차근 챙겨 보자.",
+  "design": "A cuddly plush-bear cartoon character, soft round female voice, medium pitch, slow, tender, caring, with a gentle smile. Clean studio voice. Natural Korean.",
+  "model": "Qwen/Qwen3-TTS-12Hz-1.7B-VoiceDesign",
+  "license": "Apache-2.0",
+  "seed": 7
+ },
+ "alloy": {
+  "text": "안녕! 나는 떼돈이야. 네 돈이 어디 갔는지 내가 다 찾아 줄게. 어, 잠깐만, 이용권이 아직 열두 번이나 남았잖아?",
+  "design": "A sharp, witty teenage girl detective in an animated show, medium pitch, crisp consonants, brisk, confident, slightly bossy. Natural Korean.",
+  "model": "Qwen/Qwen3-TTS-12Hz-1.7B-VoiceDesign",
+  "license": "Apache-2.0",
+  "seed": 7
+ },
+ "sage": {
+  "text": "안녕! 나는 떼돈이야. 네 돈이 어디 갔는지 내가 다 찾아 줄게. 어, 잠깐만, 이용권이 아직 열두 번이나 남았잖아?",
+  "design": "Male voice. A young man, low baritone, sly and playful trickster, smirking, slow swagger. Natural Korean.",
+  "model": "Qwen/Qwen3-TTS-12Hz-1.7B-VoiceDesign",
+  "license": "Apache-2.0",
+  "seed": 7
+ }
+}

@@ -8,29 +8,18 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 from typing import Any
+
+from .characters import CHARACTERS
+from .characters import catalog as character_catalog
 
 KIND, DOC = "voice_prefs", "me"
 SPOKEN_KIND, SPOKEN_DOC = "voice_spoken", "me"
 
 
-@dataclass(frozen=True)
-class VoiceOption:
-    voice_id: str
-    label: str
-    description: str
-
-
-# V3-01·02: 떼돈 캐릭터 기본 목소리 + 후보. OpenAI gpt-4o-mini-tts 내장 목소리 이름.
-# 한국어 발음·억양 비교는 실제 키로 같은 대본을 들어 본 뒤 PM이 확정
-# (docs/voice/VOICE_COMPARISON.md)
-VOICE_CATALOG: tuple[VoiceOption, ...] = (
-    VoiceOption("alloy", "떼돈 기본", "또렷하고 담백한 기본 목소리"),
-    VoiceOption("coral", "포근한", "부드럽고 따뜻하게 말해요"),
-    VoiceOption("sage", "차분한", "천천히, 낮게 말해요"),
-    VoiceOption("nova", "밝은", "경쾌하고 가볍게 말해요"),
-)
+# V3-01·02: 떼돈 캐릭터 목소리 4종. ID는 저장된 설정·OpenAI 목소리 이름과 맞추려고 그대로 두고,
+# 실제 소리(화자)와 화면 이름은 characters.py가 정한다. 이름은 청취 뒤 PM이 확정
+VOICE_CATALOG = tuple(CHARACTERS.values())
 VOICE_IDS = frozenset(v.voice_id for v in VOICE_CATALOG)
 
 # V4-06: 상황별 말하기 방식 → TTS instructions. 과장된 감정 연기 금지.
@@ -41,7 +30,7 @@ STYLES: dict[str, str] = {
     "relief": "한국어로 안심시키듯 부드럽게 말해요. 과장하지 않아요.",
 }
 PRIVACY = ("summary", "full")
-PREVIEW_SCRIPT = "안녕하세요, 떼돈이에요. 미리 낸 돈과 약속한 날짜, 제가 같이 챙길게요."
+PREVIEW_SCRIPT = "안녕! 나 떼돈이야. 앞으로 네 돈은 나랑 같이 챙기자."
 
 
 def default_prefs(settings: Any) -> dict:
@@ -81,10 +70,7 @@ def style_instructions(style: str | None) -> str | None:
 
 
 def catalog() -> list[dict]:
-    return [
-        {"voice_id": v.voice_id, "label": v.label, "description": v.description}
-        for v in VOICE_CATALOG
-    ]
+    return character_catalog()
 
 
 def spoken_ids(store) -> set[str]:

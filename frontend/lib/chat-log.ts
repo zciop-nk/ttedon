@@ -2,7 +2,7 @@
 // sessionStorage라 탭을 닫으면 사라지고, 로그아웃·데이터 지우기 때 바로 지워요.
 import type { AgentReply } from "./api.ts";
 
-export type ChatTurn = { id: number; me: string; voice?: boolean; reply?: AgentReply; error?: string; dismissed?: boolean;
+export type ChatTurn = { id: number; me: string; voice?: boolean; reply?: AgentReply; error?: string; dismissed?: boolean; saved?: boolean;
   speech?: "loading" | "playing"; speechNote?: string };
 export const CHAT_KEY = "td.chat.v1";
 export const CHAT_KEEP = 30;

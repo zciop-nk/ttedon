@@ -6,6 +6,7 @@ const ACTION_SCREEN: { [action: string]: { href: string; label: string } } = {
   update_preference: { href: "/settings", label: "설정에서 직접 바꾸기" },
   approve_request: { href: "/notifications", label: "요청서 직접 확인하기" },
   reject_request: { href: "/notifications", label: "요청서 직접 확인하기" },
+  record_repayment: { href: "/loans", label: "빌려준 돈에서 상환 기록" },
   create_pass: { href: "/register", label: "약속 등록 화면으로" },
 };
 

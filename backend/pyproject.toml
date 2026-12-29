@@ -22,6 +22,9 @@ dependencies = [
     "pillow>=13.0.0",
     "pypdf>=7.4.2",
     "pypdfium2>=5.14.0",
+    "numpy",
+    "onnxruntime",
+    "sentencepiece",
 ]
 
 [dependency-groups]

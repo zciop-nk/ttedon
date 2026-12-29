@@ -60,6 +60,18 @@ CHANGE_WORDS = (
     "만들어",
     "넣어",
 )
+# 말로 전하는 기록('필라테스 다녀왔어'). 바로 저장하지 않고 채운 확인 카드만 띄운다
+_ASKING = re.compile(r"몇|얼마|언제|누구|\?|(?:했|갔|썼|줬|왔)지$|있(?:어|나|었)")
+_WON = re.compile(r"(?:\d|[일이삼사오육칠팔구십백천만])\s*(?:만\s*)?\d*\s*원")
+_SAID: tuple[tuple[str, re.Pattern[str]], ...] = (
+    ("create_loan", re.compile(r"(?:빌려|꿔)\s*(?:줬|주었|드렸)")),
+    ("record_repayment", re.compile(r"갚았|상환했|상환\s*받았")),
+    ("create_pass", re.compile(r"(?:회|개월|이용|회원|수강)권.{0,24}(?:끊었|샀|결제했|등록했)")),
+    ("record_usage", re.compile(
+        r"다녀왔|갔다\s*왔|출석했|수업\s*(?:받았|들었)|(?:번|회)\s*(?:썼|사용했|이용했|갔)")),
+)  # fmt: skip
+_TRANSFER = re.compile(r"양도|양수|넘겨받|넘기고|명의\s*변경")
+_CONTRACT = re.compile(r"계약서|약관|증빙|영수증")
 _NOTIFY_WORDS = ("알림", "새 소식", "새소식", "안 읽", "읽지 않")
 _CASE_WORDS = ("사건", "요청서", "진행 중", "처리 현황", "어떻게 됐", "결과", "환불", "환급")
 _PASS_WORDS = ("이용권", "수강권", "회원권", "남은 횟수", "몇 회", "만료", "횟수", "결제")
@@ -393,7 +405,19 @@ def _has_any(text: str, words: tuple[str, ...]) -> bool:
     return any(w.lower() in low for w in words)
 
 
+def _said_action(text: str) -> str | None:
+    """이미 한 일을 전하는 말인지. 묻는 말이면 None. 금액이 있어야 하는 기록은 금액도 본다."""
+    if _ASKING.search(text):
+        return None
+    for action, pat in _SAID:
+        if pat.search(text) and (action in ("record_usage", "create_pass") or _WON.search(text)):
+            return action
+    return None
+
+
 def _change_action(text: str) -> str:
+    if said := _said_action(text):
+        return said
     if re.search(r"(횟수|사용|출석|이용).{0,8}(기록|추가|차감|처리|늘려|줄여)", text):
         return "record_usage"
     if "이름" in text or "프로필" in text:
@@ -417,7 +441,7 @@ def detect_intent(text: str) -> str:
         return "blocked_payment"
     if _DELEGATE.search(text):
         return "delegate_confirm"
-    if any(w in text for w in CHANGE_WORDS):
+    if any(w in text for w in CHANGE_WORDS) or _said_action(text):
         return "action_confirm"
     if _has_any(text, _NOTIFY_WORDS):
         return "notifications"
@@ -768,7 +792,11 @@ def run_chat(
             moment=moment,
             ttl_s=int(getattr(settings, "pending_confirmation_ttl_s", 600)),
         )
-        reply = "바로 실행하지 않았어요. 확인 카드에서 한 번 더 확인해 주시면 진행할 수 있어요."
+        reply = (
+            "들은 말을 카드에 적어 뒀어요. 아직 저장하지 않았으니, 맞는지 보고 눌러 주세요."
+            if _said_action(question)
+            else "바로 실행하지 않았어요. 확인 카드에서 한 번 더 확인해 주시면 진행할 수 있어요."
+        )
     elif intent == "notifications":
         rows = _notification_rows(store)
         tool_calls.append(
@@ -841,7 +869,12 @@ def run_chat(
         goals_out = goal_rows
         reply = built["script"]
     elif intent == "unknown":  # 모르는 질문에 이용권 목록으로 답하지 않는다 (수아 점검 B2)
-        opening = "안녕하세요." if _GREETING.search(question) else "그건 제가 답할 수 없어요."
+        if _TRANSFER.search(question):
+            opening = "양도 조건은 화면에서 하나씩 물어보고 정리해 드려요."
+        elif _CONTRACT.search(question):
+            opening = "계약서와 증빙은 내 약속에서 이용권을 누르면 볼 수 있어요."
+        else:
+            opening = "안녕하세요." if _GREETING.search(question) else "그건 제가 답할 수 없어요."
         reply = (
             f"{opening} 이용권, 사건과 요청서, 알림, 맡긴 일, 빌려주거나 빌린 돈은 물어보셔도 돼요."
         )
