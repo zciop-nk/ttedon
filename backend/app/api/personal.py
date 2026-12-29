@@ -13,6 +13,8 @@ from pydantic import BaseModel, ConfigDict
 
 from app.approval.store import KST, VersionConflict, now
 from app.loans import service as loans
+from app.p0b import prevention
+from app.passes import pauses
 from app.passes.refund_check import list_checks
 from app.personal import service as personal
 from app.schemas import RefundCheckStatus, Tone
@@ -76,6 +78,8 @@ def money_summary(store: Store):
         "expired_unused_value": 0,
         "expiry_unknown_value": 0,
         "expiring_within_30_days_value": 0,
+        "projected_unused_value": 0,
+        "projection_unknown_count": 0,
         "remaining_installment_principal": 0,
         "unknown_pass_values": 0,
         "unknown_installment_values": 0,
@@ -101,6 +105,24 @@ def money_summary(store: Store):
                     result["expired_unused_value"] += money.unused_value
                 elif (expiry - today).days <= 30:
                     result["expiring_within_30_days_value"] += money.unused_value
+            # 예측은 실제 손실이나 환급액이 아니다. 휴회 중에는 추정하지 않는다.
+            if money.unused_value is not None and money.unused_value > 0:
+                expiry = entry.contract.expires_on
+                if expiry is not None and expiry >= today:
+                    state = pauses.pause_state(store, entry.pass_id, as_of=today)
+                    if state["paused"] or state["scheduled"]:
+                        result["projection_unknown_count"] += 1
+                    else:
+                        forecast = prevention.predict_pace(
+                            entry, prevention.usage_logs(store, entry.pass_id), today
+                        )
+                        value = forecast.get("projected_unused_value")
+                        if value is None:
+                            result["projection_unknown_count"] += 1
+                        else:
+                            result["projected_unused_value"] += min(
+                                money.unused_value, value
+                            )
             if entry.payment.installment is not None:
                 if money.remaining_installment_principal is None:
                     result["unknown_installment_values"] += 1
