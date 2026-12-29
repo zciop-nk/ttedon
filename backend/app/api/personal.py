@@ -13,8 +13,9 @@ from pydantic import BaseModel, ConfigDict
 
 from app.approval.store import KST, VersionConflict, now
 from app.loans import service as loans
+from app.passes.refund_check import list_checks
 from app.personal import service as personal
-from app.schemas import Tone
+from app.schemas import RefundCheckStatus, Tone
 from app.schemas.loan import FundedStatus, LoanRole, LoanStatus
 from app.verify.money import summarize
 
@@ -77,6 +78,10 @@ def money_summary(store: Store):
         "remaining_installment_principal": 0,
         "unknown_pass_values": 0,
         "unknown_installment_values": 0,
+        "refund_expected_remaining": 0,
+        "refund_recorded_received": 0,
+        "refund_unknown_remaining_count": 0,
+        "refund_ambiguous_pass_count": 0,
     }
     today = now().astimezone(KST).date()
     with store.lock:
@@ -98,6 +103,26 @@ def money_summary(store: Store):
                     result["unknown_installment_values"] += 1
                 else:
                     result["remaining_installment_principal"] += money.remaining_installment_principal
+        checks_by_pass = {}
+        for check in list_checks(store):
+            if check.status is RefundCheckStatus.SUPERSEDED:
+                continue
+            if store.successor_case(check.case_id) is not None:
+                continue
+            checks_by_pass.setdefault(check.pass_id, []).append(check)
+        for checks in checks_by_pass.values():
+            if len(checks) != 1:
+                result["refund_ambiguous_pass_count"] += 1
+                continue
+            check = checks[0]
+            if check.received_amount is not None:
+                result["refund_recorded_received"] += check.received_amount
+            if check.status is RefundCheckStatus.RECEIVED:
+                continue
+            if check.remaining_amount is None:
+                result["refund_unknown_remaining_count"] += 1
+            else:
+                result["refund_expected_remaining"] += check.remaining_amount
         for loan in loans.list_loans(store):
             progress = loans.repayment_progress(loan)
             lender = loan.role is LoanRole.LENDER
