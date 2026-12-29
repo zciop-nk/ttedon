@@ -1,4 +1,5 @@
 import json
+from datetime import date
 from types import SimpleNamespace
 from unittest.mock import Mock
 
@@ -58,7 +59,11 @@ def test_money_summary_separates_directions_and_unverified(monkeypatch):
 def test_money_summary_pass_values_are_separate(monkeypatch):
     store = InMemoryStore()
     entries = [
-        SimpleNamespace(is_settled=lambda: False, payment=SimpleNamespace(installment=True)),
+        SimpleNamespace(
+            is_settled=lambda: False,
+            payment=SimpleNamespace(installment=True),
+            contract=SimpleNamespace(expires_on=date(2000, 1, 1)),
+        ),
         SimpleNamespace(is_settled=lambda: False, payment=SimpleNamespace(installment=True)),
         SimpleNamespace(is_settled=lambda: True),
     ]
@@ -72,6 +77,8 @@ def test_money_summary_pass_values_are_separate(monkeypatch):
     monkeypatch.setattr(personal, "summarize", summarize)
     body = json.loads(personal.money_summary(store).body)
     assert body["unused_pass_value"] == 420000
+    assert body["expired_unused_value"] == 420000
+    assert body["expiry_unknown_value"] == 0
     assert body["remaining_installment_principal"] == 200000
     assert body["unknown_pass_values"] == 1
     assert body["unknown_installment_values"] == 1
