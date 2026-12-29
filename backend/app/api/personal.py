@@ -12,7 +12,9 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict
 
 from app.approval.store import VersionConflict
+from app.loans import service as loans
 from app.personal import service as personal
+from app.schemas.loan import FundedStatus, LoanRole, LoanStatus
 from app.schemas import Tone
 
 from .deps import Store
@@ -57,3 +59,36 @@ def patch_profile(body: ProfilePatchIn, store: Store):
         )
     except personal.PersonalError as e:
         return _err(e)
+
+
+@router.get("/money-summary")
+def money_summary(store: Store):
+    """현재 세션의 차용 원금과 증빙 확인 상환을 읽기 전용으로 집계한다."""
+    result = {
+        "receivable_principal": 0,
+        "payable_principal": 0,
+        "confirmed_received": 0,
+        "confirmed_paid": 0,
+        "unverified_agreements": 0,
+    }
+    with store.lock:
+        for loan in loans.list_loans(store):
+            progress = loans.repayment_progress(loan)
+            lender = loan.role is LoanRole.LENDER
+            received_key = "confirmed_received" if lender else "confirmed_paid"
+            result[received_key] += progress["confirmed_received_amount"]
+            if loan.status is LoanStatus.COMPLETED:
+                continue
+            if (
+                loan.status is not LoanStatus.ACTIVE
+                or loan.funded_status is not FundedStatus.CONFIRMED
+                or progress["balance"] is None
+            ):
+                result["unverified_agreements"] += 1
+                continue
+            key = "receivable_principal" if lender else "payable_principal"
+            result[key] += max(0, progress["balance"])
+    return JSONResponse(
+        {"currency": "KRW", "scope": "loans_only", **result},
+        headers={"Cache-Control": "no-store"},
+    )
