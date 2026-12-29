@@ -134,9 +134,7 @@ def test_expiring_value_includes_today_and_day_30_only(monkeypatch):
         for expiry in dates
     ]
     monkeypatch.setattr(store, "list_passes", lambda: entries)
-    monkeypatch.setattr(
-        personal, "summarize", lambda _: SimpleNamespace(unused_value=1000)
-    )
+    monkeypatch.setattr(personal, "summarize", lambda _: SimpleNamespace(unused_value=1000))
     body = json.loads(personal.money_summary(store).body)
     assert body["unused_pass_value"] == 5000
     assert body["expired_unused_value"] == 1000
