@@ -5,6 +5,7 @@ from unittest.mock import Mock
 
 from app.api import personal
 from app.approval.store import InMemoryStore
+from app.schemas import RefundCheckStatus
 from app.schemas.loan import FundedStatus, LoanRole, LoanStatus
 
 
@@ -83,3 +84,32 @@ def test_money_summary_pass_values_are_separate(monkeypatch):
     assert body["unknown_pass_values"] == 1
     assert body["unknown_installment_values"] == 1
     assert summarize.call_count == 2
+
+
+def test_refund_summary_excludes_ambiguous_and_superseded(monkeypatch):
+    store = InMemoryStore()
+
+    def check(case, entry, status, received, remaining):
+        return SimpleNamespace(
+            case_id=case,
+            pass_id=entry,
+            status=status,
+            received_amount=received,
+            remaining_amount=remaining,
+        )
+
+    waiting = RefundCheckStatus.WAITING
+    rows = [
+        check("old", "p1", RefundCheckStatus.SUPERSEDED, 100, 900),
+        check("new", "p1", waiting, 100, 900),
+        check("a", "p2", waiting, 50, 100),
+        check("b", "p2", waiting, 50, 100),
+        check("c", "p3", waiting, None, None),
+        check("d", "p4", RefundCheckStatus.RECEIVED, 500, 0),
+    ]
+    monkeypatch.setattr(personal, "list_checks", lambda _: rows)
+    body = json.loads(personal.money_summary(store).body)
+    assert body["refund_expected_remaining"] == 900
+    assert body["refund_recorded_received"] == 600
+    assert body["refund_unknown_remaining_count"] == 1
+    assert body["refund_ambiguous_pass_count"] == 1
