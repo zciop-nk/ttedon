@@ -293,6 +293,7 @@ def nudge_unfinished_intakes(
 def tick_store(
     store,
     *,
+    billing=None,
     as_of: datetime | None = None,
     replay_id: str | None = None,
     now: Callable[[], datetime] = loans.now,
@@ -316,7 +317,7 @@ def tick_store(
         # 맡긴 일: 하루 한 번 다시 관측해 다음 단계·재계획 (모델은 쓰지 않음 — 비용 방지)
         from app.tasks.lifecycle import advance_all
 
-        goals = advance_all(store, as_of=as_of)
+        goals = advance_all(store, as_of=as_of, billing=billing)
         from app.tasks.loan_goal import advance_all as advance_loan_goals
 
         goals = {**goals, **advance_loan_goals(store, as_of=as_of)}
@@ -378,6 +379,7 @@ def tick_store(
         "prevention_notifications_new": len(prevention["notifications"]),
         "weekly_briefing_saved": briefing_saved,
         "goals_changed": goals["goals_changed"],
+        "goals_retry_pending": goals.get("goals_retry_pending", 0),
         "goals_give_up_proposed": give_up["proposed"],
         "replan_bundle_created": bool(replan_bundle["created"]),
         "replan_bundled": replan_bundle["bundled"],
@@ -390,6 +392,7 @@ def tick_store(
 def run_tick(
     registry,
     *,
+    billing=None,
     as_of: datetime | None = None,
     replay_id: str | None = None,
     session_ids: list[str] | None = None,
@@ -422,7 +425,9 @@ def run_tick(
         if getattr(store, "closed", False):
             continue
         try:
-            rep = tick_store(store, as_of=as_of, replay_id=replay_id, now=now)
+            rep = tick_store(
+                store, as_of=as_of, replay_id=replay_id, now=now, billing=billing
+            )
         except Exception as e:  # 한 세션의 오류가 다른 사용자 tick을 막지 않는다
             # 게스트 세션 ID는 쿠키 값이라 로그에는 앞부분만 남긴다
             log.exception("tick 실패: %s…", sid[:6])

@@ -730,6 +730,7 @@ def advance(
     trigger: str | None = None,
     model: Any = None,
     searcher: Any = None,
+    billing=None,
 ) -> dict:
     """저장된 목표를 다시 관측하고 할 수 있는 단계까지 진행한다 (멱등).
 
@@ -744,7 +745,9 @@ def advance(
         version, goal = hit
         if goal["status"] in FINAL or goal["status"] == "paused":
             return goal
-        if restricted(goal, now):
+        from app.billing.pilot import may_advance
+
+        if restricted(goal, now) or not may_advance(billing, goal, now):
             goal["paused_from"] = goal["status"]
             goal["status"] = "paused"
             goal["updated_at"] = _iso(now)
@@ -925,18 +928,31 @@ def cancel(store, goal_id: str, *, now: datetime) -> dict:
         return goal
 
 
-def advance_all(store, *, as_of: datetime, model_factory: Callable[[], Any] | None = None) -> dict:
+def advance_all(
+    store, *, as_of: datetime, model_factory: Callable[[], Any] | None = None, billing=None
+) -> dict:
     """스케줄러 tick: 끝나지 않은 목표를 하루 한 번(trigger=날짜) 다시 관측."""
     day = as_of.date().isoformat() if isinstance(as_of, datetime) else date.today().isoformat()
     moved = 0
+    failures = 0
     for g in list_goals(store):
         if g["status"] in FINAL or g["status"] == "paused":
             continue
         before = (g["status"], g["plan_version"])
-        model = model_factory() if model_factory and not g["steps"] else None
-        out = advance(store, g["goal_id"], now=as_of, trigger=f"tick:{day}", model=model)
+        try:
+            model = model_factory() if model_factory and not g["steps"] else None
+            out = advance(
+                store, g["goal_id"], now=as_of, trigger=f"tick:{day}", model=model, billing=billing
+            )
+        except Exception:
+            # Leave the durable checkpoint untouched. Next tick retries the same daily key.
+            failures += 1
+            continue
         moved += int((out["status"], out["plan_version"]) != before)
-    return {"goals_changed": moved}
+    result = {"goals_changed": moved}
+    if failures:
+        result["goals_retry_pending"] = failures
+    return result
 
 
 def _next_action(goal: dict) -> dict | None:
@@ -994,6 +1010,7 @@ def view(goal: dict, version: int | None = None) -> dict:
         for k, v in goal.items()
         if k
         not in (
+            "work_payment_id",
             "last_signature",
             "triggers_seen",
             "last_observed",

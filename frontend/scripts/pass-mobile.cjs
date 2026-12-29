@@ -1,6 +1,6 @@
-const { chromium } = require("playwright-core");
-const assert = require("node:assert/strict");
 (async () => {
+  const { chromium } = await import(process.env.NODE_PATH + "/playwright-core/index.mjs");
+  const { default: assert } = await import("node:assert/strict");
   const browser = await chromium.launch({channel:"chrome",headless:true});
   try {
     for (const width of [320,390]) {

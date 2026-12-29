@@ -91,7 +91,13 @@ def advance_goal(goal_id: str, request: Request, store: Store):
     try:
         hit = lc.get_goal(store, goal_id)
         needs_model = hit is not None and not hit[1]["steps"]
-        lc.advance(store, goal_id, now=now(), model=_model(request) if needs_model else None)
+        lc.advance(
+            store,
+            goal_id,
+            now=now(),
+            model=_model(request) if needs_model else None,
+            billing=request.app.state.billing_registry,
+        )
     except lc.GoalError as e:
         return _err(e)
     return _out(store, goal_id)
@@ -107,10 +113,10 @@ def pause_goal(goal_id: str, store: Store):
 
 
 @router.post("/goals/{goal_id}/resume")
-def resume_goal(goal_id: str, store: Store):
+def resume_goal(goal_id: str, request: Request, store: Store):
     try:
         lc.set_paused(store, goal_id, False, now=now())
-        lc.advance(store, goal_id, now=now())
+        lc.advance(store, goal_id, now=now(), billing=request.app.state.billing_registry)
     except lc.GoalError as e:
         return _err(e)
     return _out(store, goal_id)
@@ -231,3 +237,56 @@ def priorities(store: Store):
     from app.tasks.insights import cross_priorities
 
     return cross_priorities(store, now().date())
+
+
+class WorkGrant(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    payment_id: str = Field(min_length=1, max_length=128)
+
+
+@router.post("/goals/{goal_id}/work-grant")
+def grant_work(goal_id: str, body: WorkGrant, request: Request, store: Store):
+    from app.api.billing import _registry, _who
+    from app.billing.pilot import eligible
+
+    owner, _ = _who(request)
+    reg = _registry(request)
+    key = body.payment_id
+    with store.lock:
+        hit = lc.get_goal(store, goal_id)
+        if not hit:
+            return JSONResponse({"error": "goal_not_found"}, status_code=404)
+        version, goal = hit
+        if not owner or not eligible(reg, owner, key, now()):
+            return JSONResponse({"error": "work_access_required"}, status_code=403)
+        if goal.get("work_revoked") or goal.get("work_payment_id") not in (None, key):
+            return JSONResponse({"error": "grant_conflict"}, status_code=409)
+        binding = {
+            "owner_principal": owner,
+            "goal_id": goal_id,
+            "case_id": goal["case_ids"][0],
+        }
+        if goal["status"] != "paused":
+            return JSONResponse({"error": "pause_before_binding"}, status_code=409)
+        if not reg.claim_once("work_grant", key, binding):
+            if reg.get("work_grant", key) != binding:
+                return JSONResponse({"error": "already_bound"}, status_code=409)
+        if not goal.get("work_payment_id"):
+            goal["work_payment_id"] = key
+            lc._save(store, goal, version)
+    return {"bound": True, "paused": True}
+
+
+@router.delete("/goals/{goal_id}/work-grant")
+def revoke_work(goal_id: str, store: Store):
+    with store.lock:
+        hit = lc.get_goal(store, goal_id)
+        if not hit or not hit[1].get("work_payment_id"):
+            return JSONResponse({"error": "grant_not_found"}, status_code=404)
+        version, goal = hit
+        if not goal.get("work_revoked"):
+            goal["work_revoked"] = True
+            if goal["status"] not in lc.FINAL:
+                goal["status"] = "paused"
+            lc._save(store, goal, version)
+    return {"revoked": True}

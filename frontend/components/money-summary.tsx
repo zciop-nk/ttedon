@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { request, wave, type Goal, type LoanView } from "@/lib/api";
 import type { Case, Pass } from "@/lib/types";
+import { calendarEntries, ledgerSummary } from "@/lib/refund-calendar";
 import { passSummary } from "@/lib/pass-summary";
 
 function today() {
@@ -16,10 +17,15 @@ export function MoneySummary({passes, loans, cases}:{passes:Pass[]; loans:LoanVi
   const [pace,setPace] = useState<Record<string,string>>({});
   const [goals,setGoals] = useState<Goal[] | null>(null);
   const [error,setError] = useState("");
+  const [refund,setRefund] = useState<ReturnType<typeof ledgerSummary> | null>(null);
+  const [failed,setFailed] = useState(false);
   const [busy,setBusy] = useState(false);
   useEffect(() => {
     const ac = new AbortController();
     const timer = setInterval(() => setDate(today()),60000);
+    wave.refundChecks(ac.signal).then(r => {
+      if (!ac.signal.aborted) setRefund(ledgerSummary(calendarEntries(r.checks)));
+    }).catch(() => { if (!ac.signal.aborted) setFailed(true); });
     wave.goals(ac.signal).then(setGoals).catch(() => {
       if (!ac.signal.aborted) setError("맡긴 일 목록을 불러오지 못했어요.");
     });
@@ -42,6 +48,13 @@ export function MoneySummary({passes, loans, cases}:{passes:Pass[]; loans:LoanVi
     <h2 className="text-lg font-bold">내 돈 한눈에</h2>
     <p className="mt-2">남은 횟수권 가치 · {rows.length ? won(total) : "계산 가능한 이용권 없음"}</p>
     <p>빌려준 돈 잔액 · {active.some(v => v.balance == null) ? "확인 필요" : won(active.reduce((s,v) => s + (v.balance ?? 0),0))}</p>
+    <Link href="/refunds" className="mt-2 block rounded-xl bg-white p-3">
+      {refund ? <>
+        <p>환불 예정 잔액 · {won(refund.due)}{refund.unknownDue ? " + 금액 미정 건" : ""}</p>
+        <p>입금 확인 기록 · {won(refund.received)}</p>
+        <small>직접 기록한 수령액이에요. 은행 입금 대조는 하지 않았어요.</small>
+      </> : failed ? "환불 달력에서 내역 다시 확인하기" : "환불 내역을 확인하고 있어요"}
+    </Link>
     <p className="my-2 text-sm">결제액을 횟수로 나눈 참고값이에요. 환불액은 달라질 수 있어요. 만료일 당일까지 포함해요.</p>
     {review > 0 && <p>만료 또는 정보 확인 필요 {review}건은 합계에서 뺐어요.</p>}
     <div role="status">{due.length > 0 && <strong>오늘부터 7일 안에 {due.length}건이 끝나요.</strong>}</div>

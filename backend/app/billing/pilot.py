@@ -69,3 +69,29 @@ def pilot_metrics(payments: list, snapshot: dict) -> dict:
         "service_estimated_llm_usd_micros": snapshot["used"].get("llm_cost_micros"),
         "counter_backend": snapshot.get("backend"),
     }
+
+
+def eligible(reg, principal, payment_id, at):
+    from app.billing.service import BillingError, entitlement_status
+
+    try:
+        ent = entitlement_status(
+            reg, principal=principal, payment_id=payment_id, require_real=True
+        )
+    except BillingError:
+        return False
+    return work_window(ent, at)["eligible"]
+
+
+def may_advance(reg, goal, at):
+    key = goal.get("work_payment_id")
+    if not key:
+        return True
+    if reg is None or goal.get("work_revoked"):
+        return False
+    grant = reg.get("work_grant", key)
+    if not grant or grant["goal_id"] != goal["goal_id"]:
+        return False
+    if grant["case_id"] != goal["case_ids"][0]:
+        return False
+    return eligible(reg, grant["owner_principal"], key, at)
