@@ -88,14 +88,16 @@ def test_guest_cache_pg_pop_for_claim_is_one_time_and_grace_purges(pg_guest):
     cache_b = GuestCheckCache(ttl_s=60, pool=pg_guest, clock=clock)
     cache_a.put({"check_id": "chk-pg-2"}, "tok-1")
     # 승계는 1회 소비 — 다른 워커에서 두 번째 pop은 missing
-    assert cache_b.pop_for_claim("chk-pg-2")[0] == "ok"
-    assert cache_a.pop_for_claim("chk-pg-2") == ("missing", None)
+    assert cache_b.pop_for_claim("chk-pg-2", "wrong") == ("missing", None)
+    assert cache_a.exists("chk-pg-2") is True
+    assert cache_b.pop_for_claim("chk-pg-2", "tok-1")[0] == "ok"
+    assert cache_a.pop_for_claim("chk-pg-2", "tok-1") == ("missing", None)
     assert cache_a.count() == 0
 
     # 만료된 레코드는 pop_for_claim이 expired를 알려 주고 지우지 않는다
     cache_a.put({"check_id": "chk-pg-3"}, "tok-2")
     clock.advance(61)
-    assert cache_b.pop_for_claim("chk-pg-3") == ("expired", None)
+    assert cache_b.pop_for_claim("chk-pg-3", "tok-2") == ("expired", None)
     assert cache_a.exists("chk-pg-3") is True
 
     # grace(3600s)가 지난 만료 레코드는 다음 저장 때 정리된다
