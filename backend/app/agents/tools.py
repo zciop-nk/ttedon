@@ -236,12 +236,41 @@ def build_tools(
             if case_id is None:
                 return []
             c = store.get_case(case_id)
-            if c is None:
+            if c is None or c.pass_id != pass_id or store.successor_case(case_id) is not None:
                 return []
             items: list[dict[str, Any]] = []
+            from app.v15 import evidence_links
+
+            linked = {}
+            for eid, _, link in store.list_docs(evidence_links.LINK):
+                if not isinstance(link, dict) or link.get("case_id") not in (None, case_id):
+                    continue
+                if link.get("pass_id") != pass_id or link.get("status") != "linked":
+                    continue
+                if link.get("conflicts") or link.get("evidence_id") != eid:
+                    continue
+                hit = store.get_doc(evidence_links.EVIDENCE, eid)
+                item = hit[1] if hit else None
+                if (
+                    isinstance(item, dict)
+                    and item.get("status") == "linked"
+                    and item.get("pass_id") == pass_id
+                    and item.get("evidence_id") == eid
+                ):
+                    linked[eid] = link.get("case_id")
+            seen = set()
             for d in store.drafts_of(c):
+                if d.case_id != case_id:
+                    continue
                 for e in d.evidence:
+                    if isinstance(e.source_ref, str) and e.source_ref.startswith("evd-"):
+                        if e.source_ref not in linked or e.source_ref in seen:
+                            continue
+                        seen.add(e.source_ref)
                     items.append({"label": e.label, "source_ref": e.source_ref})
+            for eid in sorted(linked):
+                if linked[eid] == case_id and eid not in seen:
+                    items.append({"label": "사건 연결 증빙", "source_ref": eid})
         return _json(items)
 
     @tool

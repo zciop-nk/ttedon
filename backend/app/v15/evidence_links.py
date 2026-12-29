@@ -606,8 +606,12 @@ def _manual_link(
         p = store.get_pass(pass_id)
         if p is None:
             raise EvidenceError(404, "pass_not_found", f"이용권 없음: {pass_id}")
-        if case_id is not None and store.get_case(case_id) is None:
-            raise EvidenceError(404, "case_not_found", f"사건 없음: {case_id}")
+        if case_id is not None:
+            case = store.get_case(case_id)
+            if case is None:
+                raise EvidenceError(404, "case_not_found", f"사건 없음: {case_id}")
+            if case.pass_id != pass_id:
+                raise EvidenceError(422, "case_pass_mismatch", "사건의 이용권을 확인해 주세요")
         conf, basis, conflicts, _is_candidate = _evaluate_pass(p, item.get("identifiers") or {})
         prev_pass = link.get("pass_id")
         history = list(link.get("history") or [])
