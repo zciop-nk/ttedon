@@ -23,6 +23,8 @@ COLLECTIONS = (
     "payment",
     "subscription",
     "idem",
+    "work_grant",
+    "pilot_visit",
     "refund_idem",
     "webhook",
     "settlement_batch",
@@ -79,6 +81,22 @@ class BillingRegistry:
 
     def put(self, collection: str, key: str, body: dict[str, Any]) -> None:
         self._put(collection, key, body)
+
+    def claim_once(self, collection: str, key: str, body: dict[str, Any]) -> bool:
+        """Atomic across PG workers. Retries must never overwrite an earlier binding."""
+        if self.pool is None:
+            with self.lock:
+                if key in self._data[collection]:
+                    return False
+                self._data[collection][key] = copy.deepcopy(body)
+                return True
+        with self.pool.connection() as conn:
+            cur = conn.execute(
+                "INSERT INTO billing_store (collection, key, body, updated_at)"
+                " VALUES (%s, %s, %s, %s) ON CONFLICT (collection, key) DO NOTHING",
+                (collection, key, Jsonb(body), time.time()),
+            )
+            return cur.rowcount == 1
 
     def update(
         self, collection: str, key: str, fn: Callable[[dict[str, Any]], dict[str, Any]]

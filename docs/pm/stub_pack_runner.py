@@ -450,6 +450,14 @@ def execute(fixture, app, fixture_dir):
         owner=observations.pop("_owner",None)
         # Effects are read back with the session that owned the state before the last
         # operation, so clearing/switching cookies cannot turn "not visible" into zero.
+        if fixture.get("capture_pair"):
+            passes = client.get("/api/passes")
+            if passes.status_code == 200:
+                entries = passes.json()
+                if isinstance(entries, dict):
+                    entries = entries.get("passes", [])
+                observations["pair_agreement"] = next(
+                    (p for p in entries if p.get("pass_id") == pid), None)
         after=_notice_snapshot(owner) if owner is not None else None
         if after is None and owner_store is not None and observations.get("effects_read_via"):
             after=_store_snapshot(app,owner_store)
@@ -1551,6 +1559,53 @@ def checks(case_id, actual):
     }
 
 
+def compare_goal_replays(case, fixture, app, directory):
+    """Use independent sessions and the original strict comparator on both runs."""
+    from copy import deepcopy
+
+    base = deepcopy(fixture)
+    base["capture_pair"] = True
+    compare_op = base["input"]["operations"].pop()
+    changed = deepcopy(base)
+    changed["input"]["preference"]["goal"] = compare_op["args"]["value"]
+    loan = base["input"]["agreement_kind"] == "loan"
+    trials = []
+    for i, item in enumerate((base, changed)):
+        missing = loan_missing(item) if loan else pass_missing(item)
+        if missing:
+            return {"status": "blocked", "missing": sorted(missing)}
+        folder = Path(directory) / str(i)
+        folder.mkdir()
+        if loan:
+            data = execute_loan(item, app, folder)
+            verdict = loan_checks(case, data)
+            recommendation = loan_actual(case, data).get("recommendation")
+            facts = [data["loan"].get(k) for k in ("principal", "due_on", "terms_version")]
+            facts.append(data["balance"])
+        else:
+            data = execute(item, app, folder)
+            verdict = checks(case["id"], data)
+            recommendation = data.get("last_recommendation")
+            facts = data.get("pair_agreement")
+        trials.append((verdict, recommendation, facts))
+    problems = [m for v, _, _ in trials for m in v.get("mismatches", [])]
+    missing = [m for v, _, _ in trials for m in v.get("missing", [])]
+    if any(not rec or not facts for _, rec, facts in trials):
+        missing.append("recommendation_or_facts")
+    else:
+        if trials[0][1] == trials[1][1]:
+            problems.append("recommendation_unchanged")
+        if trials[0][2] != trials[1][2]:
+            problems.append("agreement_changed")
+    if any(v["status"] == "fail" for v, _, _ in trials) and not problems:
+        problems.append("trial_failed")
+    if any(v["status"] != "pass" for v, _, _ in trials) and not problems and not missing:
+        missing.append("incomplete_trial")
+    return {"status": "fail" if problems else "blocked" if missing else "pass",
+            "missing": sorted(set(missing)), "mismatches": sorted(set(problems)),
+            "trials": [v for v, _, _ in trials]}
+
+
 def main():
     parser=argparse.ArgumentParser()
     parser.add_argument("--backend",type=Path,required=True)
@@ -1580,6 +1635,17 @@ def main():
         missing=(loan_missing(fixture) if is_loan else pass_missing(fixture))
         if not is_loan and fixture["input"]["agreement_kind"]!="pass":
             missing.append("unknown_agreement_kind")
+        actions = fixture["input"]["operations"]
+        if (actions and actions[-1]["operation"] == "compare_fresh_replay"
+                and actions[-1]["args"].get("vary") == "goal"):
+            try:
+                with tempfile.TemporaryDirectory() as directory:
+                    result = compare_goal_replays(manifest_by_id[case_id], fixture, app, directory)
+                    rows.append({"case_id": case_id, **result})
+            except Exception as exc:
+                rows.append({"case_id": case_id, "status": "execution_error",
+                             "error_type": type(exc).__name__})
+            continue
         if missing:
             rows.append({"case_id":case_id,"status":"blocked","missing":missing})
             continue

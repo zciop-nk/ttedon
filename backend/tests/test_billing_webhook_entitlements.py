@@ -5,7 +5,7 @@ from __future__ import annotations
 import hashlib
 import hmac
 import json
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -294,7 +294,7 @@ def test_webhook_subscription_cancelled_keeps_access_until_period_end(bill_env):
     )
     assert ended["has_access"] is True  # access_until 당일까지 이용
     after = billing_service.subscription_entitlement(
-        sub, at=datetime.fromisoformat(access_until + "T00:00:00+09:00").replace(day=28)
+        sub, at=datetime.fromisoformat(access_until + "T00:00:00+09:00") + timedelta(days=1)
     )
     assert after["has_access"] is False and after["reason"] == "subscription_period_ended"
     # 없는 구독 → 404, subscription_id 없음 → 422

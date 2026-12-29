@@ -136,8 +136,16 @@ def _loan_case_notification(store, ev: EventEnvelope) -> NotificationRecord | No
 
 def _pass_expiry_notification(store, ev: EventEnvelope) -> NotificationRecord | None:
     p = store.get_pass(ev.ref.ref_id)
-    if p is None or p.contract.expires_on is None:
+    if p is None or p.contract.expires_on is None or p.is_settled():
         return None
+    used, total = p.usage.used_sessions, p.contract.total_sessions
+    if total is not None and used is not None and used >= total:
+        return None
+    if ev.source_ref.startswith("pass_expiry:"):
+        # A queued expiry may belong to a contract extended before delivery.
+        expected = f"pass_expiry:{p.pass_id}:{p.contract.expires_on}:D-"
+        if not ev.source_ref.startswith(expected):
+            return None
     try:
         offset = int(ev.source_ref.rsplit("D-", 1)[1])
     except (IndexError, ValueError):

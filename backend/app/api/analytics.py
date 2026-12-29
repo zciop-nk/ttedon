@@ -18,6 +18,7 @@ from fastapi import APIRouter, Query, Request
 from fastapi.responses import JSONResponse
 
 from app.analytics import ops
+from app.billing.pilot import acquisition, pilot_metrics, visit_key
 from app.billing.store import BillingRegistry
 from app.check.store import (
     COLLECTION_EXPERIMENT,
@@ -29,6 +30,7 @@ from app.market import community
 from app.market.registry import MarketRegistry
 from app.support import service as support_service
 from app.support.store import SupportRegistry
+from app.usage.service_budget import SERVICE_BUDGET
 
 router = APIRouter(prefix="/api", tags=["analytics"])
 
@@ -163,4 +165,51 @@ def admin_analytics_overview(request: Request, days: int = Query(default=14, ge=
             "experiments": _experiments_payload(request),
             "partners": _partners_payload(request),
         }
+    )
+
+
+@router.get("/admin/analytics/pilot")
+def admin_pilot(request: Request):
+    guard = _guard(request)
+    if guard is not None:
+        return guard
+    return _no_store(
+        pilot_metrics(
+            _billing(request).list("payment"),
+            SERVICE_BUDGET.snapshot(settings=get_settings()),
+        )
+    )
+
+
+@router.post("/analytics/pilot/visit")
+def record_visit(request: Request):
+    from app.api.billing import _who
+
+    owner, _ = _who(request)
+    if not owner or request.headers.get("x-pilot-opt-in") != "yes":
+        return _err(403, "opt_in_required", "참여 동의와 세션이 필요해요")
+    now = ops.now_kst()
+    day = now.date().isoformat()
+    key = visit_key(day, owner)
+    visit = {"key": key, "day": day, "at": now.timestamp()}
+    _billing(request).claim_once("pilot_visit", key, visit)
+    return _no_store({"recorded": True})
+
+
+@router.get("/admin/analytics/acquisition")
+def admin_acquisition(
+    request: Request,
+    cohort_spend_krw: int | None = Query(default=None, ge=0),
+):
+    guard = _guard(request)
+    if guard is not None:
+        return guard
+    reg = _billing(request)
+    return _no_store(
+        acquisition(
+            reg.list("pilot_visit"),
+            reg.list("payment"),
+            ops.now_kst().date().isoformat(),
+            cohort_spend_krw,
+        )
     )

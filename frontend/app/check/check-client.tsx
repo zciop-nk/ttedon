@@ -353,6 +353,7 @@ export function CheckClient() {
         <div className="v2-row" style={{ marginTop: 12, flexWrap: "wrap" }}>
           <Link className="v2-btn v2-btn--outline v2-btn--sm" href="/check/listing">양도 매물 점검</Link>
           <Link className="v2-btn v2-btn--outline v2-btn--sm" href="/check/risk">손실 예측 보기</Link>
+          <Link className="v2-btn v2-btn--outline v2-btn--sm" href="/check/pass">이용권 소진 계산</Link>
         </div>
       </header>
 

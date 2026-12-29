@@ -37,6 +37,7 @@ class TickRunner:
 
     def __init__(self, registry: Any, *, lock_key: str = "kch-scheduler-tick") -> None:
         self.registry = registry
+        self.billing = None
         self.lock_key = lock_key
         self._lock = threading.Lock()
         self.last_report: dict[str, Any] | None = None
@@ -76,7 +77,11 @@ class TickRunner:
                 if not got:
                     return {"executed": False, "reason": "locked_elsewhere"}
                 report = tick.run_tick(
-                    self.registry, as_of=as_of, replay_id=replay_id, session_ids=session_ids
+                    self.registry,
+                    as_of=as_of,
+                    replay_id=replay_id,
+                    session_ids=session_ids,
+                    billing=self.billing,
                 )
             out = {"executed": True, **report}
             self.last_report = out
@@ -111,6 +116,7 @@ def install(app, settings: Any = None) -> TickRunner:
         app.state.sessions,
         lock_key=getattr(settings, "scheduler_pg_lock_key", "kch-scheduler-tick"),
     )
+    runner.billing = getattr(app.state, "billing_registry", None)
     app.state.tick_runner = runner
     app.state.internal_tick_token = getattr(settings, "internal_tick_token", "")
     if not getattr(settings, "scheduler_enabled", False):
