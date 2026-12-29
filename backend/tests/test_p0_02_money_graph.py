@@ -61,8 +61,12 @@ def test_graph_excludes_stale_cases_and_flags_ambiguity(monkeypatch):
 def test_graph_preserves_reversal_without_exposing_refs(monkeypatch):
     payment = Row(repayment_id="r", status=RepaymentStatus.REVERSED, evidence_ref="PRIVATE")
     loan = Row(
-        loan_id="l", role=LoanRole.LENDER, status=LoanStatus.ACTIVE,
-        repayments=[payment], counterparty_ref="PRIVATE", source_refs=["PRIVATE"],
+        loan_id="l",
+        role=LoanRole.LENDER,
+        status=LoanStatus.ACTIVE,
+        repayments=[payment],
+        counterparty_ref="PRIVATE",
+        source_refs=["PRIVATE"],
     )
     monkeypatch.setattr(personal.loans, "list_loans", lambda _: [loan])
     row = graph(InMemoryStore())["loans"][0]
