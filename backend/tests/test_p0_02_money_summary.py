@@ -1,0 +1,55 @@
+import json
+from types import SimpleNamespace
+from unittest.mock import Mock
+
+from app.api import personal
+from app.approval.store import InMemoryStore
+from app.schemas.loan import FundedStatus, LoanRole, LoanStatus
+
+
+def test_money_summary_empty():
+    response = personal.money_summary(InMemoryStore())
+    body = json.loads(response.body)
+    assert body["receivable_principal"] == 0
+    assert body["payable_principal"] == 0
+    assert body["scope"] == "loans_only"
+    assert response.headers["cache-control"] == "no-store"
+
+
+def test_money_summary_separates_directions_and_unverified(monkeypatch):
+    store = InMemoryStore()
+    rows = [
+        SimpleNamespace(
+            role=LoanRole.LENDER,
+            status=LoanStatus.ACTIVE,
+            funded_status=FundedStatus.CONFIRMED,
+        ),
+        SimpleNamespace(
+            role=LoanRole.BORROWER,
+            status=LoanStatus.ACTIVE,
+            funded_status=FundedStatus.CONFIRMED,
+        ),
+        SimpleNamespace(
+            role=LoanRole.LENDER,
+            status=LoanStatus.PENDING_REVIEW,
+            funded_status=FundedStatus.UNKNOWN,
+        ),
+    ]
+    monkeypatch.setattr(personal.loans, "list_loans", lambda _: rows)
+    monkeypatch.setattr(
+        personal.loans,
+        "repayment_progress",
+        Mock(
+            side_effect=[
+                {"balance": 700000, "confirmed_received_amount": 300000},
+                {"balance": 200000, "confirmed_received_amount": 100000},
+                {"balance": 900000, "confirmed_received_amount": 0},
+            ]
+        ),
+    )
+    body = json.loads(personal.money_summary(store).body)
+    assert body["receivable_principal"] == 700000
+    assert body["payable_principal"] == 200000
+    assert body["confirmed_received"] == 300000
+    assert body["confirmed_paid"] == 100000
+    assert body["unverified_agreements"] == 1
