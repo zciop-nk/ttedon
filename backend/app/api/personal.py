@@ -11,7 +11,7 @@ from fastapi import APIRouter
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict
 
-from app.approval.store import VersionConflict
+from app.approval.store import KST, VersionConflict, now
 from app.loans import service as loans
 from app.personal import service as personal
 from app.schemas import Tone
@@ -72,10 +72,13 @@ def money_summary(store: Store):
         "confirmed_paid": 0,
         "unverified_agreements": 0,
         "unused_pass_value": 0,
+        "expired_unused_value": 0,
+        "expiry_unknown_value": 0,
         "remaining_installment_principal": 0,
         "unknown_pass_values": 0,
         "unknown_installment_values": 0,
     }
+    today = now().astimezone(KST).date()
     with store.lock:
         for entry in store.list_passes():
             if entry.is_settled():
@@ -85,6 +88,11 @@ def money_summary(store: Store):
                 result["unknown_pass_values"] += 1
             else:
                 result["unused_pass_value"] += money.unused_value
+                expiry = entry.contract.expires_on
+                if expiry is None:
+                    result["expiry_unknown_value"] += money.unused_value
+                elif expiry < today:
+                    result["expired_unused_value"] += money.unused_value
             if entry.payment.installment is not None:
                 if money.remaining_installment_principal is None:
                     result["unknown_installment_values"] += 1
