@@ -564,6 +564,10 @@ def update_memory(store, memory_id: str, updates: dict) -> Memory:
             _ensure_pass(store, str(data["pass_id"]))
         if "source" in updates:
             data["source"] = updates["source"]
+        # 확인은 당시의 내용과 적용 범위에만 유효하다.
+        fields = ("content", "kind", "scope", "pass_id", "tier", "source")
+        if any(data.get(key) != getattr(old, key) for key in fields):
+            data["confirmed_at"] = None
         if "confirmed" in updates and updates["confirmed"] is not None:
             data["confirmed_at"] = _at() if updates["confirmed"] else None
         if "confirmed_at" in updates:
