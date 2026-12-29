@@ -72,10 +72,10 @@ try {
     const routes = ["/", "/passes", "/passes/pass-a", "/passes/pass-a/edit", "/loans/new", `/loans/${s.loan}`, "/register", "/register/pass", "/register/upload", "/refunds", "/agent", `/goals/${s.goal}`, "/records", "/notices", "/notices/new", `/cases/${s.caseId}`, `/cases/${s.caseId}/refund`, "/notifications", "/settings", "/goals", "/me", "/results", "/guide", "/register/talk", "/memory", "/login", "/lab", "/design", `/cases/${s.caseId}?view=drafts`];
     for (const path of routes) await step(`${w} 바로 열기 ${path.replace(/(case|loan|goal)[-\w]{6,}/, "[id]")}`, async () => {
       const name = `${w} 바로 열기 ${path.replace(/(case|loan|goal)[-\w]{6,}/, "[id]")}`; await go(path); await page.waitForTimeout(150);
-      const st = await page.evaluate(() => ({ h: document.querySelectorAll("h1").length, bad: /찾지 못했|404|문제가 생겼/.test(document.body.innerText) }));
+      const st = await page.evaluate(() => ({ h: document.querySelectorAll("h1").length, bad: document.body.innerText.match(/.{0,18}(?:찾지 못했|\b404\b|문제가 생겼).{0,25}/)?.[0] }));
       let v = "axe 안 함";
       if (AXE) { await page.addScriptTag({ path: AXE }); v = await page.evaluate(async () => (await window.axe.run(document, { runOnly: ["wcag2a", "wcag2aa", "wcag21aa"], resultTypes: ["violations"] })).violations.map((x) => `${x.id}(${x.impact}) ${x.nodes.slice(0, 2).map((n) => n.target + " " + (n.any[0]?.message ?? "").slice(0, 110)).join(" ; ")}`).join(" || ")); }
-      check(name, st.h >= 1 && !st.bad && (!AXE || !v), `h1 ${st.h} ${st.bad ? "오류 문구" : ""} ${v}`);
+      check(name, st.h >= 1 && !st.bad && (!AXE || !v), `h1 ${st.h} ${st.bad || ""} ${v}`);
     });
     await s.ctx.close();
   }));

@@ -13,6 +13,11 @@ try {
     const button = name => page.getByRole("button", { name, exact: true });
     const check = (name, ok) => checks.push({ width, name, ok });
     try {
+      // 녹음 권한 거절 시나리오에서는 브라우저 내장 인식으로 우회하지 않는다.
+      await page.route("**/api/voice/capabilities", async route => {
+        const response = await route.fetch();
+        await route.fulfill({ response, json: { ...await response.json(), server_stt: true } });
+      });
       await page.addInitScript(() => {
         Object.defineProperty(navigator.mediaDevices, "getUserMedia", {
           value: async () => { throw new DOMException("Denied", "NotAllowedError"); },

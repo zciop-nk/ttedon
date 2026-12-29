@@ -39,7 +39,9 @@ jobs:
           npm test
           npm run build
           npm install --prefix /tmp/browser --ignore-scripts playwright@1.56.1 axe-core@4.10.3
-          /tmp/browser/node_modules/.bin/playwright install --with-deps chromium
+          chrome=$(command -v google-chrome)
+          "$chrome" --version
+          echo "CHROMIUM=$chrome" >> "$GITHUB_ENV"
       - run: |
           cd backend
           uv sync --frozen
