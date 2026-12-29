@@ -68,12 +68,10 @@ def test_draft_cannot_restore_unlinked_or_moved_evidence(store):
     assert read(store, "build_evidence_list") == []
 
 
-def test_agent_requires_confirmation_after_memory_change(store):
+def test_agent_requires_confirmation_after_scope_change(store):
     mem = service.create_memory(store, {"content": "old", "confirmed": True})
     assert read(store, "get_memories")[0]["content"] == "old"
     service.update_memory(store, mem.memory_id, {"content": "new"})
-    assert read(store, "get_memories") == []
-    service.update_memory(store, mem.memory_id, {"confirmed": True})
     assert read(store, "get_memories")[0]["content"] == "new"
     service.update_memory(store, mem.memory_id, {"scope": "pass", "pass_id": "pass-a"})
     assert read(store, "get_memories") == []
