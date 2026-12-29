@@ -44,7 +44,9 @@ def pilot_metrics(payments: list, snapshot: dict) -> dict:
                 continue
             try:
                 stamp = datetime.fromisoformat(row["created_at"])
-                if stamp.tzinfo is None or stamp.astimezone(KST).date().isoformat() != snapshot["day"]:
+                if stamp.tzinfo is None:
+                    continue
+                if stamp.astimezone(KST).date().isoformat() != snapshot["day"]:
                     continue
             except (KeyError, ValueError, TypeError, OverflowError):
                 continue
