@@ -19,6 +19,7 @@ from app.passes.refund_check import list_checks
 from app.personal import service as personal
 from app.schemas import RefundCheckStatus, Tone
 from app.schemas.loan import FundedStatus, LoanRole, LoanStatus
+from app.v15 import evidence_links
 from app.verify.money import summarize
 
 from .deps import Store
@@ -170,5 +171,62 @@ def money_summary(store: Store):
             result[key] += max(0, progress["balance"])
     return JSONResponse(
         {"currency": "KRW", "scope": "loans_and_passes", **result},
+        headers={"Cache-Control": "no-store"},
+    )
+
+
+@router.get("/money-graph")
+def money_graph(store: Store):
+    """현재 세션의 관계만 반환한다. 원문과 외부 참조는 포함하지 않는다."""
+    with store.lock:
+        passes = {
+            entry.pass_id: {
+                "pass_id": entry.pass_id,
+                "settled": entry.is_settled(),
+                "evidence_ids": [],
+                "refund_case_ids": [],
+            }
+            for entry in store.list_passes()
+        }
+        for eid, _, item in store.list_docs(evidence_links.EVIDENCE):
+            if not isinstance(item, dict) or item.get("status") != "linked":
+                continue
+            pid = item.get("pass_id")
+            if not isinstance(pid, str) or pid not in passes or item.get("evidence_id") != eid:
+                continue
+            hit = store.get_doc(evidence_links.LINK, eid)
+            link = hit[1] if hit else None
+            if (
+                isinstance(link, dict)
+                and link.get("status") == "linked"
+                and link.get("pass_id") == pid
+                and link.get("evidence_id") == eid
+            ):
+                passes[pid]["evidence_ids"].append(eid)
+        for check in list_checks(store):
+            if (
+                check.pass_id in passes
+                and check.status is not RefundCheckStatus.SUPERSEDED
+                and store.successor_case(check.case_id) is None
+            ):
+                passes[check.pass_id]["refund_case_ids"].append(check.case_id)
+        for row in passes.values():
+            row["evidence_ids"].sort()
+            row["refund_case_ids"].sort()
+            row["refund_ambiguous"] = len(row["refund_case_ids"]) > 1
+        agreements = [
+            {
+                "loan_id": loan.loan_id,
+                "role": loan.role.value,
+                "status": loan.status.value,
+                "repayments": [
+                    {"repayment_id": r.repayment_id, "status": r.status.value}
+                    for r in sorted(loan.repayments, key=lambda r: r.repayment_id)
+                ],
+            }
+            for loan in sorted(loans.list_loans(store), key=lambda loan: loan.loan_id)
+        ]
+    return JSONResponse(
+        {"passes": [passes[key] for key in sorted(passes)], "loans": agreements},
         headers={"Cache-Control": "no-store"},
     )
