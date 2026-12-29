@@ -13,6 +13,8 @@
       await page.evaluate(() => document.fonts.ready);
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),true);
       await page.screenshot({path:"pass-mobile-"+width+".png",fullPage:true});
+      await page.getByText("사용 통계 참여 (선택)").click();
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),true);
       await page.getByText("초기화",{exact:true}).click();
       await page.getByText("무료로 계산하기").click();
       await page.getByText(/실제 결제액을 1원/).waitFor({timeout:5000});

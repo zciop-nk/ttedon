@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useState } from "react";
+import { request } from "@/lib/api";
 import { forecast, type PassInput } from "@/lib/pass-forecast";
 
 const blank: PassInput = { amount: "", total: "", used: "", days: "", weekly: "" };
@@ -10,6 +11,7 @@ const won = (n: number) => n.toLocaleString("ko-KR") + "원";
 
 export default function PassCalculator() {
   const [values, setValues] = useState(blank);
+  const [tracking,setTracking] = useState("idle");
   const [show, setShow] = useState(false);
   const result = show ? forecast(values) : null;
   function field(key: keyof PassInput, label: string) {
@@ -55,6 +57,17 @@ export default function PassCalculator() {
           </section>)}
       </div>
       <p className="mt-4 text-sm">계산은 이 기기에서만 진행돼요. 입력값은 등록 화면으로 전달되지 않아요.</p>
+      <details className="mt-5 text-sm">
+        <summary>사용 통계 참여 (선택)</summary>
+        <p>오늘 방문과 첫 결제 여부를 같은 계정이나 세션 기준으로 집계해요. 날짜별 가명 식별자와 방문 시각만 기록하며 계산값은 보내지 않아요.</p>
+        <button type="button" className="link" disabled={tracking === "done" || tracking === "pending"} onClick={async () => {
+          setTracking("pending");
+          try {
+            await request("/api/analytics/pilot/visit", {method:"POST",headers:{"X-Pilot-Opt-In":"yes"}});
+            setTracking("done");
+          } catch { setTracking("error"); }
+        }}>{tracking === "done" ? "참여 완료" : tracking === "error" ? "참여 실패 · 다시 시도" : "동의하고 오늘 방문 기록하기"}</button>
+      </details>
     </>
   );
 }

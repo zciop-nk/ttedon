@@ -1,5 +1,6 @@
 """Read-only pilot metrics and work-package eligibility. Never charges or starts jobs."""
 
+import hashlib
 from datetime import datetime, timedelta, timezone
 
 KST = timezone(timedelta(hours=9))
@@ -75,9 +76,7 @@ def eligible(reg, principal, payment_id, at):
     from app.billing.service import BillingError, entitlement_status
 
     try:
-        ent = entitlement_status(
-            reg, principal=principal, payment_id=payment_id, require_real=True
-        )
+        ent = entitlement_status(reg, principal=principal, payment_id=payment_id, require_real=True)
     except BillingError:
         return False
     return work_window(ent, at)["eligible"]
@@ -95,3 +94,50 @@ def may_advance(reg, goal, at):
     if grant["case_id"] != goal["case_ids"][0]:
         return False
     return eligible(reg, grant["owner_principal"], key, at)
+
+
+def visit_key(day, owner):
+    return hashlib.sha256(f"pilot:{day}:{owner}".encode()).hexdigest()
+
+
+def acquisition(visits, payments, day, spend):
+    """Opt-in same-day, same-principal conversion; CAC requires cohort-matched spend."""
+    members = {v["key"]: v["at"] for v in visits if v.get("day") == day}
+    first = {}
+    for row in payments:
+        owner = row.get("owner_principal")
+        if not owner or row.get("plan_id") not in ("report_single", "work_package"):
+            continue
+        price = 2900 if row["plan_id"] == "report_single" else 9900
+        if (
+            row.get("test_mode") is not False
+            or row.get("real_payment") is not True
+            or row.get("status") != "paid"
+            or row.get("amount_krw") != price
+            or row.get("pg_provider") not in ("toss", "portone")
+            or not str(row.get("pg_tx_id") or "").strip()
+            or row.get("refunded_krw", 0) != 0
+        ):
+            continue
+        try:
+            paid = datetime.fromisoformat(row["paid_at"])
+            if paid.tzinfo is None:
+                continue
+            paid = paid.astimezone(KST)
+        except (KeyError, ValueError, TypeError, OverflowError):
+            continue
+        key = visit_key(day, owner)
+        if key in members:
+            first[key] = min(paid, first.get(key, paid))
+    buyers = sum(
+        paid.date().isoformat() == day and paid.timestamp() >= members[key]
+        for key, paid in first.items()
+    )
+    return {
+        "day": day,
+        "opted_in_visitors": len(members),
+        "first_buyers": buyers,
+        "visit_to_first_payment": buyers / len(members) if members else None,
+        "cohort_spend_krw": spend,
+        "cac_krw": spend / buyers if spend is not None and buyers else None,
+    }

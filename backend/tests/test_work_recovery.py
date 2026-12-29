@@ -53,3 +53,33 @@ def test_failure_isolated_next_tick_retries(monkeypatch):
     assert result == {"goals_changed": 1, "goals_retry_pending": 1}
     assert lc.advance_all(store, as_of=stamp)["goals_changed"] == 2
     assert calls[0] == calls[2]
+
+
+def test_cohort_excludes_repeat_refunded_and_before_visit():
+    from app.billing.pilot import acquisition, visit_key
+
+    day = "2027-01-02"
+    stamp = datetime(2027, 1, 2, tzinfo=KST)
+    visitors = [dict(day=day, at=stamp.timestamp(), key=visit_key(day, k)) for k in "abc"]
+    order = dict(
+        owner_principal="a",
+        plan_id="report_single",
+        amount_krw=2900,
+        status="paid",
+        real_payment=True,
+        test_mode=False,
+        pg_provider="toss",
+        pg_tx_id="tx",
+        paid_at=stamp.isoformat(),
+    )
+    orders = [
+        order,
+        order,
+        dict(order, owner_principal="b"),
+        dict(order, owner_principal="b", paid_at=stamp.replace(day=1).isoformat()),
+        dict(order, owner_principal="c", refunded_krw=1),
+    ]
+    actual = acquisition(visitors, orders, day, 5000)
+    assert actual["cac_krw"] == 5000
+    assert actual["visit_to_first_payment"] == 1 / 3
+    assert acquisition([], orders, day, None)["cac_krw"] is None

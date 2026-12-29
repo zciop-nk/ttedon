@@ -425,9 +425,7 @@ def run_tick(
         if getattr(store, "closed", False):
             continue
         try:
-            rep = tick_store(
-                store, as_of=as_of, replay_id=replay_id, now=now, billing=billing
-            )
+            rep = tick_store(store, as_of=as_of, replay_id=replay_id, now=now, billing=billing)
         except Exception as e:  # 한 세션의 오류가 다른 사용자 tick을 막지 않는다
             # 게스트 세션 ID는 쿠키 값이라 로그에는 앞부분만 남긴다
             log.exception("tick 실패: %s…", sid[:6])
