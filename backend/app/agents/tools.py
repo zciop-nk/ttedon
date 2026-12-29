@@ -241,23 +241,11 @@ def build_tools(
             items: list[dict[str, Any]] = []
             from app.v15 import evidence_links
 
-            linked = {}
-            for eid, _, link in store.list_docs(evidence_links.LINK):
-                if not isinstance(link, dict) or link.get("case_id") not in (None, case_id):
-                    continue
-                if link.get("pass_id") != pass_id or link.get("status") != "linked":
-                    continue
-                if link.get("conflicts") or link.get("evidence_id") != eid:
-                    continue
-                hit = store.get_doc(evidence_links.EVIDENCE, eid)
-                item = hit[1] if hit else None
-                if (
-                    isinstance(item, dict)
-                    and item.get("status") == "linked"
-                    and item.get("pass_id") == pass_id
-                    and item.get("evidence_id") == eid
-                ):
-                    linked[eid] = link.get("case_id")
+            linked = {
+                eid: cid
+                for eid, pid, cid in evidence_links.current_links(store, pass_id=pass_id)
+                if cid in (None, case_id)
+            }
             seen = set()
             for d in store.drafts_of(c):
                 if d.case_id != case_id:

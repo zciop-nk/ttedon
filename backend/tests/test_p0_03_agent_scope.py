@@ -1,8 +1,10 @@
+import json
 from types import SimpleNamespace
 
 import pytest
 
 from app.agents.tools import build_tools
+from app.api.personal import money_graph
 from app.approval.store import InMemoryStore
 from app.personal import service
 from app.v15 import evidence_links
@@ -79,3 +81,20 @@ def test_agent_requires_confirmation_after_scope_change(store):
     assert read(store, "get_memories", "pass-b") == []
     service.delete_memory(store, mem.memory_id)
     assert read(store, "get_memories") == []
+
+
+def test_money_graph_and_agent_exclude_the_same_invalid_case_links(store):
+    attach(store)
+    attach(store, "evd-conflict", conflicts=["amount"])
+    attach(store, "evd-missing", case_id="gone")
+    attach(store, "evd-other", pass_id="pass-b")
+
+    def graph_ids():
+        rows = json.loads(money_graph(store).body)["passes"]
+        return [eid for row in rows for eid in row["evidence_ids"]]
+
+    assert graph_ids() == ["evd-1"]
+    assert [item["source_ref"] for item in read(store, "build_evidence_list")] == graph_ids()
+    store.cases["new"] = SimpleNamespace(supersedes_case_id="case-a")
+    assert graph_ids() == []
+    assert read(store, "build_evidence_list") == []

@@ -819,6 +819,38 @@ def reevaluate_unlinked(store, *, at: datetime | None = None) -> list[dict[str, 
     return out
 
 
+def current_links(store, *, pass_id: str | None = None) -> list[tuple[str, str, str | None]]:
+    """돈 그래프와 Agent가 함께 쓰는 현재 유효한 연결. 호출부에서 store.lock을 잡는다."""
+    rows = []
+    cases: dict[str, str | None] = {}
+    for eid, _, link in store.list_docs(LINK):
+        if not isinstance(link, dict) or link.get("status") != "linked" or link.get("conflicts"):
+            continue
+        pid, cid = link.get("pass_id"), link.get("case_id")
+        if not isinstance(pid, str) or (pass_id is not None and pid != pass_id):
+            continue
+        if link.get("evidence_id") != eid:
+            continue
+        if cid is not None:
+            if not isinstance(cid, str):
+                continue
+            if cid not in cases:
+                case = store.get_case(cid)
+                cases[cid] = case.pass_id if case and store.successor_case(cid) is None else None
+            if cases[cid] != pid:
+                continue
+        hit = store.get_doc(EVIDENCE, eid)
+        item = hit[1] if hit else None
+        if (
+            isinstance(item, dict)
+            and item.get("status") == "linked"
+            and item.get("pass_id") == pid
+            and item.get("evidence_id") == eid
+        ):
+            rows.append((eid, pid, cid))
+    return rows
+
+
 def list_evidence(store, *, pass_id: str | None = None) -> list[dict[str, Any]]:
     rows = [_merged(store, body) for _id, _v, body in store.list_docs(EVIDENCE)]
     if pass_id is not None:

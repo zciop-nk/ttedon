@@ -188,20 +188,8 @@ def money_graph(store: Store):
             }
             for entry in store.list_passes()
         }
-        for eid, _, item in store.list_docs(evidence_links.EVIDENCE):
-            if not isinstance(item, dict) or item.get("status") != "linked":
-                continue
-            pid = item.get("pass_id")
-            if not isinstance(pid, str) or pid not in passes or item.get("evidence_id") != eid:
-                continue
-            hit = store.get_doc(evidence_links.LINK, eid)
-            link = hit[1] if hit else None
-            if (
-                isinstance(link, dict)
-                and link.get("status") == "linked"
-                and link.get("pass_id") == pid
-                and link.get("evidence_id") == eid
-            ):
+        for eid, pid, _ in evidence_links.current_links(store):
+            if pid in passes:
                 passes[pid]["evidence_ids"].append(eid)
         for check in list_checks(store):
             if (
