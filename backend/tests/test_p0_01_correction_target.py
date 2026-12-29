@@ -1,4 +1,5 @@
 """S03: explicit correction must target the original incident."""
+
 import asyncio
 from contextlib import nullcontext
 from types import SimpleNamespace
@@ -27,6 +28,4 @@ def test_explicit_correction_prefers_original_case(monkeypatch):
     assert result["superseded"] == "original-case"
     assert result["correction"] == [graph.ReasonCode.CORRECTION_RECEIVED]
     invalidate.assert_called_once_with(store, "pass", "correction")
-    store.prior_notice_case_id.assert_called_once_with(
-        "pass", "original-notice", "correction"
-    )
+    store.prior_notice_case_id.assert_called_once_with("pass", "original-notice", "correction")
