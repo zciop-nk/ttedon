@@ -145,6 +145,17 @@ try {
     await shot(main, "loan-new-active", `/loans/${id}`);
     await call("POST", `/api/loans/${id}/repayments`, { amount: 300000, on: day(-12), evidence_ref: "계좌 입금 알림" });
     await shot(main, "loan-partial", `/loans/${id}`); await shot(main, "passes", "/passes");
+    await shot(main, "money-agenda", "/passes", { act: async (p) => {
+      const summary = p.getByText("내 돈 확인할 일과 예상 미사용 금액", { exact: true });
+      const response = p.waitForResponse(r => r.url().endsWith("/api/personal/money-dashboard") && r.request().method() === "GET");
+      await summary.click();
+      const result = await response;
+      if (!result.ok()) throw new Error("money dashboard " + result.status());
+      const data = await result.json();
+      await p.getByText(data.as_of + " 기준 · 확인할 일 " + data.agenda.items.length + "건", { exact: true }).waitFor();
+      const links = p.locator("details").filter({ has: summary }).locator("ol a");
+      if (await links.count() !== data.agenda.items.length) throw new Error("missing agenda links");
+    } });
     await call("POST", "/api/loans", { counterparty_ref: "동생", principal: 50000, due_on: "2026-12-25", interest_kind: "unknown", funded: true });
     await shot(main, "calendar-busy", "/refunds"); await shot(main, "calendar-day", "/refunds", { full: false, act: async (p) => { await p.getByRole("button", { name: /25일.*일정/ }).first().click(); await p.getByRole("dialog").waitFor(); await p.waitForTimeout(300); } });
     await shot(main, "select-open", "/notices/new", { full: false, act: async (p) => { await p.locator(".sj-dd > button").first().click(); } });
