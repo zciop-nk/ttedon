@@ -5,6 +5,7 @@ from contextlib import nullcontext
 from types import SimpleNamespace
 from unittest.mock import Mock
 
+from app.approval.store import InMemoryStore
 from app.graph import notice_graph as graph
 
 
@@ -48,3 +49,20 @@ def test_correction_without_valid_original_preserves_pending_target(monkeypatch)
     }
     result = asyncio.run(graph.order(state, {}))
     assert result["superseded"] == "pending-case"
+
+
+def test_original_case_lookup_rejects_cross_pass_and_future_notices():
+    store = InMemoryStore()
+    store.notice_acceptance.update(
+        {
+            "original": ("pass", "original-case"),
+            "current": ("pass", "current-case"),
+            "foreign": ("other-pass", "foreign-case"),
+            "future": ("pass", "future-case"),
+        }
+    )
+    store.notice_seq.update({"original": 1, "foreign": 2, "current": 3, "future": 4})
+    assert store.prior_notice_case_id("pass", "original", "current") == "original-case"
+    assert store.prior_notice_case_id("pass", "foreign", "current") is None
+    assert store.prior_notice_case_id("pass", "future", "current") is None
+    assert store.prior_notice_case_id("pass", "current", "current") is None
