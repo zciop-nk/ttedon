@@ -97,3 +97,9 @@ body {
   letter-spacing: -0.01em;
   word-break: keep-all;
 }
+
+/* 키보드로 이동할 때 테마별 버튼 초기화 뒤에도 포커스 위치를 표시한다. */
+html body :is(a[href], button, input, textarea, select, summary, [tabindex="0"]):focus-visible {
+  outline: 2px solid #146346 !important;
+  outline-offset: 2px;
+}

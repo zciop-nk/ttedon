@@ -101,7 +101,19 @@ try {
     await shot(main, "register", "/register"); await shot(main, "register-pass", "/register/pass"); await shot(main, "register-upload", "/register/upload");
     const { fileURLToPath } = await import("node:url");
     const doc = fileURLToPath(new URL("./fixtures/contract.pdf", import.meta.url));
-    const read = async (p) => { await p.setInputFiles("#doc", doc); await p.getByRole("button", { name: "이 파일 읽기" }).click(); await p.locator(".dr-paper img").waitFor(); };
+    const read = async (p) => {
+      await p.setInputFiles("#doc", doc);
+      await p.getByRole("button", { name: "이 파일 읽기" }).click();
+      const source = p.getByRole("tab", { name: "원문 보기" });
+      try {
+        await source.waitFor();
+        if (await source.getAttribute("aria-selected") !== "true") await source.click();
+        await p.locator(".dr-paper img").waitFor();
+      } catch (e) {
+        const status = await p.locator('[role="alert"],[role="status"]').allTextContents();
+        throw new Error("PDF preview " + JSON.stringify(status).slice(0, 180) + " " + e.message);
+      }
+    };
     await shot(main, "read-overview", "/register/upload", { full: false, act: async (p) => { await read(p); await p.locator(".dr-stage").dispatchEvent("pointerdown"); } });
     await shot(main, "read-zoom", "/register/upload", { full: false, act: async (p) => { await read(p); await p.locator(".dr-stage").dispatchEvent("pointerdown"); await p.getByRole("button", { name: "하나씩 보기" }).click(); await p.waitForTimeout(500); } });
     await shot(main, "read-fields", "/register/upload", { act: async (p) => { await read(p); await p.getByRole("tab", { name: /읽은 값/ }).click(); } }); await shot(main, "register-talk", "/register/talk"); await shot(main, "register-talk-text", "/register/talk", { act: async (p) => { await p.getByLabel("들은 말").fill("친구 B한테 100만 원 1월 25일까지 빌려줬어"); } });

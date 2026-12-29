@@ -4,7 +4,9 @@ permissions:
   contents: read
 jobs:
   browser:
-    if: github.head_ref == 'feat/v15-rc5-ui' && github.event.pull_request.number == 115
+    if: >-
+      (github.head_ref == 'feat/v15-rc5-ui' && github.event.pull_request.number == 115) ||
+      (github.head_ref == 'integration/5.2-p0-preview' && github.event.pull_request.number == 55)
     runs-on: ubuntu-24.04
     timeout-minutes: 24
     env:
@@ -37,7 +39,9 @@ jobs:
           npm test
           npm run build
           npm install --prefix /tmp/browser --ignore-scripts playwright@1.56.1 axe-core@4.10.3
-          /tmp/browser/node_modules/.bin/playwright install --with-deps chromium
+          chrome=$(command -v google-chrome)
+          "$chrome" --version
+          echo "CHROMIUM=$chrome" >> "$GITHUB_ENV"
       - run: |
           cd backend
           uv sync --frozen

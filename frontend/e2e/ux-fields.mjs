@@ -25,8 +25,7 @@ try {
 
     // 1) 날짜 칸: 아이콘이 아니라 칸의 글자 부분을 눌러도 열림
     const due = page.locator("#due");
-    const box = await due.boundingBox();
-    await page.mouse.click(box.x + 24, box.y + box.height / 2);
+    await due.click({ position: { x: 24, y: 20 } });
     const dp = page.locator(".dp");
     check(width, "date: 칸 글자 부분 클릭으로 달력 열림", await dp.isVisible());
     const dpBox = await dp.boundingBox();
@@ -110,8 +109,7 @@ try {
     await ctx2.request.post(`${API}/api/session`);
     await p2.goto(`${UI}/notices/new`, { waitUntil: "networkidle" });
     const ddBtn = p2.locator(".sj-dd > button").nth(1);
-    const b2 = await ddBtn.boundingBox();
-    await p2.mouse.click(b2.x + 20, b2.y + b2.height / 2);
+    await ddBtn.click({ position: { x: 20, y: 20 } });
     const list = p2.locator(".sj-dd[data-open] .dd-menu");
     check(width, "select: 칸 왼쪽 글자 눌러도 열림", await list.isVisible());
     const lb = await list.boundingBox();

@@ -60,6 +60,8 @@ def finished_case(c: TestClient) -> dict:
 
 
 PROTECTED = [
+    ("get", "/api/personal/money-graph"),
+    ("get", "/api/personal/money-summary"),
     ("get", "/api/passes"),
     ("post", "/api/notices"),
     ("get", "/api/cases/x"),
@@ -338,3 +340,45 @@ def test_voice_preferences_isolated_between_sessions(registry):
     assert a.get("/api/voice/preferences").json()["voice"] == "coral"
     other = b.get("/api/voice/preferences").json()
     assert other["voice"] == "alloy" and other["proactive_voice"] is False and other["version"] == 0
+
+
+def test_personal_money_http_isolation_and_revocation(registry):
+    from app.v15 import evidence_links
+    from tests.test_flow import user
+
+    owner, other = guest(), guest()
+    sid = owner.cookies[COOKIE]
+    store = registry.get(sid)
+    graph = "/api/personal/money-graph"
+    summary = "/api/personal/money-summary"
+    before = other.get(summary)
+    assert before.status_code == 200
+    assert "no-store" in before.headers["cache-control"]
+    with store.lock:
+        store.save_pass(user("pass-private"))
+        data = {
+            "pass_id": "pass-private",
+            "evidence_id": "ev-private",
+            "status": "linked",
+            "text": "PRIVATE-OCR-TEXT",
+        }
+        for kind in (evidence_links.EVIDENCE, evidence_links.LINK):
+            store.put_doc(kind, "ev-private", data)
+
+    result = owner.get(graph)
+    assert result.status_code == 200
+    assert "no-store" in result.headers["cache-control"]
+    assert "PRIVATE-OCR-TEXT" not in result.text
+    rows = {row["pass_id"]: row for row in result.json()["passes"]}
+    assert rows["pass-private"]["evidence_ids"] == ["ev-private"]
+    unrelated = other.get(graph)
+    assert unrelated.status_code == 200
+    assert "pass-private" not in unrelated.text
+    assert "ev-private" not in unrelated.text
+    assert other.get(summary).json() == before.json()
+    assert owner.get(summary).json()["unused_pass_value"] > before.json()["unused_pass_value"]
+
+    assert registry.drop(sid)
+    assert owner.get(graph).status_code == 401
+    assert owner.get(summary).status_code == 401
+    assert other.get(summary).json() == before.json()

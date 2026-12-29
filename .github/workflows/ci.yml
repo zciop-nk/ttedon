@@ -40,6 +40,12 @@ jobs:
         run: |
           uv run python ../docs/pm/stub_pack_runner.py --backend . --production-approval > /tmp/eval-now.json || true
           uv run python ../docs/pm/regression_gate.py ../eval/results/2026-12-22/runner-adapters/stub-production-approval.json /tmp/eval-now.json
+      - name: Frozen rev1 evaluation (93 cases, 38 mandatory safety)
+        run: |
+          result=0
+          uv run python ../docs/pm/stub_pack_runner.py --backend . --production-approval --manifest expected_cases_v1_5_rev1.json > /tmp/eval-rev1.json || result=$?
+          case "$result" in 0|1|3) ;; *) exit "$result" ;; esac
+          uv run python ../docs/pm/regression_gate.py ../eval/results/2026-12-22/final-0850/stub-production-approval-rev1.json /tmp/eval-rev1.json --rev1
 
   frontend:
     runs-on: ubuntu-latest
