@@ -454,7 +454,9 @@ def run_tick(
                             "error_type": rep.get("error"),
                             "retry_after": (
                                 now() + timedelta(seconds=min(3600, 60 * 2 ** min(count, 6)))
-                            ).isoformat() if failed else None,
+                            ).isoformat()
+                            if failed
+                            else None,
                         },
                         expected_version=previous[0] if previous else 0,
                     )
