@@ -83,3 +83,26 @@ def test_cohort_excludes_repeat_refunded_and_before_visit():
     assert actual["cac_krw"] == 5000
     assert actual["visit_to_first_payment"] == 1 / 3
     assert acquisition([], orders, day, None)["cac_krw"] is None
+
+
+def test_expiry_skips_stale_exhausted_or_settled():
+    from app.scheduler.router import _pass_expiry_notification
+
+    item = SimpleNamespace(
+        pass_id="pt",
+        contract=SimpleNamespace(expires_on="2027-02-25", total_sessions=30),
+        usage=SimpleNamespace(used_sessions=8),
+        is_settled=lambda: False,
+    )
+    store = SimpleNamespace(get_pass=lambda key: item)
+    ev = SimpleNamespace(
+        ref=SimpleNamespace(ref_id="pt"),
+        source_ref="pass_expiry:pt:2027-01-15:D-7",
+    )
+    assert _pass_expiry_notification(store, ev) is None
+    ev.source_ref = "pass_expiry:pt:2027-02-25:D-7"
+    item.usage.used_sessions = 30
+    assert _pass_expiry_notification(store, ev) is None
+    item.usage.used_sessions = 8
+    item.is_settled = lambda: True
+    assert _pass_expiry_notification(store, ev) is None

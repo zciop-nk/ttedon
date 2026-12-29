@@ -4,6 +4,7 @@
 // 승인은 여기서 하지 않고 사건의 요청서 검토 화면으로 보내요. 다시 확인·멈춤·재개·취소만 이 화면에서 해요.
 import Link from "next/link";
 import { useState } from "react";
+import { WorkAccess } from "./work-access";
 import { GoalControls } from "./goal-controls";
 import { GoalTools } from "./goal-tools";
 import { ReplyFollowups } from "./reply-followups";
@@ -77,6 +78,7 @@ export function GoalScreen({ id }: { id: string }) {
     <RowLink href={`/goals/${encodeURIComponent(g.goal_id)}/receipt`} title="성과 영수증 보기" sub="끝낸 단계·확인 도구·요청서 기록" />
     <div className="folds">
       {(g.kind === "refund_recovery" || !g.kind) && <ReplyFollowups goalId={g.goal_id} caseId={caseId} />}
+      <WorkAccess goal={g} reload={reload} />
       <GoalControls g={g} update={setData} />
       <GoalTools goalId={g.goal_id} version={g.version} status={g.status} onChanged={reload} />
       <Fold title="지나온 기록" sub={`${g.history.length}건`}>

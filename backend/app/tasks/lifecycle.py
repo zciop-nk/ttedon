@@ -932,7 +932,9 @@ def advance_all(
     store, *, as_of: datetime, model_factory: Callable[[], Any] | None = None, billing=None
 ) -> dict:
     """스케줄러 tick: 끝나지 않은 목표를 하루 한 번(trigger=날짜) 다시 관측."""
-    day = as_of.date().isoformat() if isinstance(as_of, datetime) else date.today().isoformat()
+    from app.approval.store import KST
+
+    day = as_of.astimezone(KST).date().isoformat()
     moved = 0
     failures = 0
     for g in list_goals(store):
@@ -1021,6 +1023,8 @@ def view(goal: dict, version: int | None = None) -> dict:
     steps = goal["steps"]
     from .insights import report
 
+    if goal.get("work_payment_id"):
+        out["work_bound"] = True
     out["report"] = report(goal)
     out["policy"] = policy(goal)
     out["follow_ups_sent"] = goal.get("follow_ups", 0)

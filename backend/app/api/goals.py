@@ -115,6 +115,11 @@ def pause_goal(goal_id: str, store: Store):
 @router.post("/goals/{goal_id}/resume")
 def resume_goal(goal_id: str, request: Request, store: Store):
     try:
+        from app.billing.pilot import may_advance
+
+        hit = lc.get_goal(store, goal_id)
+        if hit and not may_advance(request.app.state.billing_registry, hit[1], now()):
+            return JSONResponse({"error": "work_access_ended"}, status_code=403)
         lc.set_paused(store, goal_id, False, now=now())
         lc.advance(store, goal_id, now=now(), billing=request.app.state.billing_registry)
     except lc.GoalError as e:
