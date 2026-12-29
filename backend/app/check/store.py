@@ -467,16 +467,24 @@ class GuestCheckCache:
             cur = conn.execute("DELETE FROM guest_checks WHERE check_id = %s", (check_id,))
             return cur.rowcount > 0
 
-    def pop_for_claim(self, check_id: str) -> tuple[str, dict[str, Any] | None]:
-        """로그인 계정 승계 전용 1회 소비 — 성공하면 임시 레코드를 즉석에서 지운다(원자적).
+    def pop_for_claim(
+        self, check_id: str, access_token: str | None
+    ) -> tuple[str, dict[str, Any] | None]:
+        """소유 쿠키를 확인하고 임시 점검을 원자적으로 1회 이관한다.
 
-        승계는 로그인한 사용자가 check_id(1회용 승계 토큰)를 제시하는 방식도 허용한다.
-        다른 조회(GET·공유·PDF)는 반드시 소유 브라우저 쿠키가 있어야 한다.
+        check_id는 식별자일 뿐 소유권 증빙이 아니다. 조회와 동일하게
+        access_hash를 검증하고, 다르면 존재 여부도 노출하지 않는다.
         """
+        supplied = _token_hash(access_token)
+        if not supplied:
+            return "missing", None
         if self.pool is None:
             with self.lock:
                 entry = self._data.get(check_id)
                 if entry is None:
+                    return "missing", None
+                stored = entry.get("access_hash")
+                if not stored or not secrets.compare_digest(supplied, stored):
                     return "missing", None
                 if self.clock() >= entry["expires_at"]:
                     return "expired", None
@@ -485,12 +493,15 @@ class GuestCheckCache:
                 return "ok", rec
         with self.lock, self.pool.connection() as conn:
             row = conn.execute(
-                "SELECT body, expires_at FROM guest_checks WHERE check_id = %s FOR UPDATE",
+                "SELECT body, access_hash, expires_at FROM guest_checks"
+                " WHERE check_id = %s FOR UPDATE",
                 (check_id,),
             ).fetchone()
             if row is None:
                 return "missing", None
-            body, expires_at = row
+            body, stored, expires_at = row
+            if not stored or not secrets.compare_digest(supplied, str(stored)):
+                return "missing", None
             if self.clock() >= float(expires_at):
                 return "expired", None
             conn.execute("DELETE FROM guest_checks WHERE check_id = %s", (check_id,))

@@ -283,7 +283,12 @@ def _paid_access(request: Request, record: dict[str, Any]) -> tuple[bool, dict[s
     reg = _billing_registry(request)
     principal = record.get("payment_principal") or _principal(request)
     if reg is None or principal is None:
-        return True, {"paid": True, "revoked": False, "free_safety_info": True}
+        return False, {
+            "paid": False,
+            "revoked": True,
+            "reason": "entitlement_check_unavailable",
+            "free_safety_info": True,
+        }
     try:
         ent = billing_service.entitlement_status(
             reg,
@@ -931,8 +936,9 @@ def claim_check(check_id: str, request: Request):
                 "check": _account_view(request, existing),
             }
         return _err(404, "check_not_found", "점검 기록을 찾을 수 없어요")
-    # 승계는 check_id를 1회용 승계 토큰으로 쓰는 로그인 사용자도 허용한다(로그인 확인 뒤)
-    status, rec = _guest_cache(request).pop_for_claim(check_id)
+    # 게스트 점검은 생성 브라우저의 HttpOnly 소유 쿠키까지 확인한 뒤에만 이관한다.
+    # check_id만 알아도 다른 로그인 계정으로 빼앗을 수 있던 경로를 차단한다.
+    status, rec = _guest_cache(request).pop_for_claim(check_id, _check_token(request))
     if status == "expired":
         return _err(
             410,

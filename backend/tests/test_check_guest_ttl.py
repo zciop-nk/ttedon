@@ -169,26 +169,23 @@ def test_claim_moves_to_account_deletes_guest_record_and_is_idempotent(env):
     assert other.post(f"/api/check/{cid}/claim").status_code == 404
 
 
-def test_claim_accepts_check_id_as_one_time_claim_token_after_login(env):
-    """로그인한 사용자가 check_id(1회용 승계 토큰)만으로 승계 할 수 있지만 1회뿐이다."""
-    a = TestClient(app)
-    cid = a.post("/api/check/analyze", json={"text": PII_CONTRACT}).json()["check_id"]
-    owner = TestClient(app)  # 점검한 브라우저와 다른 클라이언트(쿠키 없음)에서 로그인만 한 상태
-    _login(owner, "other-browser")
-    claimed = owner.post(f"/api/check/{cid}/claim")
-    assert claimed.status_code == 200, claimed.text
-    assert claimed.json()["saved_to_account"] is True and claimed.json()["guest_record_deleted"]
+def test_claim_requires_original_browser_cookie_after_login(env):
+    """다른 브라우저가 check_id를 알아도 계정 이관으로 탈취할 수 없다."""
+    origin = TestClient(app)
+    cid = origin.post("/api/check/analyze", json={"text": PII_CONTRACT}).json()["check_id"]
+    attacker = TestClient(app)
+    _login(attacker, "other-browser")
+    stolen = attacker.post(f"/api/check/{cid}/claim")
+    assert stolen.status_code == 404
+    assert stolen.json()["error"] == "check_not_found"
+    assert app.state.guest_check_cache.exists(cid)
+    assert origin.get(f"/api/check/{cid}").status_code == 200
+    _login(origin, "real-owner")
+    claimed = origin.post(f"/api/check/{cid}/claim")
+    assert claimed.status_code == 200
+    assert claimed.json()["guest_record_deleted"] is True
     assert app.state.guest_check_cache.count() == 0
-    # 원래 브라우저 쿠키도 게스트 레코드가 삭제돼 더는 못 읽는다
-    assert a.get(f"/api/check/{cid}").status_code == 404
-    # 제3의 계정이 같은 check_id로 또 승계 시도 → 404 (1회용)
-    third = TestClient(app)
-    assert third.post("/api/session").status_code == 201
-    _login(third, "third-person")
-    assert third.post(f"/api/check/{cid}/claim").status_code == 404
-    assert third.get(f"/api/check/{cid}").status_code == 404
-    # 승계한 계정은 계속 읽을 수 있다
-    assert owner.get(f"/api/check/{cid}").status_code == 200
+    assert attacker.post(f"/api/check/{cid}/claim").status_code == 404
 
 
 def test_login_before_analyze_stores_in_account_not_guest_cache(env):
