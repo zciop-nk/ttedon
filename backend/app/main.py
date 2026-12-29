@@ -314,13 +314,21 @@ def health_ready() -> dict:
     pd_status = publicdata_service.get_status(settings)
     ws = getattr(app.state, "workspace_provider", None)
     guest_cache = getattr(app.state, "guest_check_cache", None)
+    runner = getattr(app.state, "tick_runner", None)
+    last_tick = getattr(runner, "last_report", None) or {}
     return {
         "status": "ok" if db_ok else "degraded",
         "checks": {
             "database": db,
             "scheduler": {
                 "enabled": bool(settings.scheduler_enabled),
-                "runner_installed": getattr(app.state, "tick_runner", None) is not None,
+                "runner_installed": runner is not None,
+                "consecutive_failures": getattr(runner, "consecutive_failures", 0),
+                "last_failure_at": getattr(runner, "last_failure_at", None),
+                "state_scope": "process",
+                "last_failed_sessions": last_tick.get("failed_sessions", 0),
+                "last_deferred_sessions": last_tick.get("deferred_sessions", 0),
+                "last_state_write_failures": last_tick.get("state_write_failures", 0),
             },
             "connectors": {
                 "google_mode": getattr(ws, "mode", "stub"),

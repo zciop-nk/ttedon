@@ -45,6 +45,8 @@ class TickRunner:
         self.lock_key = lock_key
         self._lock = threading.Lock()
         self.last_report: dict[str, Any] | None = None
+        self.consecutive_failures = 0
+        self.last_failure_at: float | None = None
 
     @contextmanager
     def _advisory_lock(self) -> Iterator[bool]:
@@ -88,8 +90,20 @@ class TickRunner:
                     billing=self.billing,
                 )
             out = {"executed": True, **report}
+            details = report.get("details", [])
+            out["failed_sessions"] = sum("error" in row for row in details)
+            out["deferred_sessions"] = sum(bool(row.get("retry_deferred")) for row in details)
+            out["state_write_failures"] = sum(
+                row.get("execution_state_saved") is False for row in details
+            )
             self.last_report = out
+            self.consecutive_failures = 0
+            self.last_failure_at = None
             return out
+        except Exception:
+            self.consecutive_failures += 1
+            self.last_failure_at = time.time()
+            raise
         finally:
             self._lock.release()
 
