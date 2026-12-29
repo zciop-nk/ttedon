@@ -75,3 +75,15 @@ html body .sj-dd > button:not(:disabled) {
 html body .sj-dd > button:not(:disabled):hover {
   background-color: #f5fbf7 !important;
 }
+
+/* 좁은 화면에서 파일 선택기의 기본 너비가 설정 영역을 늘리지 않도록 한다. */
+#voice, #voice :has(#voice-sample), #voice-sample {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+#voice-sample {
+  box-sizing: border-box;
+  width: 100%;
+  contain: inline-size;
+}
