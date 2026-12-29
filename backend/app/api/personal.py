@@ -102,7 +102,9 @@ def money_summary(store: Store):
                 if money.remaining_installment_principal is None:
                     result["unknown_installment_values"] += 1
                 else:
-                    result["remaining_installment_principal"] += money.remaining_installment_principal
+                    result["remaining_installment_principal"] += (
+                        money.remaining_installment_principal
+                    )
         checks_by_pass = {}
         for check in list_checks(store):
             if check.status is RefundCheckStatus.SUPERSEDED:
