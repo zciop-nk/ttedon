@@ -6,7 +6,8 @@ jobs:
   browser:
     if: >-
       (github.head_ref == 'feat/v15-rc5-ui' && github.event.pull_request.number == 115) ||
-      (github.head_ref == 'integration/5.2-p0-preview' && github.event.pull_request.number == 55)
+      (github.head_ref == 'integration/5.2-p0-preview' && github.event.pull_request.number == 55) ||
+      (github.head_ref == 'feat/6.0-personal-money-dashboard' && github.event.pull_request.number == 56)
     runs-on: ubuntu-24.04
     timeout-minutes: 24
     env:

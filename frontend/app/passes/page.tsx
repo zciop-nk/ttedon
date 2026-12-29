@@ -5,6 +5,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useState } from "react";
 import { ProductShell } from "@/components/product-shell";
 import { OpportunityPanel } from "@/components/opportunity-panel";
+import { MoneyAgenda } from "@/components/money-agenda";
 import { MoneySummary } from "@/components/money-summary";
 import { PassPortfolio } from "@/components/pass-portfolio";
 import { TdIcon } from "@/components/td/icon";
@@ -57,6 +58,7 @@ function Passes() {
     {(f === "all" || f === "need") && need.length > 0 && <div className="stack mt-8">{need.map(x => x.el)}</div>}
     {(f === "all" || f === "use") && use.length > 0 && <>{f === "all" && need.length > 0 && <SecT title="이용 중" />}<div className="stack">{use.map(p => <PassCard key={p.pass_id} p={p} all={data.passes} />)}</div></>}
     {(f === "all" || f === "done") && done.length > 0 && <>{f === "all" && <SecT title="완료" />}<div className="stack">{done.map(l => <LoanCard key={l.loan.loan_id} v={l} />)}</div></>}
+    {f === "all" && <MoneyAgenda />}
     {f === "all" && <PassPortfolio passes={data.passes} />}
     {f === "all" && <OpportunityPanel />}
     {f !== "all" && !{ need, use, done }[f].length && <p className="p dim mt-24">{none}</p>}
