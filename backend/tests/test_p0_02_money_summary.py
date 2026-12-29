@@ -82,6 +82,7 @@ def test_money_summary_pass_values_are_separate(monkeypatch):
     assert body["expiry_unknown_value"] == 0
     assert body["remaining_installment_principal"] == 200000
     assert body["unknown_pass_values"] == 1
+    assert body["projection_unknown_count"] == 1
     assert body["unknown_installment_values"] == 1
     assert summarize.call_count == 2
 
@@ -138,7 +139,7 @@ def test_expiring_value_includes_today_and_day_30_only(monkeypatch):
     monkeypatch.setattr(personal, "summarize", lambda _: SimpleNamespace(unused_value=1000))
     monkeypatch.setattr(personal.prevention, "predict_pace", lambda *args: {})
     body = json.loads(personal.money_summary(store).body)
-    assert body["projection_unknown_count"] == 3
+    assert body["projection_unknown_count"] == 4
     assert body["unused_pass_value"] == 5000
     assert body["expired_unused_value"] == 1000
     assert body["expiring_within_30_days_value"] == 2000
