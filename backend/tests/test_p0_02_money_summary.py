@@ -12,7 +12,7 @@ def test_money_summary_empty():
     body = json.loads(response.body)
     assert body["receivable_principal"] == 0
     assert body["payable_principal"] == 0
-    assert body["scope"] == "loans_only"
+    assert body["scope"] == "loans_and_passes"
     assert response.headers["cache-control"] == "no-store"
 
 
@@ -53,3 +53,26 @@ def test_money_summary_separates_directions_and_unverified(monkeypatch):
     assert body["confirmed_received"] == 300000
     assert body["confirmed_paid"] == 100000
     assert body["unverified_agreements"] == 1
+
+
+def test_money_summary_pass_values_are_separate(monkeypatch):
+    store = InMemoryStore()
+    entries = [
+        SimpleNamespace(is_settled=lambda: False, payment=SimpleNamespace(installment=True)),
+        SimpleNamespace(is_settled=lambda: False, payment=SimpleNamespace(installment=True)),
+        SimpleNamespace(is_settled=lambda: True),
+    ]
+    monkeypatch.setattr(store, "list_passes", lambda: entries)
+    summarize = Mock(
+        side_effect=[
+            SimpleNamespace(unused_value=420000, remaining_installment_principal=200000),
+            SimpleNamespace(unused_value=None, remaining_installment_principal=None),
+        ]
+    )
+    monkeypatch.setattr(personal, "summarize", summarize)
+    body = json.loads(personal.money_summary(store).body)
+    assert body["unused_pass_value"] == 420000
+    assert body["remaining_installment_principal"] == 200000
+    assert body["unknown_pass_values"] == 1
+    assert body["unknown_installment_values"] == 1
+    assert summarize.call_count == 2
