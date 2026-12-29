@@ -16,6 +16,7 @@ from app.loans import service as loans
 from app.personal import service as personal
 from app.schemas import Tone
 from app.schemas.loan import FundedStatus, LoanRole, LoanStatus
+from app.verify.money import summarize
 
 from .deps import Store
 
@@ -63,15 +64,32 @@ def patch_profile(body: ProfilePatchIn, store: Store):
 
 @router.get("/money-summary")
 def money_summary(store: Store):
-    """현재 세션의 차용 원금과 증빙 확인 상환을 읽기 전용으로 집계한다."""
+    """현재 세션의 차용 및 이용권 금액을 서로 합산하지 않고 집계한다."""
     result = {
         "receivable_principal": 0,
         "payable_principal": 0,
         "confirmed_received": 0,
         "confirmed_paid": 0,
         "unverified_agreements": 0,
+        "unused_pass_value": 0,
+        "remaining_installment_principal": 0,
+        "unknown_pass_values": 0,
+        "unknown_installment_values": 0,
     }
     with store.lock:
+        for entry in store.list_passes():
+            if entry.is_settled():
+                continue
+            money = summarize(entry)
+            if money.unused_value is None:
+                result["unknown_pass_values"] += 1
+            else:
+                result["unused_pass_value"] += money.unused_value
+            if entry.payment.installment is not None:
+                if money.remaining_installment_principal is None:
+                    result["unknown_installment_values"] += 1
+                else:
+                    result["remaining_installment_principal"] += money.remaining_installment_principal
         for loan in loans.list_loans(store):
             progress = loans.repayment_progress(loan)
             lender = loan.role is LoanRole.LENDER
@@ -89,6 +107,6 @@ def money_summary(store: Store):
             key = "receivable_principal" if lender else "payable_principal"
             result[key] += max(0, progress["balance"])
     return JSONResponse(
-        {"currency": "KRW", "scope": "loans_only", **result},
+        {"currency": "KRW", "scope": "loans_and_passes", **result},
         headers={"Cache-Control": "no-store"},
     )
