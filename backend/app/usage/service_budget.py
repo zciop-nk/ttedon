@@ -507,7 +507,8 @@ class _ServiceBudgetCallback(_callback_base()):  # type: ignore[misc]
         self.subject = subject
         self._settings = settings
         self._runs: dict[Any, str | None] = {}
-        self._last_subject: tuple[bool, str | None] = (False, None)
+        empty: tuple[bool, str | None] = (False, None)
+        self._last_subject = contextvars.ContextVar("llm_budget_subject", default=empty)
         self._lock = threading.Lock()
 
     def _settings_obj(self) -> Any:
@@ -538,7 +539,7 @@ class _ServiceBudgetCallback(_callback_base()):  # type: ignore[misc]
             if run_id is not None:
                 self._runs[run_id] = subject
             else:
-                self._last_subject = (True, subject)
+                self._last_subject.set((True, subject))
 
     def _end_subject(self, run_id: Any = None) -> str | None:
         """호출 시작 때 기억한 subject. 그런 기록이 없으면 지금 contextvar로 대신한다."""
@@ -547,8 +548,9 @@ class _ServiceBudgetCallback(_callback_base()):  # type: ignore[misc]
                 if run_id in self._runs:
                     return self._runs.pop(run_id)
             else:
-                seen, last = self._last_subject
+                seen, last = self._last_subject.get()
                 if seen:
+                    self._last_subject.set((False, None))
                     return last
         return self._resolve_subject()
 
@@ -558,7 +560,12 @@ class _ServiceBudgetCallback(_callback_base()):  # type: ignore[misc]
     def on_llm_start(self, serialized, prompts, **kwargs):
         self._before(kwargs.get("run_id"))
 
+    def on_llm_error(self, error, **kwargs):
+        # 실패한 호출의 사용자 참조만 제거한다. 예외 원문은 보관하지 않는다.
+        self._end_subject(kwargs.get("run_id"))
+
     def on_llm_end(self, response, **kwargs):
+        subject = self._end_subject(kwargs.get("run_id"))
         usage = (getattr(response, "llm_output", None) or {}).get("token_usage") or {}
         total = usage.get("total_tokens")
         if total is None:
@@ -568,7 +575,6 @@ class _ServiceBudgetCallback(_callback_base()):  # type: ignore[misc]
                     meta = getattr(getattr(g, "message", None), "usage_metadata", None) or {}
                     total += int(meta.get("total_tokens", 0) or 0)
         total = max(0, int(total or 0))
-        subject = self._end_subject(kwargs.get("run_id"))
         if total:
             SERVICE_BUDGET.add("llm_tokens", total)
             cost = estimate_llm_cost_micros(total, settings=self._settings_obj())
