@@ -106,9 +106,13 @@ def money_summary(store: Store):
                 elif (expiry - today).days <= 30:
                     result["expiring_within_30_days_value"] += money.unused_value
             # 예측은 실제 손실이나 환급액이 아니다. 휴회 중에는 추정하지 않는다.
-            if money.unused_value is not None and money.unused_value > 0:
+            if money.unused_value is None:
+                result["projection_unknown_count"] += 1
+            elif money.unused_value > 0:
                 expiry = entry.contract.expires_on
-                if expiry is not None and expiry >= today:
+                if expiry is None:
+                    result["projection_unknown_count"] += 1
+                elif expiry >= today:
                     state = pauses.pause_state(store, entry.pass_id, as_of=today)
                     if state["paused"] or state["scheduled"]:
                         result["projection_unknown_count"] += 1
@@ -120,9 +124,7 @@ def money_summary(store: Store):
                         if value is None:
                             result["projection_unknown_count"] += 1
                         else:
-                            result["projected_unused_value"] += min(
-                                money.unused_value, value
-                            )
+                            result["projected_unused_value"] += min(money.unused_value, value)
             if entry.payment.installment is not None:
                 if money.remaining_installment_principal is None:
                     result["unknown_installment_values"] += 1
