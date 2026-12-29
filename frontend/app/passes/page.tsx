@@ -5,6 +5,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useState } from "react";
 import { ProductShell } from "@/components/product-shell";
 import { OpportunityPanel } from "@/components/opportunity-panel";
+import { MoneySummary } from "@/components/money-summary";
 import { PassPortfolio } from "@/components/pass-portfolio";
 import { TdIcon } from "@/components/td/icon";
 import { LoanCard, PassCard } from "@/components/td/promise-card";
@@ -48,6 +49,7 @@ function Passes() {
     <State face="E10" title="아직 챙길 약속이 없어요" action={<Link className="btn pri" href="/register">약속 등록하기</Link>}>이용권이나 빌려준 돈을 하나만 알려 주세요.</State><div className="mt-16"><RowLink href="/check/pass" title="이용권 소진 계산" sub="만료 전에 몇 회가 남을지 계산해요" /></div>
     <div className="mt-16"><RowLink href="/transfers" title="이용권 넘기기·받기" sub="넘기거나 넘겨받기 전에 조건을 확인해요" /></div></ProductShell>;
   return <ProductShell current="/passes" title="내 약속" action={plus}>
+    {f === "all" && <MoneySummary passes={data.passes} loans={data.loans} cases={latest} />}
     <div className="filters" role="group" aria-label="약속 거르기">
       {([["all", `전체 ${count}`], ["need", `챙기는 중 ${need.length}`], ["use", `이용 중 ${use.length}`], ["done", `완료 ${done.length}`]] as [F, string][])
         .map(([v, l]) => <button key={v} type="button" aria-pressed={f === v} onClick={() => setF(v)}>{l}</button>)}

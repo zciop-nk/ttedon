@@ -40,6 +40,7 @@ PG 결제 조회 API로 금액·상태를 한 번 더 교차 확인한다(``cros
 from __future__ import annotations
 
 import json
+from datetime import datetime
 from typing import Any
 
 from fastapi import APIRouter, Request
@@ -49,6 +50,7 @@ from pydantic import AliasChoices, BaseModel, ConfigDict, Field
 from app.billing import billing_key as billing_key_service
 from app.billing import refund_rules
 from app.billing import service as billing_service
+from app.billing.pilot import KST, work_window
 from app.billing.providers import (
     CheckoutRequest,
     PaymentProvider,
@@ -1180,3 +1182,20 @@ async def billing_webhook(request: Request):
         return billing_service.apply_webhook_event(_registry(request), event)
     except BillingError as e:
         return _fail(e)
+
+
+@router.get("/billing/payments/{payment_id}/work-window")
+def get_work_window(payment_id: str, request: Request):
+    """실결제 30일 관리 자격 조회. 사건 배정이나 업무 실행은 하지 않는다."""
+    principal, _sid = _who(request)
+    if principal is None:
+        return _err(401, "session_required", NO_SESSION)
+    try:
+        ent = billing_service.entitlement_status(
+            _registry(request), principal=principal, payment_id=payment_id, require_real=True
+        )
+    except BillingError as exc:
+        return _fail(exc)
+    return JSONResponse(
+        work_window(ent, datetime.now(KST)), headers={"Cache-Control": "no-store"}
+    )

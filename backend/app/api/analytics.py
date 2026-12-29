@@ -18,6 +18,7 @@ from fastapi import APIRouter, Query, Request
 from fastapi.responses import JSONResponse
 
 from app.analytics import ops
+from app.billing.pilot import pilot_metrics
 from app.billing.store import BillingRegistry
 from app.check.store import (
     COLLECTION_EXPERIMENT,
@@ -29,6 +30,7 @@ from app.market import community
 from app.market.registry import MarketRegistry
 from app.support import service as support_service
 from app.support.store import SupportRegistry
+from app.usage.service_budget import SERVICE_BUDGET
 
 router = APIRouter(prefix="/api", tags=["analytics"])
 
@@ -163,4 +165,17 @@ def admin_analytics_overview(request: Request, days: int = Query(default=14, ge=
             "experiments": _experiments_payload(request),
             "partners": _partners_payload(request),
         }
+    )
+
+
+@router.get("/admin/analytics/pilot")
+def admin_pilot(request: Request):
+    guard = _guard(request)
+    if guard is not None:
+        return guard
+    return _no_store(
+        pilot_metrics(
+            _billing(request).list("payment"),
+            SERVICE_BUDGET.snapshot(settings=get_settings()),
+        )
     )
