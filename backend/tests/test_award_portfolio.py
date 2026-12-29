@@ -7,6 +7,7 @@ import pytest
 from app.api.deps import get_store
 from app.award import portfolio
 from app.p0b import prevention
+from app.schemas import DraftStatus
 from scripts.p0_repro._common import CLOSURE, notice
 from scripts.p0_repro._common import client as award_client
 from tests.test_flow import client as _flow_client_fixture  # noqa: F401 — 4개 이용권 저장소
@@ -114,3 +115,48 @@ def test_calendar_source_distinguishes_real_google_stub_and_not_connected():
         none = portfolio.optimize(store, as_of=date(2026, 12, 22), calendar_source="not_connected")
         assert none["calendar"]["events_checked"] == 0
         assert "expiry_day_event" not in [x["type"] for x in none["conflicts"]]
+
+
+def _set_effective(store, day):
+    c = store.list_cases()[0]
+    cls = c.classification.model_copy(update={"effective_on": day})
+    store.save_case(c.model_copy(update={"classification": cls}))
+
+
+def test_unusable_passes_are_not_recommended_first(flow_client):
+    store = flow_client.app.dependency_overrides[get_store]()
+    _with_expiry(store, "pass-a", date(2027, 3, 1))
+    _with_expiry(store, "pass-b", date(2027, 1, 14))
+    _with_expiry(store, "pass-d", date(2026, 12, 25))  # 다 쓴 이용권
+    _with_expiry(store, "pass-x", date(2026, 12, 1))  # 만료
+    case = notice(flow_client, CLOSURE)  # pass-a
+    flow_client.post("/api/goals", json={"case_id": case["case_id"]})
+    _set_effective(store, date(2026, 12, 15))
+
+    before = portfolio.optimize(store, as_of=date(2026, 12, 14))["passes"]
+    assert before[0]["pass_id"] == "pass-a" and before[0]["unusable_reason"] is None
+
+    out = portfolio.optimize(store, as_of=date(2026, 12, 15))
+    assert out["passes"][0]["pass_id"] == "pass-b" and out["passes"][0]["first_to_watch"]
+    assert {r["pass_id"]: r["unusable_reason"] for r in out["passes"]} == {
+        "pass-a": "closed",
+        "pass-b": None,
+        "pass-d": "all_used",
+        "pass-x": "expired",
+    }
+    assert "pass-a" not in {d["pass_id"] for d in out["ics_drafts"]}
+
+
+def test_closure_without_date_is_dropped_after_the_request_is_approved(flow_client):
+    store = flow_client.app.dependency_overrides[get_store]()
+    notice(flow_client, CLOSURE)
+    _set_effective(store, None)
+
+    def reason():
+        rows = portfolio.optimize(store, as_of=date(2026, 12, 22))["passes"]
+        return next(r["unusable_reason"] for r in rows if r["pass_id"] == "pass-a")
+
+    assert reason() is None
+    d = store.drafts_of(store.list_cases()[0])[0]
+    store.save_draft(d.model_copy(update={"status": DraftStatus.MOCK_SENT}))
+    assert reason() == "closed"

@@ -2925,13 +2925,13 @@ export function createV2Api(options: V2ClientOptions = {}) {
       }
       return blob;
     },
-    unlockCheck: (checkId: string, input: { payment_id: string }, opts: { signal?: AbortSignal } = {}) =>
+    unlockCheck: (checkId: string, input: { payment_id: string; share_token?: string; visitor_id?: string }, opts: { signal?: AbortSignal } = {}) =>
       request<CheckView>(
         `/api/check/${encodeURIComponent(checkId)}/unlock`,
-        { method: "POST", session: true, body: { payment_id: input.payment_id }, signal: opts.signal },
+        { method: "POST", session: true, body: input, signal: opts.signal },
         parseCheckView,
       ),
-    /** B09: 공유 링크 유입 이벤트(click → free → paid). 같은 유입은 서버가 1건으로 합친다. */
+    /** B09: 공유 링크 유입 이벤트(click → free). paid는 결제로 잠금을 풀 때 서버가 센다. 같은 유입은 서버가 1건으로 합친다. */
     recordShareEvent: (token: string, input: { stage: ShareEventStage; visitor_id?: string }, opts: { signal?: AbortSignal } = {}) =>
       request<ShareEventResult>(
         `/api/r/${encodeURIComponent(token)}/events`,

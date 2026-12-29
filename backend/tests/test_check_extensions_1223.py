@@ -10,6 +10,7 @@ import json
 import pytest
 from fastapi.testclient import TestClient
 
+from app.check import extensions as check_ext
 from app.main import app
 
 
@@ -136,9 +137,13 @@ def test_share_funnel_counts_and_dedup():
         c.post(f"/api/r/{token}/events", json={"stage": "free", "visitor_id": "v1"}).status_code
         == 201
     )
+    # 유료 단계는 브라우저가 보낼 수 없고, 방문자가 자기 점검을 결제로 열 때만 서버가 센다
+    refused = c.post(f"/api/r/{token}/events", json={"stage": "paid", "visitor_id": "v1"})
+    assert refused.status_code == 422 and refused.json()["error"] == "paid_stage_server_only"
+    reg = app.state.check_registry
     assert (
-        c.post(f"/api/r/{token}/events", json={"stage": "paid", "visitor_id": "v1"}).status_code
-        == 201
+        check_ext.record_paid_conversion(reg, token, visitor_id="v1", unlocked_check_id="chk-mine")
+        is not None
     )
     funnel = c.get(f"/api/check/{cid}/funnel").json()
     assert funnel["counts"] == {"click": 2, "free": 1, "paid": 1}
@@ -260,7 +265,8 @@ def _pay_and_unlock(c, cid, key):
     assert c.post(f"/api/billing/payments/{pid}/approve").status_code == 200
     unlocked = c.post(f"/api/check/{cid}/unlock", json={"payment_id": pid})
     assert unlocked.status_code == 200, unlocked.text
-    return pid, [it["headline"] for it in unlocked.json()["items"]]
+    opened = c.get(f"/api/check/{cid}")  # 유료 항목은 잠금 해제 응답이 아니라 리포트에서 열린다
+    return pid, [it["headline"] for it in opened.json()["items"]]
 
 
 def _refund(c, pid):

@@ -10,6 +10,7 @@ from __future__ import annotations
 from datetime import datetime, timedelta
 
 import httpx
+import pytest
 from test_checkout_pg_unlock_gate import (  # noqa: F401
     _analyze,
     _guest,
@@ -318,3 +319,94 @@ def test_mock_refund_request_allowed_before_view_and_blocked_after_view(monkeypa
     assert blocked.status_code == 409
     assert blocked.json()["error"] == "refund_blocked_after_view"
     assert blocked.json()["viewed"] is True
+
+
+def _unlocked(c, key):
+    cid = _analyze(c)["check_id"]
+    pid, _paid = _pay_real(c, key)
+    r = c.post(f"/api/check/{cid}/unlock", json={"payment_id": pid})
+    assert r.status_code == 200, r.text
+    return cid, pid, r.json()
+
+
+def _refund_blocked(c, pid):
+    return c.get(f"/api/billing/payments/{pid}/refund-eligibility").json()["reason_code"] == (
+        "refund_blocked_after_view"
+    )
+
+
+def test_unlock_answer_has_no_paid_content_so_it_is_not_a_view(checkout_env, monkeypatch):
+    """잠금 해제 응답만 받아 두고 환불하는 우회를 막는다: 응답에 유료 항목의 근거·상세가 없다."""
+    _use_toss(monkeypatch, _toss_handler())
+    c = _guest()
+    cid, pid, body = _unlocked(c, "b3-unlock-only")
+    assert body["paid"] is True and body["preview"] is True
+    hidden = [i for i in body["items"] if i["locked"]]
+    assert len(hidden) == len(body["items"]) - 1
+    assert all(not i.get("evidence") and not i.get("details") for i in hidden)
+    assert not _refund_blocked(c, pid)
+    assert c.get(f"/api/check/{cid}").json()["preview"] is False
+    assert _refund_blocked(c, pid)
+
+
+def test_paid_share_link_counts_as_view_but_making_it_does_not(checkout_env, monkeypatch):
+    _use_toss(monkeypatch, _toss_handler())
+    c = _guest()
+    cid, pid, _body = _unlocked(c, "b3-share")
+    token = c.post(f"/api/check/{cid}/share").json()["token"]
+    assert not _refund_blocked(c, pid)
+    assert c.get(f"/api/r/{token}").json()["locked_count"] == 0
+    assert _refund_blocked(c, pid)
+    content = checkout_env.get("payment", pid)["content"]
+    assert content["view_channels"][-1]["channel"] == "share_view"
+
+
+def test_free_share_link_is_not_a_paid_view(checkout_env, monkeypatch):
+    """결제 전에 만든 링크를 무료로 본 것은 열람이 아니다. 결제 뒤 그 링크가 열리면 열람이다."""
+    _use_toss(monkeypatch, _toss_handler())
+    c = _guest()
+    cid = _analyze(c)["check_id"]
+    token = c.post(f"/api/check/{cid}/share").json()["token"]
+    pid, _paid = _pay_real(c, "b3-share-first")
+    assert c.get(f"/api/r/{token}").json()["paid"] is False
+    assert not _refund_blocked(c, pid)
+    assert c.post(f"/api/check/{cid}/unlock", json={"payment_id": pid}).status_code == 200
+    assert not _refund_blocked(c, pid)
+    assert c.get(f"/api/r/{token}").json()["paid"] is True
+    assert _refund_blocked(c, pid)
+
+
+@pytest.mark.parametrize(
+    ("path", "body"), [("goal-draft", None), ("listing", {"vendor": "테스트 필라테스"})]
+)
+def test_other_paid_answers_count_as_view(checkout_env, monkeypatch, path, body):
+    _use_toss(monkeypatch, _toss_handler())
+    c = _guest()
+    cid, pid, _body = _unlocked(c, f"b3-{path}")
+    r = c.post(f"/api/check/{cid}/{path}", json=body)
+    assert r.status_code in (200, 201), r.text
+    assert _refund_blocked(c, pid)
+
+
+def test_paid_step_counts_only_visitors_who_paid_for_their_own_check(checkout_env, monkeypatch):
+    _use_toss(monkeypatch, _toss_handler())
+    owner, visitor = _guest(), _guest()
+    shared = _analyze(owner)["check_id"]
+    token = owner.post(f"/api/check/{shared}/share").json()["token"]
+
+    def paid():
+        return owner.get(f"/api/check/{shared}/funnel").json()["counts"]["paid"]
+
+    def pay(c, cid, key, who):
+        pid, _p = _pay_real(c, key)
+        ref = {"payment_id": pid, "share_token": token, "visitor_id": who}
+        for _ in range(2):  # 다시 불러도 한 번만 센다
+            assert c.post(f"/api/check/{cid}/unlock", json=ref).status_code == 200
+
+    visitor.post(f"/api/r/{token}/events", json={"stage": "click", "visitor_id": "v-1"})
+    pay(visitor, _analyze(visitor)["check_id"], "b3-never-clicked", "v-2")
+    assert paid() == 0  # 링크를 연 적 없는 방문자
+    pay(owner, shared, "b3-owner", "v-1")
+    assert paid() == 0  # 공유한 점검 자체의 결제
+    pay(visitor, _analyze(visitor)["check_id"], "b3-visitor", "v-1")
+    assert paid() == 1

@@ -27,6 +27,11 @@ from .store import COLLECTIONS, IngestRegistry
 DEFAULT_DAILY_LIMIT = 100
 MAX_DAILY_LIMIT = 500
 MAX_LABEL_LEN = 40
+MAX_ACTIVE_TOKENS = 5  # 한 사람이 동시에 쓸 수 있는 토큰
+MAX_TOKENS_PER_DAY = 10  # 폐기하고 다시 만들기를 되풀이해 한도를 피하지 못하게
+MAX_OWNER_DAILY_EVENTS = 500  # 토큰을 여러 개 만들어도 한 사람이 하루에 보낼 수 있는 수
+EVENT_RETENTION_DAYS = 90  # 받은 알림 기록·폐기한 토큰
+TIMELINE_RETENTION_DAYS = 365  # 사람별 기록
 DEFAULT_LABEL = "내 기기"
 TOKEN_PREFIX = "tdi_"
 
@@ -88,6 +93,7 @@ def _owner_key(user_id: str | None, session_id: str) -> str:
 
 
 # --- 토큰 ---
+@_locked
 def issue_token(
     registry: IngestRegistry,
     *,
@@ -107,6 +113,24 @@ def issue_token(
             422,
             "invalid_daily_limit",
             f"하루 한도는 1~{MAX_DAILY_LIMIT}번 사이로 골라 주세요",
+        )
+    today = _day(at)
+    mine = [t for t in registry.list("token") if _owned(t, user_id, session_id)]
+    if sum(1 for t in mine if not t.get("revoked_at")) >= MAX_ACTIVE_TOKENS:
+        raise IngestError(
+            409,
+            "too_many_tokens",
+            f"연결 키는 {MAX_ACTIVE_TOKENS}개까지 쓸 수 있어요. "
+            "쓰지 않는 키의 연결을 끊고 다시 만들어 주세요",
+            limit=MAX_ACTIVE_TOKENS,
+        )
+    if sum(1 for t in mine if str(t.get("created_at"))[:10] == today) >= MAX_TOKENS_PER_DAY:
+        raise IngestError(
+            429,
+            "token_daily_limit",
+            f"연결 키는 하루에 {MAX_TOKENS_PER_DAY}개까지 만들 수 있어요. 내일 다시 만들어 주세요",
+            limit=MAX_TOKENS_PER_DAY,
+            retry_after_s=_retry_after_s(at),
         )
     token = _new_plain_token()
     token_id = new_id("itk")
@@ -138,6 +162,13 @@ def _used_today(registry: IngestRegistry, token_id: str, today: str) -> int:
     return sum(
         1 for e in registry.list_where("event", token_id=token_id) if e.get("received_on") == today
     )
+
+
+def _owner_used_today(
+    registry: IngestRegistry, user_id: str | None, session_id: str, today: str
+) -> int:
+    owner = {"owner_user_id": user_id} if user_id else {"owner_session_id": session_id}
+    return len(registry.list_where("event", received_on=today, **owner))
 
 
 def _public_token(registry: IngestRegistry, rec: dict[str, Any], today: str) -> dict[str, Any]:
@@ -326,6 +357,15 @@ def ingest_event(
             used=used,
             retry_after_s=_retry_after_s(at),
         )
+    if _owner_used_today(registry, owner_uid, owner_sid, today) >= MAX_OWNER_DAILY_EVENTS:
+        raise IngestError(
+            429,
+            "owner_daily_limit_exceeded",
+            f"연결 키를 모두 합쳐 하루 {MAX_OWNER_DAILY_EVENTS}번까지 받을 수 있어요",
+            limit=MAX_OWNER_DAILY_EVENTS,
+            used=MAX_OWNER_DAILY_EVENTS,
+            retry_after_s=_retry_after_s(at),
+        )
 
     # 3) 결정형 1차 분류 + 마스킹
     cls = classify(text, occurred.astimezone(KST).date())
@@ -449,6 +489,33 @@ def list_timelines(
 
 
 # --- 파기·승계 ---
+@_locked
+def purge_expired(registry: IngestRegistry, *, now: datetime | None = None) -> dict[str, int]:
+    """보관 기간이 지난 기록을 지운다. 쓰고 있는 토큰은 기간과 상관없이 남긴다.
+
+    - 받은 알림과 그 중복표, 폐기한 토큰: ``EVENT_RETENTION_DAYS``(90일)
+    - 사람별 기록: 마지막 변경 뒤 ``TIMELINE_RETENTION_DAYS``(1년). 계속 쓰는 기록이면 1년 지난
+      항목만 빠지고 잔액·기한 같은 합계는 남는다.
+    """
+    at = now or _now()
+    old = _iso(at - timedelta(days=EVENT_RETENTION_DAYS))
+    oldest = _iso(at - timedelta(days=TIMELINE_RETENTION_DAYS))
+    counts = {
+        "event": registry.delete_before("event", "received_at", old),
+        "dedupe": registry.delete_orphan_dedupe(),
+        "token": registry.delete_before("token", "revoked_at", old),
+        "timeline": registry.delete_before("timeline", "updated_at", oldest),
+        "timeline_entry": 0,
+    }
+    for tl in registry.list("timeline"):
+        entries = tl.get("entries") or []
+        kept = [e for e in entries if (e.get("occurred_at") or oldest) >= oldest]
+        if len(kept) != len(entries):
+            counts["timeline_entry"] += len(entries) - len(kept)
+            registry.put("timeline", tl["timeline_id"], {**tl, "entries": kept})
+    return counts
+
+
 @_locked
 def purge_owner(
     registry: IngestRegistry,

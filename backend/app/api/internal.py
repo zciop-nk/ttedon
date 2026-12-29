@@ -6,21 +6,21 @@ POST /api/internal/tick — Render Cron Job이나 외부 워커가 주기적으�
   · 토큰이 설정돼 있고 다르면 401
 - 본문(선택): {"as_of": ISO8601(시간대 포함), "replay_id": "...", "session_ids": ["..."]}
 - 응답: {"executed": true, "as_of", "sessions", "events_new", "notifications_new", "details": [...],
-  "family_audits_purged": 보관 기간(1년)이 지나 지운 가족 감사 로그 수}
+  "family_audits_purged": 보관 기간(1년)이 지나 지운 가족 감사 로그 수,
+  "ingest_purged": 보관 기간이 지나 지운 자동 수집 기록 수}
   이미 다른 tick이 돌고 있거나 Postgres advisory lock을 다른 인스턴스가 쥐고 있으면
   {"executed": false, "reason": "busy" | "locked_elsewhere"} (중복 실행 0건)
 """
 
-import logging
 from typing import Annotated
 
 from fastapi import APIRouter, Header, HTTPException, Request
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 
 from app.config import get_settings
+from app.scheduler.housekeeping import run_housekeeping
 from app.scheduler.runner import TickRunner, token_allowed
 
-log = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/internal", tags=["internal"])
 
 
@@ -55,14 +55,6 @@ def post_tick(
     req = body or TickIn()
     out = runner.run_once(as_of=req.as_of, replay_id=req.replay_id, session_ids=req.session_ids)
     if out.get("executed"):
-        # 가족 감사 로그 보관 기간 정리(S-10). 실패해도 tick 결과는 돌려준다
-        fam = getattr(request.app.state, "family_registry", None)
-        if fam is not None:
-            from app.family import service as family_service
-
-            try:
-                out["family_audits_purged"] = family_service.purge_expired_audits(fam)["purged"]
-            except Exception:  # noqa: BLE001
-                log.exception("가족 감사 로그 보관 기간 정리 실패")
-                out["family_audits_purged"] = None
+        # 보관 기간이 지난 기록 정리(S-10). 실패해도 tick 결과는 돌려준다
+        out.update(run_housekeeping(request.app.state))
     return out

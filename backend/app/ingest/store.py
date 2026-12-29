@@ -127,6 +127,38 @@ class IngestRegistry:
             rows = conn.execute(sql, params).fetchall()
         return [copy.deepcopy(dict(r[0])) for r in rows]
 
+    # --- 보관 기간 정리 ---
+    def delete_before(self, collection: str, field: str, cutoff: str) -> int:
+        """``body->>field``(KST ISO 시각)가 cutoff보다 앞선 레코드를 지운다. 값이 없으면 남긴다."""
+        if self.pool is None:
+            with self.lock:
+                rows = self._data[collection]
+                dead = [k for k, b in rows.items() if b.get(field) and b[field] < cutoff]
+                for key in dead:
+                    del rows[key]
+            return len(dead)
+        with self.lock, self.pool.connection() as conn:
+            return conn.execute(
+                'DELETE FROM ingest_store WHERE collection = %s AND (body->>%s) COLLATE "C" < %s',
+                (collection, field, cutoff),
+            ).rowcount
+
+    def delete_orphan_dedupe(self) -> int:
+        """가리키는 이벤트가 지워진 중복표를 지운다."""
+        if self.pool is None:
+            with self.lock:
+                events, rows = self._data["event"], self._data["dedupe"]
+                dead = [k for k, b in rows.items() if b.get("event_id") not in events]
+                for key in dead:
+                    del rows[key]
+            return len(dead)
+        with self.lock, self.pool.connection() as conn:
+            return conn.execute(
+                "DELETE FROM ingest_store d WHERE d.collection = 'dedupe' AND NOT EXISTS"
+                " (SELECT 1 FROM ingest_store e WHERE e.collection = 'event'"
+                " AND e.key = d.body->>'event_id')"
+            ).rowcount
+
     # --- 소유자 정리 ---
     def delete_owned(
         self,

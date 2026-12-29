@@ -5,8 +5,11 @@ import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { ProductShell } from "@/components/product-shell";
 import { Lead } from "@/components/td/flow";
-import { errorMessage, v15, type LoanInstallmentPlan } from "@/lib/api";
-import { takeTalk } from "@/lib/talk";
+import { ChatImport } from "@/components/chat-import";
+import { REL } from "@/components/loan-relation";
+import { RelationHint } from "@/components/relation-hint";
+import { errorMessage, p0b, v15, type LoanInstallmentPlan } from "@/lib/api";
+import { readChat, takeTalk } from "@/lib/talk";
 import { AmountField, DateField } from "@/components/ui/fields";
 
 const won = (n: number) => `${n.toLocaleString("ko-KR")}원`;
@@ -14,6 +17,7 @@ const won = (n: number) => `${n.toLocaleString("ko-KR")}원`;
 export default function NewLoan() {
   const router = useRouter();
   const [who, setWho] = useState("");
+  const [relation, setRelation] = useState(""); // 고르지 않으면 저장하지 않아요
   const [amount, setAmount] = useState("");
   const [due, setDue] = useState("");
   const [interest, setInterest] = useState<"none_explicit" | "agreed" | "unknown">("none_explicit");
@@ -23,6 +27,7 @@ export default function NewLoan() {
   const [preview, setPreview] = useState<LoanInstallmentPlan | null>(null);
   const [previewErr, setPreviewErr] = useState("");
   const [previewing, setPreviewing] = useState(false);
+  const [chat, setChat] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [heard, setHeard] = useState<string[] | null>(null);
@@ -38,6 +43,14 @@ export default function NewLoan() {
   const ok = who.trim() && wonAmount > 0 && due && basisOk && rateOk && countOk;
 
   const resetPreview = () => { setPreview(null); setPreviewErr(""); };
+  // 다 붙여 넣은 뒤에 한 번 읽어요(치는 도중의 숫자를 금액으로 굳히지 않게).
+  // 카톡에서 찾은 값은 비어 있는 칸에만 넣어요. 이미 적은 값은 바꾸지 않아요.
+  function fromChat(t: string) {
+    const r = readChat(t, new Date().toLocaleDateString("sv-SE", { timeZone: "Asia/Seoul" }));
+    if (r.amount && !amount) setAmount(r.amount);
+    if (r.due && !due) setDue(r.due);
+    if ((r.amount && !amount) || (r.due && !due)) resetPreview();
+  }
   async function showPreview() {
     if (previewing || !ok || countNum == null) return;
     setPreviewing(true); setPreviewErr("");
@@ -62,6 +75,8 @@ export default function NewLoan() {
         ...(countNum != null ? { installment_count: countNum } : {}),
         funded: true,
       });
+      // 약속은 이미 저장됐어요. 관계 저장이 안 되면 약속 화면에서 다시 고를 수 있어요.
+      if (relation) await p0b.setLoanRelation(r.loan.loan_id, relation).catch(() => {});
       router.push(`/loans/${encodeURIComponent(r.loan.loan_id)}`);
     } catch (e) { setError(errorMessage(e)); lock.current = false; setBusy(false); }
   }
@@ -70,9 +85,13 @@ export default function NewLoan() {
     <Lead title="둘이 정한 약속을 적어 주세요.">돈은 옮기지 않고, 적어 주신 약속만 챙겨요.</Lead>
     {heard && <div className="guard mt-8" role="status"><div><b>{heard.length ? `${heard.join(", ")} 칸을 채워 뒀어요.` : "말에서 찾은 값이 없어요."}</b> 맞는지 보고 빈칸을 채워 주세요. 아직 저장하지 않았어요.</div></div>}
     {error && <div className="td-err mt-12" role="alert">{error}</div>}
+    <ChatImport text={chat} onText={setChat} onDone={fromChat} />
     <section className="loan-part"><h2 className="lbl-s">상대와 금액</h2>
     <div className="field mt-16"><label htmlFor="who">누구에게 빌려줬나요?</label><input id="who" className="inp" maxLength={40} placeholder="예: 친구 B" value={who} onChange={(e) => setWho(e.target.value)} />
       <p className="help">진짜 이름 대신 나만 아는 별명으로 적어 주세요.</p></div>
+    <div className="field mt-12"><label id="rel-q">어떤 사이인가요? (선택)</label><div className="opts" role="group" aria-labelledby="rel-q">
+      {REL.filter((r) => r.value !== "unknown").map((r) => <button key={r.value} type="button" className="opt" aria-pressed={relation === r.value} onClick={() => setRelation(relation === r.value ? "" : r.value)}>{r.label}</button>)}</div>
+      {!relation && <RelationHint text={`${who}\n${chat}`} disabled={busy} onPick={setRelation} />}</div>
     <AmountField id="amt" className="mt-12" label="빌려준 금액" placeholder="예: 1,000,000" value={amount} onChange={(a) => { setAmount(a); resetPreview(); }} />
     </section>
     <section className="loan-part"><h2 className="lbl-s">상환 약속</h2>

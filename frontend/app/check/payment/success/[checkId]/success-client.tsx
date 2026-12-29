@@ -15,6 +15,8 @@ import { SignalBadge, V2Shell } from "@/components/v2";
 import { ReportPdfButton } from "../../../report-pdf-button";
 import { CHECKOUT_EXPERIMENT } from "@/lib/experiments";
 import { describeCheckoutError, parsePaymentReturn, type CheckoutErrorInfo } from "@/lib/checkout-flow";
+import { shareRefInput } from "@/lib/share-funnel";
+import { browserVisitorId } from "@/lib/visitor";
 import { describeV2Error, v2Api, V2ApiError, type CheckView } from "@/lib/v2-api";
 import { formatDateKo } from "@/lib/v2-format";
 
@@ -74,7 +76,7 @@ export function PaymentSuccessClient({ checkId }: { checkId: string }) {
         setPhase({ kind: "unlocking", paymentId });
         const view = await v2Api.unlockCheck(
           checkId,
-          { payment_id: paymentId },
+          { payment_id: paymentId, ...shareRefInput(browserVisitorId()) },
           { signal: controller.signal },
         );
         if (controller.signal.aborted) return;
@@ -141,6 +143,7 @@ export function PaymentSuccessClient({ checkId }: { checkId: string }) {
             <h1 className="v2-h1">결제가 확인되어 잠긴 항목이 모두 열렸어요</h1>
             <p className="v2-lead">
               이제 점검 결과를 모두 볼 수 있어요. PDF로 저장하거나 링크로 공유해 보세요.
+              리포트나 PDF를 열거나, 공유한 링크가 열리면 그 뒤에는 환불할 수 없어요.
             </p>
           </header>
 
@@ -158,7 +161,7 @@ export function PaymentSuccessClient({ checkId }: { checkId: string }) {
             <div className="v2-kv">
               <span className="v2-kv__k">열린 항목</span>
               <span className="v2-kv__v">
-                {phase.view.items.length}건 모두 열림 · 잠김 {phase.view.locked_count}건
+                {phase.view.items.length}건 모두 볼 수 있어요
               </span>
             </div>
             <div className="v2-kv">

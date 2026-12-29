@@ -29,6 +29,7 @@ from .store import (
 )
 
 FUNNEL_STAGES = ("click", "free", "paid")
+PAID_SOURCE = "unlock"  # paid는 서버가 결제·잠금 해제를 확인하고 남긴 것만 센다
 STAGE_LABEL = {"click": "공유 링크 유입", "free": "무료 미리보기 확인", "paid": "유료 잠금해제"}
 EXPERIMENT_VARIANTS = ("A", "B")
 LOCKED_NOTE = "잠금 해제 후 확인할 수 있어요"
@@ -189,6 +190,7 @@ def record_funnel_event(
     visitor_id: str | None = None,
     check_id: str | None = None,
     now: datetime | None = None,
+    source: str = "visitor",
 ) -> dict[str, Any]:
     """공유 유입 퍼널 이벤트 1건. 같은 (토큰·단계·방문자)는 1건으로 합친다(중복 0)."""
     if stage not in FUNNEL_STAGES:
@@ -199,7 +201,8 @@ def record_funnel_event(
     visitor = (visitor_id or "").strip()[:120] or "anonymous"
     event_id = "fun-" + _h(token, stage, visitor)[:24]
     existing = registry.get_kv(COLLECTION_FUNNEL, event_id)
-    if existing is not None:
+    # 예전에 '유료 공유본을 봤다'는 뜻으로 남은 paid는 실제 결제가 오면 덮어쓴다
+    if existing is not None and (counts_in_funnel(existing) or source != PAID_SOURCE):
         return {**existing, "created": False, "duplicate": True}
     event = {
         "event_id": event_id,
@@ -208,16 +211,47 @@ def record_funnel_event(
         "stage": stage,
         "stage_label": STAGE_LABEL[stage],
         "visitor_id": visitor,
+        "source": source,
         "at": (now or now_kst()).isoformat(),
     }
     registry.put_kv(COLLECTION_FUNNEL, event_id, event)
     return {**event, "created": True, "duplicate": False}
 
 
+def counts_in_funnel(event: dict[str, Any]) -> bool:
+    """집계에 넣을 이벤트인가. paid는 결제로 잠금을 푼 것을 서버가 확인한 기록만 센다."""
+    return event.get("stage") != "paid" or event.get("source") == PAID_SOURCE
+
+
+def record_paid_conversion(
+    registry,
+    token: str,
+    *,
+    visitor_id: str | None,
+    unlocked_check_id: str,
+    now: datetime | None = None,
+) -> dict[str, Any] | None:
+    """공유 링크로 들어온 방문자가 자기 점검을 결제로 열었을 때 paid 1건을 남긴다.
+
+    링크를 연 기록(click)이 있는 방문자만 센다. 공유한 사람이 그 점검을 결제한 것은 유입이 아니다.
+    """
+    share = registry.get_share(token)
+    visitor = (visitor_id or "").strip()[:120]
+    if share is None or not visitor or str(share.get("check_id") or "") == unlocked_check_id:
+        return None
+    if registry.get_kv(COLLECTION_FUNNEL, "fun-" + _h(token, "click", visitor)[:24]) is None:
+        return None
+    return record_funnel_event(
+        registry, token, "paid", visitor_id=visitor, now=now, source=PAID_SOURCE
+    )
+
+
 def funnel_summary(registry, check_id: str) -> dict[str, Any]:
     """점검 1건의 퍼널: 링크 유입(click) → 무료(free) → 유료(paid) 건수와 전환율."""
     events = [
-        e for e in registry.list_kv(COLLECTION_FUNNEL) if str(e.get("check_id") or "") == check_id
+        e
+        for e in registry.list_kv(COLLECTION_FUNNEL)
+        if str(e.get("check_id") or "") == check_id and counts_in_funnel(e)
     ]
     counts = {s: sum(1 for e in events if e.get("stage") == s) for s in FUNNEL_STAGES}
 
@@ -489,6 +523,8 @@ __all__ = [
     "record_conversion",
     "record_exposure",
     "record_funnel_event",
+    "record_paid_conversion",
+    "counts_in_funnel",
     "report_questions",
     "revoke_share",
     "revoke_share_by_token",

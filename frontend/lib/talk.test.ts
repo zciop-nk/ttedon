@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { dateIn, readTalk, wonIn } from "./talk.ts";
+import { dateIn, readChat, readTalk, wonIn } from "./talk.ts";
 import { firstIntent, pickName } from "./first-meet.ts";
 import { packTurns, unpackTurns } from "./chat-log.ts";
 
@@ -42,4 +42,8 @@ test("대화 기록: 끝난 대화만 남기고 확인 카드·재생 상태는 
   const p = packTurns([{ id: 1, me: "a", reply, speech: "playing" }, { id: 2, me: "b" }]);
   assert.equal(p.length, 1); assert.equal(p[0].reply?.pending_confirmation, null); assert.equal(p[0].speech, undefined);
   assert.deepEqual(unpackTurns("깨진 값"), []); assert.equal(unpackTurns(JSON.stringify(p)).length, 1);
+});
+test("카톡 글: 하나뿐인 금액·날짜만 채운다", () => {
+  assert.deepEqual(readChat("[민서] [오후 3:12] 언니 나 30만 원만 빌려줘\n[민서] [오후 3:13] 1월 25일까지 갚을게", T), { amount: "300000", due: "2027-01-25" });
+  assert.deepEqual(readChat("30만 원 빌려줘\n아니 50만 원\n1월 5일에 만나자", T), { amount: "", due: "" });
 });
