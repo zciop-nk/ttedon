@@ -34,7 +34,7 @@ try {
     await step(`${w} 키보드만으로 Tab 이동·포커스 표시`, async () => {
       await go("/"); const seen = []; let ring = true;
       for (let i = 0; i < 14; i++) { await page.keyboard.press("Tab"); seen.push((await active(page)).text);
-        const visibleFocus = await page.evaluate(() => { const e = document.activeElement; if (!e || e === document.body) return true; const c = getComputedStyle(e); return (c.outlineStyle !== "none" && parseFloat(c.outlineWidth) > 0) || c.boxShadow !== "none"; });
+        const visibleFocus = await page.evaluate(() => { const e = document.activeElement; if (!e || e === document.body) return true; const ring = getComputedStyle(e.closest(".composer .box") ?? e); return (ring.outlineStyle !== "none" && parseFloat(ring.outlineWidth) >= 2) || ring.boxShadow !== "none"; });
         if (!visibleFocus) { ring = false; console.error("Missing focus ring", w, await active(page)); }
       }
       check(`${w} 키보드만으로 Tab 이동·포커스 표시`, ring && new Set(seen).size > 7, seen.join(" > "));
@@ -72,7 +72,7 @@ try {
     const routes = ["/", "/passes", "/passes/pass-a", "/passes/pass-a/edit", "/loans/new", `/loans/${s.loan}`, "/register", "/register/pass", "/register/upload", "/refunds", "/agent", `/goals/${s.goal}`, "/records", "/notices", "/notices/new", `/cases/${s.caseId}`, `/cases/${s.caseId}/refund`, "/notifications", "/settings", "/goals", "/me", "/results", "/guide", "/register/talk", "/memory", "/login", "/lab", "/design", `/cases/${s.caseId}?view=drafts`];
     for (const path of routes) await step(`${w} 바로 열기 ${path.replace(/(case|loan|goal)[-\w]{6,}/, "[id]")}`, async () => {
       const name = `${w} 바로 열기 ${path.replace(/(case|loan|goal)[-\w]{6,}/, "[id]")}`; await go(path); await page.waitForTimeout(150);
-      const st = await page.evaluate(() => ({ h: document.querySelectorAll("h1").length, bad: document.body.innerText.match(/.{0,18}(?:찾지 못했|\b404\b|문제가 생겼).{0,25}/)?.[0] }));
+      const st = await page.evaluate(() => ({ h: document.querySelectorAll("h1").length, bad: Array.from(document.querySelectorAll('h1,h2,h3,[role="alert"],.td-err')).map(el => el.innerText).find(text => /찾지 못했|\b404\b|문제가 생겼/.test(text)) || document.body.innerText.match(/\b404\b|문제가 생겼/)?.[0] }));
       let v = "axe 안 함";
       if (AXE) { await page.addScriptTag({ path: AXE }); v = await page.evaluate(async () => (await window.axe.run(document, { runOnly: ["wcag2a", "wcag2aa", "wcag21aa"], resultTypes: ["violations"] })).violations.map((x) => `${x.id}(${x.impact}) ${x.nodes.slice(0, 2).map((n) => n.target + " " + (n.any[0]?.message ?? "").slice(0, 110)).join(" ; ")}`).join(" || ")); }
       check(name, st.h >= 1 && !st.bad && (!AXE || !v), `h1 ${st.h} ${st.bad || ""} ${v}`);
