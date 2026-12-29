@@ -425,6 +425,13 @@ def run_tick(
         if getattr(store, "closed", False):
             continue
         try:
+            if replay_id is None and session_ids is None:
+                with store.lock:
+                    previous = store.get_doc("scheduler_state", "execution")
+                retry_after = previous[1].get("retry_after") if previous else None
+                if retry_after and now() < datetime.fromisoformat(retry_after):
+                    details.append({"session_id": sid, "retry_deferred": True})
+                    continue
             rep = tick_store(store, as_of=as_of, replay_id=replay_id, now=now, billing=billing)
         except Exception as e:  # 한 세션의 오류가 다른 사용자 tick을 막지 않는다
             # 게스트 세션 ID는 쿠키 값이라 로그에는 앞부분만 남긴다
@@ -445,6 +452,9 @@ def run_tick(
                             "as_of": as_of.isoformat(),
                             "recorded_at": now().isoformat(),
                             "error_type": rep.get("error"),
+                            "retry_after": (
+                                now() + timedelta(seconds=min(3600, 60 * 2 ** min(count, 6)))
+                            ).isoformat() if failed else None,
                         },
                         expected_version=previous[0] if previous else 0,
                     )
